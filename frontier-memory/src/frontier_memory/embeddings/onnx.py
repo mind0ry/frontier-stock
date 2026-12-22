@@ -35,10 +35,20 @@ def file_digest(path: Path) -> str:
     return sha.hexdigest()
 
 
+def load_tokenizer(path: Path):
+    """512토큰에서 자르고 배치 안 가장 긴 문장에 맞춰 채우는 토크나이저 (tokenizers 1.x: 설정 후 compile해야 encode 가능)."""
+    from tokenizers import Padding, Tokenizer, Truncation
+
+    tokenizer = Tokenizer.from_file(str(path))
+    tokenizer.truncation = Truncation(max_length=MAX_TOKENS)
+    pad_id = tokenizer.compile().token_to_id("<pad>")
+    tokenizer.padding = Padding(pad_id=pad_id if pad_id is not None else 1, pad_token="<pad>")
+    return tokenizer.compile()
+
+
 class OnnxE5Embedder:
     def __init__(self, model_dir: str | Path, threads: int = 2):
         import onnxruntime as ort
-        from tokenizers import Tokenizer
 
         model_dir = Path(model_dir)
         model_file, tokenizer_file = model_dir / "model.onnx", model_dir / "tokenizer.json"
@@ -46,10 +56,7 @@ class OnnxE5Embedder:
         if missing:
             raise FileNotFoundError(f"embedding model files missing in {model_dir}: {missing}")
 
-        self.tokenizer = Tokenizer.from_file(str(tokenizer_file))
-        self.tokenizer.enable_truncation(MAX_TOKENS)
-        pad_id = self.tokenizer.token_to_id("<pad>")
-        self.tokenizer.enable_padding(pad_id=pad_id if pad_id is not None else 1, pad_token="<pad>")
+        self.tokenizer = load_tokenizer(tokenizer_file)
 
         options = ort.SessionOptions()
         options.intra_op_num_threads = threads

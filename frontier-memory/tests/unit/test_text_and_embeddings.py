@@ -48,3 +48,19 @@ def test_onnx_embedder_reports_missing_files(tmp_path):
 
     with pytest.raises(FileNotFoundError):
         OnnxE5Embedder(tmp_path)
+
+
+def test_tokenizer_truncates_and_pads(tmp_path):
+    import json
+
+    from frontier_memory.embeddings.onnx import MAX_TOKENS, load_tokenizer
+
+    vocab = {"<unk>": 0, "a": 1, "<pad>": 2}
+    path = tmp_path / "tokenizer.json"
+    path.write_text(json.dumps({
+        "version": "1.0", "truncation": None, "padding": None, "added_tokens": [], "normalizer": None,
+        "pre_tokenizer": {"type": "Whitespace"}, "post_processor": None, "decoder": None,
+        "model": {"type": "WordLevel", "vocab": vocab, "unk_token": "<unk>"}}), encoding="utf-8")
+    long, short = load_tokenizer(path).encode_batch(["a " * (MAX_TOKENS + 10), "a"])
+    assert len(long.ids) == len(short.ids) == MAX_TOKENS
+    assert list(short.ids[:2]) == [1, 2] and sum(short.attention_mask) == 1
