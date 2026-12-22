@@ -88,3 +88,15 @@ def test_namespace_and_mode_filters(client):
     assert _search(client, "기억", modes=["dev"]).json()["hits"] == []
     ids = [h["memory"]["id"] for h in _search(client, "기억").json()["hits"]]
     assert ids == [paper]
+
+
+def test_list_by_status_and_namespace(client):
+    candidate = _create(client, "후보 기억").json()["id"]
+    verified = _create(client, "검증 기억").json()["id"]
+    _verify(client, verified)
+    _create(client, "다른 namespace", namespace="employee:cio")
+    url = "/api/v1/memories"
+    ids = [m["id"] for m in client.get(url, params={"status": "candidate", "namespace": BASE["namespace"]}).json()]
+    assert ids == [candidate]
+    assert len(client.get(url, params={"namespace": BASE["namespace"]}).json()) == 2
+    assert len(client.get(url, params={"limit": 1}).json()) == 1

@@ -1,1 +1,1 @@
-"""(미구현) 기업-공급사-산업 등 관계 그래프 (Postgres nodes/edges)."""
+"""지식 그래프 패키지: 노드·관계 모델(models.py), 스키마·허용 값(schemas.py), upsert·관계 등록·이웃 탐색(service.py)."""

@@ -1,9 +1,9 @@
-"""기억 API: 후보 등록(/candidates), 검색(/search), 단건 조회, 상태 변경(/verify). 도메인 예외를 HTTP 오류로 변환."""
+"""기억 API: 후보 등록(/candidates), 목록 조회(GET ""), 검색(/search), 단건 조회, 상태 변경(/verify). 도메인 예외를 HTTP 오류로 변환."""
 
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from frontier_memory.config import get_settings
@@ -11,8 +11,11 @@ from frontier_memory.db import get_session
 from frontier_memory.embeddings import Embedder, get_embedder
 from frontier_memory.memories import service
 from frontier_memory.memories.schemas import (
+    ExecutionMode,
     MemoryCandidateCreate,
+    MemoryKind,
     MemoryOut,
+    MemoryStatus,
     SearchHit,
     SearchRequest,
     SearchResponse,
@@ -50,6 +53,19 @@ def create_candidate(
     if not created:
         response.status_code = status.HTTP_200_OK
     return memory
+
+
+@router.get("", response_model=list[MemoryOut])
+def list_memories(
+    session: SessionDep,
+    namespace: Annotated[list[str] | None, Query()] = None,
+    status_filter: Annotated[list[MemoryStatus] | None, Query(alias="status")] = None,
+    mode: Annotated[list[ExecutionMode] | None, Query()] = None,
+    kind: Annotated[list[MemoryKind] | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    return service.list_memories(session, namespace, status_filter, mode, kind, limit, offset)
 
 
 @router.post("/search", response_model=SearchResponse)

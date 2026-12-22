@@ -44,5 +44,5 @@ def client(migrated_db):
     from frontier_memory.main import app
 
     with migrated_db.begin() as conn:
-        conn.execute(text("TRUNCATE memory_status_changes, memories"))
+        conn.execute(text("TRUNCATE kg_edges, kg_nodes, document_chunks, documents, memory_status_changes, memories"))
     return TestClient(app)

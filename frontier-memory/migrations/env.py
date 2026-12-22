@@ -10,7 +10,7 @@ from sqlalchemy import create_engine
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 
 from frontier_memory.config import get_settings  # noqa: E402
-from frontier_memory.memories.models import Base  # noqa: E402
+from frontier_memory.storage.models import Base  # noqa: E402
 
 target_metadata = Base.metadata
 

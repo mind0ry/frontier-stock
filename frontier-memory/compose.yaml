@@ -7,6 +7,8 @@ services:
     command: [alembic, upgrade, head]
     environment:
       DATABASE_URL: postgresql://dev:dev@db:5432/dev
+      # 단독 개발 전용: 127.0.0.1에만 열리므로 내부 인증을 끈다 (통합·운영에서는 토큰 필수)
+      AUTH_DISABLED: "true"
     depends_on:
       db:
         condition: service_healthy
@@ -17,6 +19,8 @@ services:
     ports: ["127.0.0.1:8003:8000"]
     environment:
       DATABASE_URL: postgresql://dev:dev@db:5432/dev
+      # 단독 개발 전용: 127.0.0.1에만 열리므로 내부 인증을 끈다 (통합·운영에서는 토큰 필수)
+      AUTH_DISABLED: "true"
       EMBEDDING_BACKEND: hash
     volumes: [models:/data/models]
     depends_on:

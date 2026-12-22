@@ -2,7 +2,7 @@
 
 책임: 범용 RAG, 임베딩, 기억 저장/검색, 지식 그래프. 출처·검증 상태·namespace·모델 버전 보존. CORE에 종속되지 않는다.
 
-상위 작업 공간이 있으면 ../AGENTS.md 및 ../docs/MASTER_PROMPT.md, ../docs/ARCHITECTURE.md, ../docs/ROADMAP.md를 읽는다. 단독 clone이면 이 파일과 로컬 문서 및 contracts/를 기준으로 독립 작업하고, 상위 계약 확인이 필요한 변경은 보류하거나 인수인계에 기록한다.
+상위 작업 공간(같은 Git 저장소의 최상위)의 ../AGENTS.md 및 ../docs/MASTER_PROMPT.md, ../docs/ARCHITECTURE.md, ../docs/ROADMAP.md를 읽는다. 단독 clone이면 이 파일과 로컬 문서 및 contracts/를 기준으로 독립 작업하고, 상위 계약 확인이 필요한 변경은 보류하거나 인수인계에 기록한다.
 
 ## 공통 작업 절차 (Codex / Claude Code 동일)
 1. 현재 저장소의 AGENTS.md, README.md, 진행 기록, NEXT_TASK.md, HANDOFF.md, DECISIONS.md를 읽고 git status/diff 및 실제 코드를 확인한다. 기록과 코드가 다르면 코드와 테스트를 조사하고 차이를 보고한다.

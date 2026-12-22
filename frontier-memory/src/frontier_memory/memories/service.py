@@ -112,6 +112,28 @@ def get_memory(session: Session, memory_id: uuid.UUID) -> Memory:
     return memory
 
 
+def list_memories(
+    session: Session,
+    namespaces: list[str] | None = None,
+    statuses: list[str] | None = None,
+    modes: list[str] | None = None,
+    kinds: list[str] | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[Memory]:
+    """조건별 기억 목록 (최근 생성순). 검증 대기 후보 조회 등에 쓴다."""
+    query = select(Memory).order_by(Memory.created_at.desc(), Memory.id).limit(limit).offset(offset)
+    if namespaces:
+        query = query.where(Memory.namespace.in_(namespaces))
+    if statuses:
+        query = query.where(Memory.status.in_(statuses))
+    if modes:
+        query = query.where(Memory.mode.in_(modes))
+    if kinds:
+        query = query.where(Memory.kind.in_(kinds))
+    return list(session.scalars(query))
+
+
 def change_status(session: Session, memory_id: uuid.UUID, req: StatusChangeRequest) -> Memory:
     memory = session.get(Memory, memory_id, with_for_update=True)
     if memory is None:
