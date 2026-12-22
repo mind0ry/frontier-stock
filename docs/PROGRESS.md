@@ -281,7 +281,7 @@
 - 변경 파일: `docs/{HANDOFF,USER_ACTIONS,NEXT_TASK,PROGRESS}.md`, `README.md`, `frontier-analytics/NEXT_TASK.md`.
 - 실행한 명령과 결과: 새로 만든 uv 환경에서 `uv lock --check`(세 앱 일치), `uv run --locked pytest -q` → core **72 passed, 20 skipped** / analytics **116 passed, 24 skipped** / memory **36 passed, 15 skipped**, ruff 통과. web `npm test` 5 passed, 빌드 성공.
 - 미실행/실패와 사유: 통합 테스트 59건·Docker·실제 키 검증(Docker 꺼짐, `.env` 없음).
-- 남은 일 / 다음 세션에게: HANDOFF §2 순서대로. 변경은 미커밋.
+- 남은 일 / 다음 세션에게: HANDOFF §2 순서대로. 이전 세션의 미커밋 변경까지 모두 커밋·푸시함(be45f5d~).
 
 ### 2026-12-22 — Claude Code (Windows) — 재무·경제지표, 업무 시장 자료, CEO 화면 초안
 - 목표: NEXT_TASK 1·2순위. 도중에 사용자가 화면보다 나머지 기능을 우선하라고 지시해 화면은 초안에서 중단 (구현 기준 약 51% → 55%).
