@@ -47,7 +47,7 @@
 | 거래소 일정 | exchange_calendars (XKRX, XNYS) | |
 | 공급자 어댑터 | **httpx로 직접 구현**한 Provider 인터페이스(실시간·replay 동일 계약) | KIS Open API, OpenDART, SEC EDGAR, FRED, ECOS. FinanceDataReader/yfinance는 연구용 과거 데이터에 한정(이용 조건 확인 필요) |
 | 실시간 | websockets (별도 collector 프로세스) | |
-| 뉴스 | feedparser + rapidfuzz/MinHash(datasketch)로 중복·사건 묶음 | 본문 저장은 라이선스 확인 범위 내 |
+| 뉴스 | 표준 라이브러리로 RSS 파싱·제목 유사도 계산 (feedparser·rapidfuzz·datasketch는 필요해지면 도입) | 본문 저장은 라이선스 확인 범위 내 |
 | 백테스트/replay/paper | **자체 이벤트 기반 엔진**(가상 시계 공유) + Polars 벡터화 연구 | 같은 전략 코드가 replay/paper에서 동작해야 하므로. backtrader(정체), vectorbt(오픈소스판 제한)는 제외. nautilus_trader는 규모가 커질 때 재검토 |
 | 금액 | `Decimal` / 최소 단위 정수 | float 금지 |
 
@@ -72,16 +72,16 @@
 | DB 이미지 | `pgvector/pgvector:pg17` → 운영 전 **버전 태그 고정**(예: `0.8.x-pg17`) | |
 | 외부 접속 | **Tailscale** (사설망) | 공개 포트 없음. 리버스 프록시가 필요해지면 Caddy(설정 단순, TLS 자동) |
 | 백업 | pg_dump + **Restic** (외장 디스크 / 무료 원격 저장소) | 무료 한도 확인 필요 |
-| 모니터링 | VictoriaMetrics single + Grafana + node-exporter + cAdvisor (Phase 5~6) | 로그는 Docker json-file 순환 |
+| 모니터링 | VictoriaMetrics single + vmalert + Grafana + node-exporter (`compose.monitoring.yaml`), cAdvisor는 필요 시 | 로그는 Docker json-file 순환 |
 | 비밀 | `.env`(권한 600, Git 제외) → 서버 이전 시 sops + age 검토 | |
 | CI | GitHub Actions (lint/test/build) | private 저장소 무료 분량·ARM64 러너 조건 확인 필요. 불가 시 맥에서 buildx |
-| Git 구성 | 앱 3개 독립 저장소 + 최상위 submodule | 맥↔윈도우 이동의 전제. 원격 생성 필요 |
+| Git 구성 | 단일 저장소(monorepo) `mind0ry/frontier-stock` | submodule 계획을 대체 (DECISIONS) |
 
 ## 6. 후속 저장소 (지금 구축하지 않음)
 
 | 저장소 | 선택 | 비고 |
 |---|---|---|
-| frontier-web | **Vite + React + TypeScript** SPA, TanStack Query/Router, Tailwind + shadcn/ui, ECharts | 1인용 내부 화면이라 SSR이 필요 없어 Next.js 대신 정적 빌드. core API만 호출 |
+| frontier-web | **Vite + React + TypeScript** SPA, TanStack Query, 자체 CSS·SVG, Caddy | 1인용 내부 화면이라 SSR이 필요 없어 Next.js 대신 정적 빌드. core API만 호출. Router·Tailwind/shadcn·ECharts는 필요해지면 추가 |
 | frontier-execution | **Python** (FastAPI, 같은 공통 기반) | 언어를 통일해 에이전트 교대 개발 부담 감소. 성능 문제가 입증되면 Go 재검토 |
 
 ## 7. 도입하지 않는 것 (필요성 입증 전)

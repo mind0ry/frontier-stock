@@ -25,15 +25,18 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `AGENTS.md` | Codex/Claude Code 공통 개발 지침 원본 |
 | `CLAUDE.md` | Claude Code용 진입 파일. `@AGENTS.md`를 import만 한다 |
 | `README.md` | 시작 방법(Mac/Windows), Git 구성 절차, 교대 개발 안내 |
-| `Makefile` | 통합 운영 명령 (bootstrap/up/down/status/logs/backup/prod) |
-| `compose.yaml` | 통합 기본 Compose: postgres, core/analytics/memory API, 각 `*-migrate`, `core-worker`(업무 큐), `analytics-outbox`(이벤트 전달), `memory-models` 볼륨 |
+| `Makefile` | 통합 운영 명령 (bootstrap/up/down/status/logs/backup/restore/restore-verify/prod) |
+| `compose.yaml` | 통합 기본 Compose: postgres, core/analytics/memory API, 각 `*-migrate`, `core-worker`(업무 큐), `analytics-outbox`(이벤트 전달), `analytics-worker`(장기 작업), `memory-models` 볼륨 |
+| `compose.monitoring.yaml` | 모니터링 오버레이(선택): VictoriaMetrics, vmalert, node-exporter, Grafana |
+| `infra/monitoring/` | 수집 대상(`scrape.yaml`), 경고 규칙(`alerts.yaml`), Grafana 자동 설정·대시보드, 사용법(README) |
 | `compose.local.yaml` | 로컬 오버레이: API 포트 공개, src bind mount(API·worker), API `--reload` |
 | `compose.prod.yaml` | 서버 오버레이: `APP_ENV=server`, 합성 공급자·합성 이벤트·합성 시장 자료 비활성 |
 | `.env.example` | DB 비밀번호 키 예시 (실제 `.env`는 bootstrap이 생성) |
 | `.gitattributes` / `.gitignore` | LF 강제 / Git 제외 목록 |
 | `infra/database/init/01-init.sh` | 빈 볼륨 최초 기동 시 서비스별 DB·계정 생성, PUBLIC 접속 차단, memory DB에 vector 확장 |
 | `infra/scripts/bootstrap.sh` | `.env`가 없으면 무작위 DB 비밀번호 생성 |
-| `infra/scripts/backup.sh` | 세 DB를 `backups/<UTC시각>/`에 pg_dump |
+| `infra/scripts/backup.sh` | worker 일시 정지 후 역할·세 DB 덤프 + manifest.json(alembic 버전·행 수·sha256·git 커밋) → `backups/<UTC시각>/` |
+| `infra/scripts/restore.sh` | 백업 체크섬 검증 → `RESTORE` 확인 → 앱 중지 → pg_restore → 행 수 대조 → 재시작 (`--verify-only`, `--yes`) |
 | `infra/monitoring/README.md`, `infra/nginx/README.md` | 후속 구현 자리 표시 |
 | `backups/.gitkeep` | 백업 디렉터리 유지용 |
 
@@ -47,8 +50,9 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `ROADMAP.md` | 단계별 작업 분해 |
 | `PROGRESS.md` | 작업 잠금, 현재 상태, 체크리스트, **테스트 대기 목록**, 세션 로그 |
 | `NEXT_TASK.md` | 다음 작업 하나 |
-| `HANDOFF.md` | 직전 세션 요약 |
+| `HANDOFF.md` | 다음 작업자가 가장 먼저 읽는 현재 상태·시작 순서·테스트 방법·주의 사항 |
 | `DECISIONS.md` | 설계 결정 기록 |
+| `USER_ACTIONS.md` | 사용자(CEO)가 해야 할 일 (계정·키·승인), 에이전트는 기다리는 동안 다른 작업 진행 |
 
 ## 3. 앱 공통 파일 (core / analytics / memory 동일 구조)
 
@@ -69,6 +73,8 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `src/<패키지>/main.py` | FastAPI 진입점: 관측성 설치, `/health` `/ready` `/api/v1/status`, 라우터 등록 |
 | `src/<패키지>/config.py` | 환경변수 설정 (pydantic-settings). `LIVE_TRADING_ENABLED=true`는 core·analytics에서 거부 |
 | `src/<패키지>/db.py` | SQLAlchemy 엔진·세션 (core는 비동기, analytics·memory는 동기) |
+| `src/<패키지>/security.py` | 내부 토큰 인증 미들웨어 (`/api/` Bearer, 미설정 시 503, AUTH_DISABLED는 개발 전용) — 세 서비스 동일 구조 |
+| `tests/conftest.py`, `tests/test_auth.py` | 테스트 기본 인증 끔 / 인증 동작 검사 |
 | `src/<패키지>/observability.py` | JSON 구조화 로그, 요청 ID 전파, Prometheus `/metrics`, 접근 로그 (세 서비스 동일 구조, 소스 공유 없음) |
 | `src/<패키지>/export_openapi.py` | OpenAPI → `contracts/openapi-v1.json` |
 | `src/<패키지>/errors.py` (core·analytics) | 도메인 예외 → HTTP 오류 `{"detail": {"code","message"}}` 변환 |
@@ -81,12 +87,19 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | 파일 | 상태 | 역할 |
 |---|---|---|
 | `migrations/versions/0001_memories.py` | 구현 | memories·memory_status_changes 테이블, FTS(GIN)·trigram(GIN)·HNSW 인덱스, pg_trgm 확장 |
+| `migrations/versions/0002_documents.py` | 구현 | documents·document_chunks (내용 해시 고유, 청크 FTS·trigram·HNSW) |
+| `migrations/versions/0003_knowledge_graph.py` | 구현 | kg_nodes·kg_edges |
 
 ### src/frontier_memory/
 | 파일 | 상태 | 역할 |
 |---|---|---|
 | `config.py` | 구현 | 설정: `DATABASE_URL`, `EMBEDDING_BACKEND`(hash/onnx/none), 모델 경로·다운로드 출처·스레드, 차원 상수 384 |
-| `api/memories.py` | 구현 | `POST /candidates`(멱등), `POST /search`, `GET /{id}`, `POST /{id}/verify` |
+| `api/memories.py` | 구현 | `POST /candidates`(멱등), `GET `(목록: namespace·status·mode·kind), `POST /search`, `GET /{id}`, `POST /{id}/verify` |
+| `api/documents.py` | 구현 | `POST /api/v1/documents`, `GET` 목록·단건(청크 포함 옵션), `POST /api/v1/documents/search` |
+| `documents/models.py`, `schemas.py`, `service.py` | 구현 | 문서·청크 모델, 요청(text/base64), 등록(추출→해시 중복→청크→색인·임베딩)·청크 하이브리드 검색 |
+| `parsers/extract.py` | 구현 | 텍스트·마크다운·HTML(trafilatura→표준 파서)·PDF(pypdf) 본문 추출, 정규화, 크기 제한 |
+| `chunking/splitter.py` | 구현 | 문단 우선·문장·고정 길이 분할, 겹침, 원문 오프셋 |
+| `storage/models.py` | 구현 | 전체 모델 등록 (Alembic용) |
 | `memories/models.py` | 구현 | Memory(원문·메타·임베딩·bigram 색인), MemoryStatusChange(상태 이력) |
 | `memories/schemas.py` | 구현 | 요청/응답 스키마, 허용 값(kind/status/mode) |
 | `memories/service.py` | 구현 | 후보 등록·멱등, 상태 전이 규칙, 하이브리드 검색(FTS+trigram+벡터 → RRF) |
@@ -94,18 +107,25 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `embeddings/__init__.py` | 구현 | 임베더 인터페이스(embed_query/embed_passages), HashEmbedder, 설정별 임베더 캐시 |
 | `embeddings/onnx.py` | 구현(모델 검증 대기) | multilingual-e5-small ONNX: 접두어·토큰화·추론·평균 풀링·정규화, 모델 해시 기반 model_name |
 | `embeddings/download.py` | 구현(검증 대기) | 모델 파일 다운로드 + manifest(sha256·출처) |
-| `reembed.py` | 구현(검증 대기) | 현재 모델과 다른 임베딩을 일괄 재임베딩 |
+| `reembed.py` | 구현(검증 대기) | 현재 모델과 다른 임베딩(기억·문서 청크)을 일괄 재임베딩 |
 | `retrieval/hybrid.py` | 구현 | Reciprocal Rank Fusion |
-| `chunking/`, `consolidation/`, `documents/`, `evaluation/`, `knowledge_graph/`, `namespaces/`, `parsers/`, `provenance/`, `ranking/`, `storage/` | 미구현 | 각 `__init__.py`에 예정 역할 기재 |
+| `knowledge_graph/models.py`, `schemas.py`, `service.py` | 구현 | 개체·관계 모델, 허용 값·근거 규칙, upsert·별칭 검색·이웃 탐색(깊이 2) |
+| `api/graph.py` | 구현 | `/api/v1/graph`: 노드 등록·검색·단건, 관계 등록, 언급된 개체 조회(`/mentions`), 이웃 탐색 |
+| `consolidation/schemas.py`, `service.py`, `api/consolidation.py` | 구현 | 비슷한 기억 묶음 제안(`GET /similar`), 명시적 병합(`POST /merge`) |
+| `evaluation/`, `namespaces/`, `provenance/`, `ranking/` | 미구현 | 각 `__init__.py`에 예정 역할 기재 |
 
 ### tests/
 | 파일 | 역할 | 실행 조건 |
 |---|---|---|
 | `unit/test_hybrid.py` | RRF 순위 결합 | 항상 |
+| `unit/test_documents_parsing.py` | 추출·정규화·청크 분할·요청 검증 | 항상 |
 | `unit/test_text_and_embeddings.py` | 토큰화, HashEmbedder, ONNX 평균 풀링·모델 파일 확인 | 항상 |
 | `unit/test_schemas_and_rules.py` | 요청 검증, 상태 전이 규칙, 멱등 지문 | 항상 |
 | `contract/test_openapi_contract.py` | OpenAPI ↔ 계약 파일 | 항상 |
-| `integration/conftest.py`, `test_memories_api.py` | 등록·멱등·전이·검색 필터·as_of·한국어 검색 | `MEMORY_TEST_DATABASE_URL` 필요 |
+| `integration/conftest.py`, `test_memories_api.py` | 등록·멱등·전이·검색 필터·as_of·한국어 검색·목록 | `MEMORY_TEST_DATABASE_URL` 필요 |
+| `integration/test_documents_api.py` | 문서 등록·중복·HTML·청크 검색·as_of·거부 | 〃 |
+| `unit/test_knowledge_graph.py`, `integration/test_graph_api.py` | 그래프 규칙·탐색 / 등록·검색·이웃·충돌 | 항상 / `MEMORY_TEST_DATABASE_URL` |
+| `unit/test_consolidation.py`, `integration/test_consolidation_api.py` | 유사 묶음 계산 / 제안·병합·언급 개체 조회 | 항상 / `MEMORY_TEST_DATABASE_URL` |
 
 ## 5. frontier-core
 
@@ -115,6 +135,13 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `migrations/versions/0001_employees_conversations.py` | 구현 | employees·conversations·messages, 직원 5명 시드 |
 | `migrations/versions/0002_tasks_events.py` | 구현 | tasks(업무 큐)·schedules(정기 업무, 예시 1건 비활성)·inbound_events(이벤트 수신함) |
 | `migrations/versions/0003_decisions.py` | 구현 | decisions(투자 판단, paper 전용 제약) |
+| `migrations/versions/0004_memory_outbox.py` | 구현 | memory_outbox(업무 결과 → 기억 후보 전달 대기열) |
+| `migrations/versions/0005_task_replay.py` | 구현 | tasks.run_mode(normal·replay)·as_of |
+| `migrations/versions/0006_meetings_policies.py` | 구현 | meetings·meeting_messages·policies |
+| `migrations/versions/0007_decision_evaluations.py` | 구현 | decision_evaluations |
+| `migrations/versions/0008_market_return.py` | 구현 | decision_evaluations에 시장 기준 ETF 수익률 추가 |
+| `src/frontier_core/session.py`, `api/session.py`, `api/market.py` | 구현 | CEO 로그인 쿠키, 로그인 API, 화면용 조회 대행 |
+| `src/frontier_core/context/market_context.py` | 구현 | 업무에 붙일 시세·재무·경제지표 문장 |
 
 ### src/frontier_core/
 | 파일 | 상태 | 역할 |
@@ -142,8 +169,18 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `api/tasks.py` | 구현 | `POST/GET /api/v1/tasks`, `GET /{id}`, `POST /{id}/cancel`, `GET /schedules`, `PATCH /schedules/{id}` |
 | `api/events.py` | 구현 | `POST /api/v1/events` (새 이벤트 202, 중복 200) |
 | `api/decisions.py` | 구현 | `POST/GET /api/v1/decisions`, `GET /{id}`, `POST /{id}/review`, `POST /{id}/execute` |
+| `academy/models.py`, `academy/learning.py` | 구현 | 학습 루프: memory_outbox, 업무 결과 → 기억 후보(mode dev/replay/general)·전달, dev 아닌 후보 검증 업무 생성 |
+| `academy/review.py` | 구현 | 검증 업무 형식, 승인·거절 주체 확인(ceo·memory:verify), dev 승격 금지, memory 상태 변경 |
+| `api/learning.py` | 구현 | `GET /api/v1/learning/outbox/stats`, `GET /api/v1/learning/candidates`, `POST /api/v1/learning/candidates/{id}/approve|reject` |
 | `scheduler/` | 자리 | 정기 업무는 tasks/service.py + schedules 테이블이 담당 (시장 일정 연동 예정 자리) |
-| `academy/`, `evaluation/`, `meetings/`, `policies/`, `strategies/`, `telegram/` | 미구현 | 각 `__init__.py`에 예정 역할 기재 |
+| `meetings/models.py`, `schemas.py`, `service.py` | 구현 | 제한된 직원 회의: 라운드별 발언, 토큰 예산, CIO 요약 |
+| `policies/models.py`, `schemas.py`, `service.py` | 구현 | CEO 승인 정책: 버전·활성화, `risk.paper` 값 검증·주문 한도 검사 |
+| `api/meetings.py`, `api/policies.py` | 구현 | 회의 실행·조회 / 정책 초안·활성화·활성 정책 조회 |
+| `evaluation/models.py`, `rules.py`, `service.py`, `schemas.py` | 구현 | 투자 판단 사후 평가: 가격 확인·적중 계산, 평가 실행, 직원·검토자별 집계 |
+| `api/evaluations.py` | 구현 | `POST /api/v1/evaluations/run`, `GET /api/v1/evaluations`, `GET /summary` |
+| `context/reference_context.py` | 구현 | 업무 참고 자료: 문서 청크·지식 그래프 관계 조회, 장애 시 폴백 |
+| `queue_metrics.py` | 구현 | 업무 큐·memory outbox 상태 지표 |
+| `strategies/`, `telegram/` | 미구현 | 각 `__init__.py`에 예정 역할 기재 |
 
 ### tests/
 | 파일 | 역할 | 실행 조건 |
@@ -152,6 +189,12 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `unit/test_provider_and_context.py` | 컨텍스트 조합, MockProvider | 항상 |
 | `unit/test_memory_client.py` | memory 클라이언트·폴백 | 항상 |
 | `unit/test_tasks_and_events.py` | 재시도 대기, 다음 일정 시각, 이벤트→업무 변환, 스키마 검증 | 항상 |
+| `unit/test_learning.py` | 업무 결과 → 후보 변환(mode), memory 계약 필드 충족 | 항상 |
+| `unit/test_learning_review.py` | 검증 업무 형식, memory 클라이언트 목록·단건·상태 변경, 오류 매핑 | 항상 |
+| `integration/test_learning_api.py` | 후보 목록·승인 권한·dev 승격 금지·거절·검증 업무 생성 (memory 가짜) | `CORE_TEST_DATABASE_URL` |
+| `unit/test_meetings_policies.py`, `integration/test_meetings_policies_api.py` | 회의 제한·정책 검증·한도 / 회의 실행·정책 활성화·판단 차단 | 항상 / `CORE_TEST_DATABASE_URL` |
+| `unit/test_evaluation.py`, `integration/test_evaluations_api.py` | 평가 규칙·집계 / 평가 실행·중복 방지 | 항상 / `CORE_TEST_DATABASE_URL` |
+| `unit/test_reference_context.py` | 참고 자료 조회·장애·구역 분리 | 항상 |
 | `unit/test_decisions_and_analytics_client.py` | 판단 규칙(주문 행동 필수값·paper 전용), analytics 클라이언트 요청 형식 | 항상 |
 | `contract/test_openapi_contract.py` | core 스냅샷, memory·analytics 계약의 클라이언트 사용 필드, 이벤트 계약 ↔ 수신 모델 | 항상 (타 서비스 계약은 상위 작업 공간일 때) |
 | `integration/conftest.py` | 테스트 DB 마이그레이션·초기화 | `CORE_TEST_DATABASE_URL` |
@@ -167,6 +210,14 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `contracts/events/market-event-v1.schema.json` | 구현 | analytics → core 시장 이벤트 JSON Schema (core 계약 테스트가 참조) |
 | `migrations/versions/0001_instruments_bars.py` | 구현 | instruments·daily_bars·ingestion_runs |
 | `migrations/versions/0002_events_research.py` | 구현 | market_events·outbox_messages·backtest_runs·paper_accounts/positions/orders, ingestion_runs.events_detected |
+| `migrations/versions/0003_backtest_kind.py` | 구현 | backtest_runs.kind (single·walk_forward) |
+| `migrations/versions/0004_replay.py` | 구현 | replay_runs, outbox_messages.replay_run_id·payload |
+| `migrations/versions/0005_portfolio_strategy_accounts.py` | 구현 | backtest_runs.kind에 portfolio, paper_accounts 전략 컬럼 |
+| `migrations/versions/0006_jobs.py` | 구현 | analytics_jobs (장기 작업 큐) |
+| `migrations/versions/0007_schedules_equity.py` | 구현 | job_schedules·paper_equity_snapshots |
+| `migrations/versions/0008_news.py` | 구현 | news_items·news_item_instruments, market_events.dedupe_key |
+| `migrations/versions/0009_price_adjustments.py` | 구현 | price_adjustments·paper_corporate_actions |
+| `migrations/versions/0010_financials.py`, `0011_macro.py` | 구현 | financial_reports / macro_observations |
 
 ### src/frontier_analytics/
 | 파일 | 상태 | 역할 |
@@ -177,7 +228,20 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `instruments/models.py`, `schemas.py`, `service.py` | 구현 | 종목 마스터 |
 | `normalization/bars.py` | 구현 | 일봉 정규화 계약 DailyBar |
 | `data_quality/bars.py` | 구현 | 일봉 품질 검사 |
-| `providers/base.py`, `fixture.py`, `registry.py` | 구현 | 공급자 인터페이스, 합성 공급자(약 1% 충격일 포함), 레지스트리 |
+| `providers/base.py`, `fixture.py`, `registry.py` | 구현 | 공급자 인터페이스, 합성 공급자(일봉·뉴스), 레지스트리(키 설정 여부·데이터 종류 확인) |
+| `providers/http.py`, `kis.py`, `opendart.py`, `rss.py` | 구현(키 검증 대기) | HTTP 공통(간격·재시도·비밀값 차단), 한국투자증권 일봉·종목, OpenDART 공시 목록, RSS 뉴스 |
+| `providers/sec_edgar.py` | 구현(검증 대기) | 관심 미국 종목의 SEC 제출 목록 |
+| `providers/opendart_financials.py`, `sec_financials.py` | 구현(검증 대기) | OpenDART·SEC 재무 응답 해석 |
+| `providers/ecos.py`, `fred.py` | 구현(FRED 검증 대기) | 한국은행·미국 경제지표 |
+| `fundamentals/models.py`, `service.py` | 구현 | 재무 보고서 저장, 시점 기준 조회·비율 |
+| `macro/models.py`, `service.py`, `api/macro.py` | 구현 | 경제지표 정의·저장·요약, 조회 API |
+| `check_providers.py` | 구현 | 실제 공급자 연결 점검 명령 (DB 미사용, 키 미출력) |
+| `normalization/news.py` | 구현 | 뉴스·공시 정규화 계약, URL 정규화 |
+| `news_intelligence/rules.py`, `models.py`, `service.py`, `api/news.py` | 구현 | 유사도·종목 연결·공시 분류, 저장·사건 묶음·이벤트, `GET /api/v1/news` |
+| `storage/adjustments.py` | 구현 | 액면분할 등 조정 비율 추출·저장·적용 |
+| `paper_trading/corporate_actions.py` | 구현 | 모의 계좌 보유 수량·평균단가 조정 기록 |
+| `evaluation/significance.py` | 구현 | 확률적 샤프·디플레이티드 샤프 |
+| `queue_metrics.py` | 구현 | 작업 큐·outbox·수집 상태 지표 |
 | `collectors/models.py`, `batch.py` | 구현 | 수집 실행 기록, 배치 수집(저장 후 이벤트 감지·outbox까지) |
 | `indicators/daily.py` | 구현 | 수익률·이동평균·이전 N일 평균 (Decimal) |
 | `events/detector.py` | 구현 | 가격 급변(±8%)·거래량 급증(20일 평균 3배) 감지 (순수 함수) |
@@ -185,16 +249,28 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `events/service.py` | 구현 | 이벤트 저장 + outbox 기록(같은 트랜잭션), 계약 형식 변환, 목록 |
 | `events/publisher.py` | 구현 | outbox → core 전달 (SKIP LOCKED, 2xx/4xx/5xx 분류, 지수 대기) |
 | `market_context/builder.py` | 구현 | 시점 기준 종목 요약(수익률·이동평균·거래량 배수·변동성·최근 이벤트·신선도) |
-| `strategy_engine/base.py` | 구현 | 전략 인터페이스, buy_and_hold v1, sma_cross v1 |
-| `backtest/engine.py` | 구현 | 일봉 백테스트 (다음날 시가 체결, 수수료·슬리피지·매도세, 정수 수량, 지표) |
+| `strategy_engine/base.py` | 구현 | 전략 인터페이스, buy_and_hold·sma_cross·momentum·mean_reversion v1 |
+| `backtest/engine.py` | 구현 | 일봉 백테스트 (다음날 시가 체결, 수수료·슬리피지·매도세, 정수 수량, 지표, 워밍업 start_index) |
+| `backtest/walk_forward.py` | 구현 | 워크포워드 검증 (파라미터 그리드, 학습→검증 창 이동, trials·성과 저하) |
+| `backtest/portfolio.py` | 구현 | 다종목 백테스트 (동일 비중, 리밸런싱 주기, 일봉이 빠진 종목은 다음 일봉까지 미룸) |
 | `backtest/models.py`, `service.py` | 구현 | backtest_runs 저장, 전략+벤치마크 실행 |
 | `paper_trading/models.py`, `service.py` | 구현 | 가상 계좌·보유·주문, 최근 종가 기준 체결·거절 규칙·멱등·평가 |
+| `paper_trading/strategy_runner.py` | 구현 | 전략 계좌 실행: 신호 → 목표 비중 → 가상 주문 (기준일·종목당 1회) |
 | `api/schemas.py` | 구현 | 모든 API 스키마 (금액 문자열) |
 | `api/instruments.py` | 구현 | 종목, 일봉, `GET /{id}/context` |
 | `api/ingestion.py` | 구현 | 공급자 목록, 종목·일봉 수집, 수집 기록 |
 | `api/events.py` | 구현 | `GET /api/v1/events`, `GET /api/v1/outbox/stats` |
-| `api/research.py` | 구현 | `POST/GET /api/v1/backtests`, `POST/GET /api/v1/paper/accounts`, `POST /api/v1/paper/orders`, 계좌 주문 목록 |
-| `evaluation/`, `expectations/`, `financials/`, `market_regime/`, `news_intelligence/`, `portfolio/`, `replay/`, `risk/`, `screening/`, `valuation/` | 미구현 | 각 `__init__.py`에 예정 역할 기재 |
+| `replay/models.py`, `replay/service.py` | 구현 | replay 실행 기록, 과거 이벤트를 시점 순으로 재발행(uuid5 event_id, mode=replay, as_of) |
+| `api/replay.py` | 구현 | `POST /api/v1/replay/runs`(publish=false면 미리보기), `GET /api/v1/replay/runs/{id}` |
+| `api/research.py` | 구현 | `POST/GET /api/v1/backtests`, `POST /api/v1/backtests/walk-forward`·`/portfolio`, `POST/GET /api/v1/paper/accounts`, `POST /api/v1/paper/accounts/{id}/run-strategy`, `POST /api/v1/paper/orders`, 계좌 주문 목록 |
+| `evaluation/performance.py` | 구현 | 성과 지표: 승률·기대수익·손익비·실현손익, 초과수익·추적오차·정보비율 |
+| `jobs/models.py`, `handlers.py`, `service.py` | 구현 | 장기 작업 큐: 테이블, 종류별 입력·실행 함수, 등록·임대·재시도·취소 |
+| `job_worker.py` | 구현 | 장기 작업 worker 프로세스 (`python -m frontier_analytics.job_worker`, 임대 자동 연장) |
+| `api/jobs.py` | 구현 | `POST/GET /api/v1/jobs`, `GET /{id}`, `POST /{id}/cancel` |
+| `jobs/schedules.py`, `api/job_schedules.py` | 구현 | 정기 작업 일정: 다음 회차 계산·작업 등록 / `GET /api/v1/job-schedules`, `PUT /{id}` |
+| `pipelines/daily.py` | 구현 | 일일 파이프라인: 수집 → 전략 계좌 실행 → 평가액 기록 |
+| `paper_trading/snapshots.py` | 구현 | 모의 계좌 일일 평가액 저장, 벤치마크 비교 (`GET /paper/accounts/{id}/equity`) |
+| `expectations/`, `financials/`, `market_regime/`, `portfolio/`, `risk/`, `screening/`, `valuation/` | 미구현 | 각 `__init__.py`에 예정 역할 기재 |
 
 ### tests/
 | 파일 | 역할 | 실행 조건 |
@@ -202,7 +278,32 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `unit/test_normalization_and_quality.py` | 정규화·품질 검사 | 항상 |
 | `unit/test_providers_and_instruments.py` | fixture·레지스트리·종목 규칙 | 항상 |
 | `unit/test_indicators_events.py` | 지표, 이벤트 감지, outbox 대기, 이벤트 계약 키 일치 | 항상 |
+| `unit/test_replay.py` | 재생 본문(결정적 event_id·mode·as_of), 계약 필드 일치 | 항상 |
+| `unit/test_walk_forward.py` | 그리드 확장·상한, 워밍업, 창 분할·요약 | 항상 |
 | `unit/test_backtest_engine.py` | 다음날 체결·비용·세금·정수 수량·전략·지표 | 항상 |
+| `unit/test_portfolio.py`, `unit/test_performance.py` | 다종목 배분·빠진 일봉·벤치마크 / 성과 지표 정의 | 항상 |
+| `unit/test_strategy_runner.py` | 전략 계좌 재실행 중복 방지, 일봉 출처 | 항상 |
+| `unit/test_daily_pipeline.py`, `integration/test_schedules_api.py` | 파이프라인 순서·제외 규칙·회차 계산·벤치마크 / 일정 → 작업 → 평가액 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
+| `unit/test_real_providers.py` | KIS·OpenDART·RSS 응답 대역, 키 노출 방지 | 항상 |
+| `unit/test_adjustments.py`, `integration/test_adjustments_api.py` | 조정 비율·적용·수량 조정 / 분할 전체 흐름 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
+| `unit/test_financials.py`, `integration/test_financials_api.py` | 재무 해석·비율 / 정정 보고서 시점 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
+| `unit/test_macro.py`, `integration/test_macro_api.py` | 경제지표 해석·개정 / 수집·시점 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
+| `unit/test_significance_and_metrics.py` | 통계 보정, 대기열 지표와 DB 장애 | 항상 |
+| `unit/test_news_and_strategies.py`, `integration/test_news_api.py` | 뉴스 규칙·추가 전략 / 수집 작업·사건 묶음·이벤트 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
+| `unit/test_jobs.py`, `integration/test_jobs_api.py` | 작업 입력 검증·worker 분류·임대 연장 / 등록·실행·재시도·임대 인계 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
 | `contract/test_openapi_contract.py` | 계약 스냅샷 | 항상 |
 | `integration/test_ingestion_api.py` | 종목·일봉 수집, as_of, 합성 제외, 부분 실패 | `ANALYTICS_TEST_DATABASE_URL` |
 | `integration/test_research_api.py` | 이벤트·outbox·publisher, 백테스트, 모의 계좌·주문, Market Context | 〃 |
+
+## 7. frontier-web
+
+| 파일 | 역할 |
+|---|---|
+| `src/main.tsx`, `App.tsx` | 진입점, 로그인과 메뉴 |
+| `src/pages.tsx`, `ui.tsx`, `EquityChart.tsx`, `styles.css` | 화면 5개, 공통 조각, 평가액 그래프, 스타일 |
+| `src/api.ts`, `format.ts`, `chart.ts` | core 호출·타입, 표시 형식, 그래프 계산 |
+| `mock/server.mjs` | 화면 개발용 가짜 core |
+| `Dockerfile`, `Caddyfile` | 정적 빌드와 웹 서버(`/api`는 core로 전달) |
+| `tests/format.test.ts` | 형식·그래프 계산 테스트 |
+
+core 테스트 추가: `tests/test_web_session.py`(로그인·조회 전용), `tests/unit/test_market_lines.py`(업무 시장 자료).

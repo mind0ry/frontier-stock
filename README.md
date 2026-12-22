@@ -1,6 +1,6 @@
 # Frontier Stock
 
-3개 독립 애플리케이션 + 최상위 통합 운영 저장소. 별도 frontier-infra 저장소 없음.
+3개 독립 서비스(core·analytics·memory)와 CEO 조회 화면(frontier-web) + 최상위 통합 운영 저장소. 별도 frontier-infra 저장소 없음.
 
 ## 시작 (Mac Docker Desktop 실행 필요)
 ```bash
@@ -17,13 +17,14 @@ bash infra/scripts/backup.sh                                            # make b
 ```
 앱 테스트는 `uv run pytest`(uv 설치: `winget install astral-sh.uv`). 줄바꿈은 `.gitattributes`로 LF 강제된다. 콘솔 한글이 깨지면 `PYTHONIOENCODING=utf-8`. 테스트는 주로 Mac에서 진행하며 대기 목록은 `docs/PROGRESS.md` §3.
 
-API: http://localhost:8001/docs (core), 8002 (analytics), 8003 (memory). DB는 내부 전용. `make down`은 볼륨을 보존한다. `down -v` 금지. `make backup`은 DB만 백업한다. 전체 파일/복원 자동화는 후속 작업이다.
+API: http://localhost:8001/docs (core), 8002 (analytics), 8003 (memory). CEO 화면: http://127.0.0.1:8080 (비밀번호는 `.env`의 `CEO_PASSWORD`). DB는 내부 전용. `make down`은 볼륨을 보존한다. `down -v` 금지. `make backup`은 DB만 백업한다. 복원은 `make restore`(DB를 덮어쓰므로 확인 문구 필요).
 
 ## Git
-ZIP에는 Git 이력이나 가짜 원격 주소를 포함하지 않는다. 각 앱과 최상위의 실제 private 원격 저장소를 만든 뒤 아래 절차를 진행한다. 앱별로 `git init`, `git add .`, `git commit -m "Initial scaffold"`, 원격 등록 및 push를 먼저 수행한다. 최상위에서 `git init` 후 각 기존 앱 경로에 `git submodule add <실제 앱 원격 URL> frontier-core` (analytics, memory도 동일)를 실행한다. `.gitmodules`와 gitlink를 커밋한다. 앱 변경은 앱에서 먼저 커밋/push하고 최상위에서 gitlink를 갱신한다. 원격 설정 전 최상위에서 무작정 git add . 하지 않는다.
+단일 저장소(monorepo): `https://github.com/mind0ry/frontier-stock` (main). 세 앱은 하위 디렉터리이며 코드 import·DB 공유 없이 독립성을 유지한다.
+커밋·푸시는 사용자가 요청할 때 에이전트가 규칙(AGENTS.md "Git 커밋 규칙")에 맞춰 수행한다. 사용자가 해야 할 일은 `docs/USER_ACTIONS.md`.
 
 ## 개발
-Claude Code 또는 Codex에 docs/MASTER_PROMPT.md 및 docs/ARCHITECTURE.md를 읽게 한다. 기술 스택은 docs/TECH_STACK.md, 파일별 역할은 docs/PROJECT_STRUCTURE.md. 현재 memory 기억 API·임베딩, core 직원·대화·업무 큐·이벤트 수신·투자 판단(MockProvider, paper 전용), analytics 수집·이벤트·outbox·백테스트·모의투자(합성 데이터)가 구현(검증 대기)되어 있다. 통합 Compose는 API 3개 + worker 2개(core-worker, analytics-outbox) + migrate 3개 + postgres. 실제 주문/실제 AI 호출/실제 시장 데이터 수집은 미구현. 각 앱의 compose는 단독 개발용으로 통합 실행과 동시에 같은 포트를 사용하지 않는다.
+Claude Code 또는 Codex에 docs/MASTER_PROMPT.md 및 docs/ARCHITECTURE.md를 읽게 한다. 기술 스택은 docs/TECH_STACK.md, 파일별 역할은 docs/PROJECT_STRUCTURE.md. 현재 상태와 이어서 할 일은 docs/HANDOFF.md. 통합 Compose는 API 3개 + worker 3개(core-worker, analytics-outbox, analytics-worker) + migrate 3개 + web + postgres. 실제 시장 데이터 수집은 구현됐으나 키로 검증하지 않았고, 실제 AI 호출과 실제 주문은 없다. 각 앱의 compose는 단독 개발용으로 통합 실행과 동시에 같은 포트를 사용하지 않는다.
 
 ## Codex / Claude Code 교대 개발
 진행 현황의 시작점은 `docs/PROGRESS.md`(작업 잠금, 현재 스냅샷, 체크리스트, 세션 로그)다. 두 도구 모두 AGENTS.md를 공통 원본으로 사용한다. CLAUDE.md는 이를 import한다. 시작 시 NEXT_TASK/HANDOFF/PROGRESS를 확인하고 종료 시 갱신한다. 최상위는 docs/ 아래, 앱은 각 루트에 있다. 동시에 같은 작업 트리를 수정하지 않는다.

@@ -1,6 +1,6 @@
 # Frontier Stock — 공통 개발 지침
 
-최상위 저장소는 통합 운영, 계약, 배포, 백업 및 전체 설계 담당이다. 별도 frontier-infra 저장소를 만들지 않는다. 시작 전 README.md와 docs/{MASTER_PROMPT,ARCHITECTURE,ROADMAP,PROGRESS,DECISIONS,NEXT_TASK,HANDOFF}.md를 읽는다. 앱 수정 시 해당 앱 AGENTS.md도 읽는다. 아래 공통 절차의 진행 문서는 최상위에서는 docs/ 아래에 있다. docs/PROGRESS.md 맨 위의 작업 잠금을 시작 시 IN_PROGRESS로, 종료 시 IDLE로 갱신하고, 종료 시 전체 진행률 표와 세션 로그를 갱신한다.
+최상위 저장소는 통합 운영, 계약, 배포, 백업 및 전체 설계 담당이다. 별도 frontier-infra 저장소를 만들지 않는다. Git은 단일 저장소(monorepo, origin `mind0ry/frontier-stock`)이며 세 앱은 하위 디렉터리로 들어 있다(코드·의존성·DB 독립성은 그대로 유지). 시작 전 README.md와 docs/{MASTER_PROMPT,ARCHITECTURE,ROADMAP,PROGRESS,DECISIONS,NEXT_TASK,HANDOFF}.md를 읽는다. 앱 수정 시 해당 앱 AGENTS.md도 읽는다. 아래 공통 절차의 진행 문서는 최상위에서는 docs/ 아래에 있다. docs/PROGRESS.md 맨 위의 작업 잠금을 시작 시 IN_PROGRESS로, 종료 시 IDLE로 갱신하고, 종료 시 전체 진행률 표와 세션 로그를 갱신한다.
 
 ## 공통 작업 절차 (Codex / Claude Code 동일)
 1. 현재 저장소의 AGENTS.md, README.md, 진행 기록, NEXT_TASK.md, HANDOFF.md, DECISIONS.md를 읽고 git status/diff 및 실제 코드를 확인한다. 기록과 코드가 다르면 코드와 테스트를 조사하고 차이를 보고한다.
@@ -22,3 +22,9 @@
 - 파일을 추가·삭제·이동하거나 역할이 바뀌면 같은 작업에서 docs/PROJECT_STRUCTURE.md를 갱신한다.
 - 기능 개발 우선: Windows 등 환경 제약으로 실행하지 못한 테스트는 docs/PROGRESS.md의 "테스트 대기 목록"에 실행 명령과 기대 결과를 등록하고, 해당 기능은 "구현됨(검증 대기)"로 표시한다. 검증(주로 Mac)을 마치면 목록에서 옮기고 결과를 세션 로그에 남긴다. 검증 전 기능을 완료로 표시하지 않는다.
 - 기술 선택은 docs/TECH_STACK.md를 따른다. 새 라이브러리 도입이나 변경은 DECISIONS와 TECH_STACK에 기록한다.
+
+## Git 커밋 규칙
+- 커밋·푸시는 **사용자가 요청할 때만** 한다. 요청을 받으면 추가 질문 없이 변경을 확인하고 커밋한다(푸시는 별도 요청 시).
+- 메시지 형식: `<type>(<scope>): <한국어 요약>` + 빈 줄 + 한국어 글머리표 본문(무엇을·왜). type: feat, fix, refactor, test, docs, build, chore. scope: core, analytics, memory, infra, docs (여러 개면 쉼표, 전체면 생략).
+- 서로 관련 없는 변경은 나눠서 커밋한다. `.env`, 백업, 비밀정보, 캐시는 커밋하지 않는다(`git status`로 확인).
+- 사용자가 해야 할 일(계정·키·승인)은 docs/USER_ACTIONS.md에 적고, 그 항목을 기다리는 동안 다른 작업을 계속한다.

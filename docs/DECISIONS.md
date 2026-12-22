@@ -51,3 +51,48 @@
 - **모의투자 체결**: 실시간 시세가 없으므로 "현재 시각까지 알 수 있었던 최근 일봉 종가 ± 슬리피지". 5일보다 오래된 가격이면 거절. 통화 불일치·현금 부족·보유 부족(공매도 금지) 거절. 거절도 기록. 합성 가격은 `allow_synthetic=true` 계좌만.
 - **Market Context**: analytics `GET /api/v1/instruments/{id}/context?as_of=` — available_at ≤ as_of인 일봉(최근 80개)·이벤트만 사용, 최신 일봉 출처 하나로 통일.
 - **memory 임베딩**: `EMBEDDING_BACKEND=onnx` 시 multilingual-e5-small ONNX(onnxruntime CPU + tokenizers 1.0), query:/passage: 접두어, 평균 풀링·L2 정규화. model_name = `multilingual-e5-small:<모델 파일 sha256 앞 12자리>`. 모델은 `/data/models` 볼륨, 다운로드 스크립트·재임베딩 스크립트 제공. 기본값은 검증 전까지 hash 유지.
+- **Git 구성 변경 (사용자 결정)**: submodule 4개 저장소 대신 **단일 저장소(monorepo)** `mind0ry/frontier-stock`. 세 앱의 독립성(소스 import 금지·별도 의존성·별도 DB·계약 기반 통신)은 코드 규칙으로 유지한다. 커밋은 사용자 요청 시에만, 메시지는 `<type>(<scope>): 한국어 요약`.
+- **내부 인증**: 각 서비스는 `/api/` 경로에 `Authorization: Bearer <API_TOKEN>` 필수(상수 시간 비교). `/health`·`/ready`·`/metrics`·문서는 제외. 토큰 미설정이면 503(열린 채로 두지 않음). `AUTH_DISABLED=true`는 앱 단독 compose·테스트 전용. 토큰은 bootstrap.sh가 `CORE_API_TOKEN`·`ANALYTICS_API_TOKEN`·`MEMORY_API_TOKEN`으로 생성, 호출자는 대상 서비스의 토큰을 보낸다. `X-Caller-Service`는 로그용(신뢰 안 함). 인증 미들웨어는 관측성 미들웨어 안쪽에 두어 401도 기록된다.
+- **학습 루프 1단계**: 업무가 succeeded가 되는 같은 트랜잭션에 `memory_outbox` 행 기록(Idempotency-Key `task-result:<task_id>`), worker가 매 반복 memory `POST /candidates`로 전달(4xx 영구 실패, 그 외 지수 대기 최대 20회). namespace `employee:<id>`, kind episodic, MockProvider 결과는 mode=dev. 승격(verified)은 별도 절차(미구현).
+- **워크포워드 검증**: `POST /api/v1/backtests/walk-forward`. 학습 구간(기본 252봉)에서 목적함수(sharpe|total_return) 최대 파라미터 선택 → 바로 뒤 검증 구간(기본 63봉)에서 학습 구간을 워밍업으로만 쓰고 매매 → 검증 구간만큼 이동. 파라미터 조합 최대 50(trials 기록), 요약에 학습·검증 점수 저하, 벤치마크 대비 승률, 파라미터 안정성. `backtest_runs.kind = walk_forward`.
+- **학습 루프 2단계**: memory 전달 성공 시 dev가 아닌 후보마다 risk-manager 검증 업무(dedupe `memory-review:<id>`). 승인/거절은 core `POST /api/v1/learning/candidates/{id}/approve|reject`로만 — actor는 `ceo` 또는 `memory:verify` 권한 직원, 승인은 근거 1건 이상, **dev 모드 후보는 승격 금지**. memory에는 actor `core:<주체>`로 기록.
+- **memory 문서**: `POST /api/v1/documents` (text 또는 content_base64, text/plain·markdown·html·pdf, 최대 10MB). 정규화 텍스트 sha256으로 namespace 내 중복 방지(같은 내용이면 200 + 기존 문서). 청크 800자·겹침 100자(문단 우선), 첫 청크 색인에 제목 포함. 검색은 청크 단위 하이브리드(RRF), `as_of`는 observed_at 기준, 결과에 `untrusted: true`(문서 내 지시 실행 금지). OCR 미지원.
+- **백업·복원**: 백업은 core-worker·analytics-outbox를 멈춘 상태에서 역할(비밀번호 제외)+DB 3개 덤프, manifest(git 커밋·dirty 여부·alembic 버전·확장·테이블별 행 수·sha256·모델 manifest). 복원은 체크섬 검증 → `RESTORE` 입력(또는 --yes) → 앱 중지 → `pg_restore --clean --if-exists --single-transaction` → 행 수 대조 → 재시작. `.env`는 백업에 넣지 않는다.
+- **replay**: analytics `POST /api/v1/replay/runs`가 저장된 이벤트를 available_at 순으로 outbox에 재발행. 재생 event_id = uuid5(run_id, 원본 id), 계약 선택 필드 `mode=replay`·`replay_run_id`·`as_of`(하위 호환). core는 run_mode=replay·as_of 업무를 만들고, 실행 시 기억 검색을 as_of까지로 제한하며, 결과 후보는 mode=replay(mock이면 dev). `PROCESS_REPLAY_EVENTS=false`로 끌 수 있다.
+- **업무 실행 기억 컨텍스트**: worker가 업무 실행 전에 memory에서 담당 직원 namespace+shared의 verified 기억을 최대 `TASK_MEMORY_CONTEXT_LIMIT`(기본 5)개 넣는다. 장애 시 무시하고 진행, usage에 상태 기록.
+- **다종목 백테스트**: `POST /api/v1/backtests/portfolio` (2~30종목). 종목 비중 = 전략 신호 / 종목 수, N 거래일마다 리밸런싱(기본 5), 벤치마크는 동일 비중 매수 후 보유. 일봉이 없는 종목은 신호·체결을 다음 일봉까지 미룬다. `backtest_runs.kind = portfolio`, 종목 목록은 params에 저장(`instrument_id`는 `PORTFOLIO:<종목 수>`). 통화 환산은 하지 않는다.
+- **전략 연결 모의 계좌**: `paper_accounts`에 strategy·params·종목·일봉 출처. `POST /paper/accounts/{id}/run-strategy`가 목표 비중에 맞춘 가상 주문을 낸다. 멱등 키 `strategy:<계좌>:<기준 거래일>:<종목>` — 기준일·종목당 주문 1회(방향 무관, 거절된 주문도 같은 날 재시도 안 함).
+- **성과 지표 정의**: 청산 1건 = 매도 1회, 원가는 이동평균(매수 수수료 포함), 손익은 비용 차감 후. 승률·거래당 기대수익은 청산이 없으면 null. 초과수익 = (전략 − 벤치마크 최종 평가액) / 초기 자본.
+- **analytics 장기 작업 큐**: core와 같은 SKIP LOCKED 방식의 자체 테이블 `analytics_jobs`. `POST /api/v1/jobs {kind, params}` → 202, 기존 동기 API는 호환을 위해 유지. 임대 120초를 실행 중 자동 연장, 실행마다 lease_token을 새로 발급해 임대를 잃은 worker의 결과는 버린다. 재시도 최대 3회(10초×2^(n-1)), 입력·도메인 오류는 재시도 안 함, **replay는 중복 발행 방지를 위해 1회만**. 대기 상한 100건, 취소는 queued만.
+- **회의**: `POST /api/v1/meetings` — 참여 2~5명, 최대 3라운드, 토큰 예산 초과 시 `stopped_budget`(요약 없음), 마지막에 CIO 요약. 현재 동기 실행(MockProvider), 실제 AI 도입 시 업무 큐로 옮긴다.
+- **정책**: 키별 버전(draft → active → retired), 활성 1개(부분 고유 인덱스). 초안 생성·활성화 모두 `ceo`만. `risk.paper`(통화·1회 매수 금액 한도)는 core 투자 판단 실행 시 판단 당시 종가로 검사하고, 가격·통화를 모르면 차단한다. 매도는 제외, 활성 정책이 없으면 검사하지 않는다(값은 U6).
+- **지식 그래프**: `kg_nodes`(namespace·유형·이름 고유, 별칭 병합)·`kg_edges`(출처별 고유, confirmed는 근거 필수, 유효기간). 같은 출처의 confirmed 관계는 inferred로 낮출 수 없다. 이웃 탐색 깊이 최대 2, 단계당 관계 500개. as_of는 유효기간 기준(등록 시각 기준 아님).
+- **정기 실행(analytics)**: `job_schedules`(요일·현지 시각·IANA 시간대, 기본 비활성) → worker가 `analytics_jobs`에 등록(회차 키 `schedule:<id>:<시각>`, 등록과 다음 회차 갱신은 같은 트랜잭션). 놓친 회차는 1회만 실행. 일정으로 등록할 수 있는 종류는 daily_pipeline·ingest_instruments·run_strategy.
+- **일일 파이프라인**: 작업 1건 안에서 수집 → 전략 계좌 → 평가액 기록 순서로 실행(별도 일정으로 나누면 순서를 보장할 수 없음). 수집에 실패한 종목이 있는 계좌는 건너뛰고, 전체 수집 실패는 작업을 재시도한다. 합성 공급자는 `allow_synthetic` 계좌에만 적용.
+- **모의 계좌 벤치마크**: 첫 평가액 기록 시점에 대상 종목을 동일 비중으로 보유한 경우와 비교(비용 미반영). 평가액 날짜는 한국 시간, 같은 날은 덮어쓴다.
+- **업무 참고 자료(core)**: 문서 청크(기본 3)와 언급된 개체의 관계(기본 10)를 시스템 프롬프트가 아닌 업무 메시지의 `<참고자료>` 구역에 넣는다. 자료 안의 `<`·`>`는 치환해 구역을 빠져나오지 못하게 한다. PROMPT_VERSION v2.
+- **그래프 mentions(memory)**: `POST /api/v1/graph/mentions` — 본문에 이름·별칭·`attributes.instrument_id`가 나오는 개체와 관계. as_of를 주면 유효 시작을 아는 관계만 반환한다(모르는 관계를 과거 재현에 쓰면 미래 정보가 섞일 수 있음).
+- **판단 평가(core)**: 판단 후 7일·30일(달력일) 종가를 analytics Market Context의 as_of 조회로 구해 비교한다. 같은 출처·이후 거래일·5일 이내 일봉만 인정하고, 목표일 후 14일까지 없으면 no_data. 거절된 판단도 평가(검토 품질 확인). HOLD·WAIT는 수익률만 남기고 적중은 판정하지 않는다. 합성 데이터는 기본 집계에서 제외. worker가 1시간마다 실행.
+- **기억 통합(memory)**: 임베딩 유사도로 묶음을 제안만 하고 자동 병합하지 않는다(숫자만 다른 문장도 유사도가 높다). 종류·모드·임베딩 모델이 같은 것끼리만 비교. 병합은 남길 기억이 verified여야 하며 verified → superseded, candidate → rejected로 이력과 함께 바꾼다.
+- **뉴스·공시(analytics)**: 본문은 저장하지 않고 제목·링크·발표 시각만 저장(저작권). 종목 마스터에 연결되지 않는 글은 버린다. 공시는 종목코드로, 뉴스는 제목 속 종목명(3글자 이상, 긴 이름 우선)으로 연결.
+- **사건 묶음**: 뉴스는 같은 종목·3일 이내·제목 글자쌍 유사도 0.6 이상이면 같은 case_id. 공시는 정정 공시가 원 공시와 제목이 같을 때만 묶는다. rapidfuzz·datasketch·feedparser는 도입하지 않고 표준 라이브러리로 구현(규모가 작고 의존성 불필요). 부족하면 재검토.
+- **뉴스 이벤트**: 관심 종목(요청값 또는 전략 계좌 종목)의 새 사건만, 공시는 중요 분류만, 최근 3일 안의 것만 발행. market-event v1에 유형 disclosure·news 추가. market_events 고유 키에 dedupe_key 추가. core에서 제목은 `<참고자료>` 구역에만 넣는다.
+- **공시의 이용 가능 시각**: OpenDART는 접수 시각을 주지 않으므로 당일 수집은 관측 시각, 지난 공시는 접수일 다음 날 0시로 기록(재현 시 미래 정보 방지).
+- **실제 공급자**: KIS(국내 일봉 원주가·종목 마스터), OpenDART(공시 목록), RSS(설정한 피드만, 기본 없음). 키가 없으면 비활성. KIS 어댑터는 조회만 하고 주문 기능을 넣지 않는다. 당일 일봉은 18:10(KST) 이후만 저장(장중 미확정 값 차단). 호출 간격은 모의 1.1초·실전 0.1초(공식 한도 미확인, 보수적 값).
+- **키 보호**: SecretStr 사용, httpx 요청 로그 차단(OpenDART 키가 URL에 있음), 공급자 오류에는 예외 문구 대신 종류·오류 코드만 남김, KIS 토큰은 프로세스 메모리에만 보관.
+- **전략 추가**: momentum v1(절대 모멘텀), mean_reversion v1(표준편차 이탈 매수·평균 회복 매도). 최대 250일 이력만 쓰도록 제한해 백테스트와 전략 계좌 신호가 같게 한다. 수익성은 확인되지 않았다.
+- **가격 조정**: 공급자 수정주가를 저장하지 않고 원주가와 비교해 (기준일, 비율)만 `price_adjustments`에 저장, 읽을 때 마지막 일봉 날짜까지의 조정만 적용. 이유: 분할마다 과거 전체 기준이 바뀌어 일부 재수집 시 섞이고, 과거 재현에 미래 정보가 들어가기 때문. 비율은 수정주가의 반올림 오차(±1원) 구간이 겹치지 않는 날에만 조정으로 본다.
+- **가격 조정 실패 처리**: 수정주가를 받지 못한 종목은 수집 실패로 처리(분할을 급락으로 오해한 주문·이벤트 방지).
+- **모의 계좌 권리 조정**: 주문·전략 실행·평가액 기록 직전에 보유 수량과 평균단가를 바꾸고 단주는 현금 지급. (계좌, 종목, 기준일)당 1회, 기준일 전 매수분만 대상.
+- **Market Context 계약**: `price_adjustments`(기준일·비율) 추가. core 판단 평가가 기준 종가를 맞추는 데 쓴다.
+- **통계 보정**: 워크포워드 학습 구간에 디플레이티드 샤프(시도한 조합 수 반영), 검증 구간 전체에 확률적 샤프 추가. SciPy 없이 표준 라이브러리로 계산.
+- **모니터링**: 별도 오버레이 `compose.monitoring.yaml`(기본 꺼짐). VictoriaMetrics single·vmalert·node-exporter·Grafana, 버전 고정, Grafana만 127.0.0.1:3000 공개. cAdvisor는 필요해지면 추가. 대기열·수집 지표는 별도 프로세스 없이 API의 `/metrics`가 읽을 때 DB를 조회한다. worker 중단은 "실행할 때가 지난 작업이 밀린 시간"으로 감지.
+- **미국 시세**: 새 공급자 없이 KIS 해외 일봉을 쓴다(키 하나로 국내·미국). 거래소 표기는 KIS 구분을 따라 아멕스 주식은 XASE, ETF는 ARCX.
+- **SEC EDGAR**: 전체 공시 목록 대신 관심 미국 종목의 회사별 제출 목록만 조회. SEC가 요구하는 연락처는 `SEC_USER_AGENT`로 사용자가 직접 넣고, 없으면 호출하지 않는다. 뉴스 공급자 인터페이스에 관심 종목(`watch`)과 공급자 분류(`category`)를 추가.
+- **미국 종목의 뉴스 제목 매칭**: 한글명이 일반 단어와 겹치는 종목이 많아 관심 종목만 제목으로 연결한다.
+- **시장 대비 평가**: 기준은 KODEX 200(국내)·SPY(미국) ETF. 지수 API를 따로 붙이지 않고 같은 일봉 경로를 쓴다. 적중 여부의 정의는 바꾸지 않고 초과 수익률을 별도 항목으로 제공.
+- **재무 데이터**: 보고서(접수번호) 단위로 저장하고 연결재무제표를 우선한다. 손익은 회계연도 누적값, 전년 비교는 같은 보고서에 적힌 전년 값으로 한다. 누적값이 없으면 추측하지 않고 비운다. 접수일이 끝난 시각부터 알 수 있었던 것으로 본다.
+- **경제지표**: ECOS(한국)·FRED(미국) 8종. 값이 바뀌면 새 행을 추가한다. FRED는 최초 발표값만 받는다.
+- **업무 프롬프트의 시장 자료**: 업무 본문에 적힌 종목 ID(최대 3개)의 시세·재무를 참고자료 구역에 넣고, CIO·시장 분석가에게는 경제지표도 넣는다. 조회 실패 시 업무는 계속하고 `result_meta`에 남긴다.
+- **CEO 화면**: 별도 앱 `frontier-web`(같은 저장소의 하위 디렉터리). core만 호출하고, 조회 대행 API를 core에 둔다. 초기에는 Router·Tailwind·ECharts 없이 React·TanStack Query와 자체 CSS·SVG만 쓴다.
+- **CEO 로그인**: `CEO_PASSWORD`(16자 이상)로 로그인하면 12시간짜리 서명 쿠키(HttpOnly, SameSite=Strict)를 주고 GET만 허용한다. 승인·정책 변경은 계속 서비스 토큰으로만 한다.

@@ -1,27 +1,27 @@
 # 다음 작업
 
-상태: 대기. 방식: 기능 개발 우선, 실행 못 한 테스트는 `docs/PROGRESS.md` §3에 등록.
-**Mac 세션이라면** 먼저 `docs/PROGRESS.md` §3 테스트 대기 목록(T1~T20)을 처리한다. 특히 T9·T12(통합 테스트), T15~T17(서비스 간 흐름).
+상태: 대기. 방식: 기능 개발 우선, 실행 못 한 테스트는 `docs/PROGRESS.md` §3에 등록. 사용자 할 일은 `docs/USER_ACTIONS.md`(기다리는 동안 아래 작업 진행).
+**Docker/DB를 쓸 수 있는 세션이라면** 먼저 `docs/PROGRESS.md` §3 테스트 대기 목록(T1~T43)을 처리한다. T6·T9·T12(통합 테스트 전체)부터 한다.
 
-## 1순위 — 서비스 간 내부 인증 (R8 해소)
-범위: core·analytics·memory 공통 + 최상위 compose·bootstrap.
-1. 서비스별 내부 토큰(예: `INTERNAL_API_TOKEN_CORE` 등)을 bootstrap.sh가 `.env`에 무작위 생성.
-2. 각 서비스에 요청 헤더 `Authorization: Bearer <token>` 검사 의존성 추가. `/health`·`/ready`·`/metrics` 제외. 호출자 식별(`X-Caller-Service`)을 로그·감사에 남긴다.
-3. 클라이언트(core→memory, core→analytics, analytics outbox→core)가 토큰을 보낸다.
-4. 로컬 개발 편의: `AUTH_DISABLED=true`(local 기본값 false 유지 권장) 옵션, 운영 오버레이에서는 강제.
-5. 테스트: 토큰 없음/틀림 401, 맞음 200. 계약 파일 갱신.
+## 0순위 — 사용자가 `.env`에 키를 넣은 뒤 (U3)
+1. T35로 연결 점검 → 실패하면 출력된 오류 코드로 원인 수정. 키 값은 화면·문서·로그에 남기지 않는다.
+2. T36~T38, T40~T42로 실제 국내·미국 공시·일봉·재무·경제지표 수집과 액면분할 처리를 확인. 이용 조건을 약관에서 확인해 `providers/{kis,opendart}.py`의 INFO와 위험 R34 갱신.
+3. 정기 일정 제안값(사용자 확인 후 enabled=true): `daily_pipeline` provider=kis 평일 18:30(18:10 이전에는 당일 일봉이 없음), `ingest_news` provider=opendart 평일 12:00·18:00, `ingest_macro` provider=ecos·fred 매일 07:00, `ingest_financials` provider=opendart 매주 토요일.
 
-## 2순위 — 학습 루프 시작: 업무 결과 → 기억 후보
-core worker가 업무를 성공 처리하면 결과 요약을 memory `POST /candidates`(namespace `employee:<id>`, kind episodic, mode는 데이터 출처에 따라 dev/paper)로 등록. 검증(verified 승격)은 risk-manager 업무 또는 CEO 승인으로만. outbox 방식(core 쪽 outbox 테이블)으로 memory 장애에 대비.
+## 1순위 — 분석 보강 (Phase 2~3)
+Docker나 키가 준비돼 있으면 위 검증이 먼저다. 아래는 하나씩 나눠서 한다.
+1. **모의 계좌의 시장 비교** (R31, 외부 자료 불필요): `paper_trading/snapshots.py`의 평가액 기록에 기준 ETF(KODEX 200·SPY) 수익률을 추가. 기준 ETF 일봉은 `pipelines/daily.py`가 이미 함께 수집한다. 완료 조건: 같은 거래일끼리만 비교하고, ETF 자료가 없으면 비워 둔다.
+2. **상장 주식 수 → 시가총액·PER·PBR** (R42): OpenDART 정기보고서의 주식 총수와 SEC companyfacts의 발행 주식 수가 후보(규격은 공식 문서에서 먼저 확인). `fundamentals/`에 시점 기준으로 저장하고, 액면분할 비율을 반영한 뒤 Market Context와 core `context/market_context.py`에 추가. PER에는 누적 이익이 아니라 최근 12개월 이익을 쓴다.
+3. **배당 → 총수익률** (R38): 배당락일·지급액을 저장하고 백테스트·모의 계좌에 반영.
 
-## 3순위 — analytics replay·워크포워드
-가상 시계로 과거 구간의 일봉·이벤트를 시점 순으로 재생하는 replay 실행(run_id·mode=replay), 학습 구간/검증 구간 분리 백테스트, 다종목 백테스트.
+## 2순위 — 운영 (Phase 5)
+Restic 원격 백업, 서비스 토큰 교체 절차(R8).
 
-## 사용자 확인이 필요한 작업 (확인 전 착수 금지)
-- 실제 데이터 공급자 (KIS Open API 등): API 키·이용 조건.
-- 실제 AI 공급자: 비용·자동화 허용 조건.
-- Telegram: 봇 토큰·허용 사용자 ID.
-- Git 원격 저장소 URL.
+## 후순위 — CEO 화면 (Phase 6)
+초안 상태. 2026-12-22 사용자 지시로 나머지 기능을 먼저 한다. 재개할 때 T43부터.
+
+## 사용자 확인이 필요한 작업 (확인 전 착수 금지) → `docs/USER_ACTIONS.md`
+실제 AI 공급자(U4), Telegram(U5), 위험 한도 값(U6 — 정책 기능은 준비됨).
 
 ## 완료 조건 (공통)
-기능·테스트 코드 작성, Windows에서 가능한 단위·계약 테스트 결과 기록, DB·Docker 검증은 테스트 대기 목록 등록, 문서(PROGRESS·STRUCTURE·DECISIONS) 갱신. 실제 주문·유료 호출 없음.
+기능·테스트 코드 작성, Windows에서 가능한 단위·계약 테스트 결과 기록, DB·Docker 검증은 테스트 대기 목록 등록, 문서(PROGRESS·STRUCTURE·DECISIONS) 갱신. 실제 주문·유료 호출 없음. 커밋은 사용자 요청 시.
