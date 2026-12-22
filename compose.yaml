@@ -1,0 +1,147 @@
+# 통합 실행 기본 Compose. postgres 1개(서비스별 DB·계정) + core/analytics/memory API, 각 1회성 마이그레이션 작업, core-worker(업무 큐), analytics-outbox(이벤트 전달) 정의.
+name: frontier-stock
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run bootstrap}
+      CORE_DB_PASSWORD: ${CORE_DB_PASSWORD:?run bootstrap}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:?run bootstrap}
+      MEMORY_DB_PASSWORD: ${MEMORY_DB_PASSWORD:?run bootstrap}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/database/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+  # core DB 스키마를 최신(alembic head)으로 올리는 1회성 작업. 성공해야 core가 시작된다.
+  core-migrate:
+    build: ./frontier-core
+    image: frontier-stock/core:local
+    command: [alembic, upgrade, head]
+    environment:
+      DATABASE_URL: postgresql://frontier_core:${CORE_DB_PASSWORD:?run bootstrap}@postgres:5432/frontier_core
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+  core:
+    build: ./frontier-core
+    image: frontier-stock/core:local
+    environment:
+      DATABASE_URL: postgresql://frontier_core:${CORE_DB_PASSWORD:?run bootstrap}@postgres:5432/frontier_core
+      LIVE_TRADING_ENABLED: "false"
+      AI_PROVIDER: mock
+      ANALYTICS_URL: http://analytics:8000
+      MEMORY_URL: http://memory:8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      core-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  # core 업무 worker: 업무 큐 실행 + 정기 일정 확인 (API와 같은 이미지, 동시 실행 1개)
+  core-worker:
+    build: ./frontier-core
+    image: frontier-stock/core:local
+    command: [python, -m, frontier_core.worker]
+    environment:
+      DATABASE_URL: postgresql://frontier_core:${CORE_DB_PASSWORD:?run bootstrap}@postgres:5432/frontier_core
+      LIVE_TRADING_ENABLED: "false"
+      AI_PROVIDER: mock
+      MEMORY_URL: http://memory:8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      core-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+  # analytics DB 스키마를 최신(alembic head)으로 올리는 1회성 작업. 성공해야 analytics가 시작된다.
+  analytics-migrate:
+    build: ./frontier-analytics
+    image: frontier-stock/analytics:local
+    command: [alembic, upgrade, head]
+    environment:
+      DATABASE_URL: postgresql://frontier_analytics:${ANALYTICS_DB_PASSWORD:?run bootstrap}@postgres:5432/frontier_analytics
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+  analytics:
+    build: ./frontier-analytics
+    image: frontier-stock/analytics:local
+    environment:
+      DATABASE_URL: postgresql://frontier_analytics:${ANALYTICS_DB_PASSWORD:?run bootstrap}@postgres:5432/frontier_analytics
+      LIVE_TRADING_ENABLED: "false"
+      ALLOW_SYNTHETIC_PROVIDERS: "true"
+      CORE_URL: http://core:8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      analytics-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  # analytics outbox publisher: 감지된 시장 이벤트를 core POST /api/v1/events로 전달 (core 장애 시 재시도)
+  analytics-outbox:
+    build: ./frontier-analytics
+    image: frontier-stock/analytics:local
+    command: [python, -m, frontier_analytics.outbox_worker]
+    environment:
+      DATABASE_URL: postgresql://frontier_analytics:${ANALYTICS_DB_PASSWORD:?run bootstrap}@postgres:5432/frontier_analytics
+      LIVE_TRADING_ENABLED: "false"
+      CORE_URL: http://core:8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      analytics-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+  # memory DB 스키마를 최신(alembic head)으로 올리는 1회성 작업. 성공해야 memory가 시작된다.
+  memory-migrate:
+    build: ./frontier-memory
+    image: frontier-stock/memory:local
+    command: [alembic, upgrade, head]
+    environment:
+      DATABASE_URL: postgresql://frontier_memory:${MEMORY_DB_PASSWORD:?run bootstrap}@postgres:5432/frontier_memory
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+  memory:
+    build: ./frontier-memory
+    image: frontier-stock/memory:local
+    environment:
+      DATABASE_URL: postgresql://frontier_memory:${MEMORY_DB_PASSWORD:?run bootstrap}@postgres:5432/frontier_memory
+      LIVE_TRADING_ENABLED: "false"
+      # 실제 모델 사용 시 onnx로 바꾸고 모델 다운로드·재임베딩을 먼저 한다 (docs/PROGRESS.md 테스트 대기 T14)
+      EMBEDDING_BACKEND: hash
+    volumes:
+      - memory-models:/data/models
+    depends_on:
+      postgres:
+        condition: service_healthy
+      memory-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+volumes:
+  pgdata:
+  # memory 임베딩 모델 캐시 (multilingual-e5-small ONNX)
+  memory-models:

@@ -1,0 +1,68 @@
+# core 단독 개발용 Compose (앱 + 전용 개발 DB + 마이그레이션 작업 + test 프로필 테스트 DB). 통합 환경과 동시 실행 금지(포트 충돌).
+services:
+  # 개발 DB 스키마를 최신으로 올리는 1회성 작업.
+  migrate:
+    build: .
+    image: frontier-core:dev
+    command: [alembic, upgrade, head]
+    environment:
+      DATABASE_URL: postgresql://dev:dev@db:5432/dev
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+  app:
+    build: .
+    image: frontier-core:dev
+    ports: ["127.0.0.1:8001:8000"]
+    environment:
+      DATABASE_URL: postgresql://dev:dev@db:5432/dev
+      # 단독 실행 시 memory 서비스가 없으므로 기억 컨텍스트를 끈다.
+      MEMORY_CONTEXT_ENABLED: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+  # 업무 worker (같은 이미지, 별도 명령)
+  worker:
+    build: .
+    image: frontier-core:dev
+    command: [python, -m, frontier_core.worker]
+    environment:
+      DATABASE_URL: postgresql://dev:dev@db:5432/dev
+      MEMORY_CONTEXT_ENABLED: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: dev
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: dev
+    healthcheck:
+      test: [CMD, pg_isready, -U, dev]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes: [dbdata:/var/lib/postgresql/data]
+  # 통합 테스트 전용 DB (test 프로필에서만 기동, tmpfs라 데이터 비영속).
+  test-db:
+    profiles: [test]
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: test
+    ports: ["127.0.0.1:55433:5432"]
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, test]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  dbdata:

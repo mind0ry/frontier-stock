@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "frontier-analytics/market-event/v1",
+  "title": "MarketEvent v1",
+  "description": "analytics가 감지해 outbox로 core POST /api/v1/events에 전달하는 시장 이벤트. at-least-once 전달이므로 수신 측은 event_id로 중복을 제거한다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "schema_version", "source_service", "type", "instrument_id", "trade_date", "occurred_at", "available_at", "synthetic", "data_source", "payload"],
+  "properties": {
+    "event_id": {"type": "string", "format": "uuid"},
+    "schema_version": {"const": "1"},
+    "source_service": {"const": "analytics"},
+    "type": {"enum": ["price_jump", "volume_spike"]},
+    "instrument_id": {"type": "string", "maxLength": 40},
+    "trade_date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "occurred_at": {"type": "string", "format": "date-time", "description": "이벤트가 시장에서 발생한 시각(장 마감 시각)"},
+    "available_at": {"type": "string", "format": "date-time", "description": "이벤트를 알 수 있었던 가장 이른 시각"},
+    "synthetic": {"type": "boolean", "description": "합성(가짜) 데이터에서 나온 이벤트 여부"},
+    "data_source": {"type": "string", "maxLength": 50},
+    "payload": {"type": "object", "description": "유형별 세부값. 금액·비율은 문자열(Decimal)"},
+    "trace_id": {"type": ["string", "null"], "maxLength": 64}
+  }
+}

@@ -1,0 +1,50 @@
+"""토큰화·임베더 단위 테스트: 한글 bigram 분해, 검색 쿼리 생성, HashEmbedder 차원·정규화·결정성, ONNX 평균 풀링·모델 파일 확인."""
+
+import math
+
+from frontier_memory.config import EMBEDDING_DIM
+from frontier_memory.embeddings import HashEmbedder
+from frontier_memory.indexing.tokenizer import to_websearch_query, tokenize
+
+
+def test_hangul_bigrams_and_latin_words():
+    assert tokenize("삼성전자 HBM3E") == ["삼성", "성전", "전자", "hbm3e"]
+
+
+def test_single_hangul_char_kept():
+    assert tokenize("금 가격") == ["금", "가격"]
+
+
+def test_websearch_query_dedupes_and_ors():
+    assert to_websearch_query("공급 공급") == "공급"
+    assert to_websearch_query("반도체 or") == "반도 or 도체"
+    assert to_websearch_query("!!!") == ""
+
+
+def test_hash_embedder_shape_norm_determinism():
+    emb = HashEmbedder()
+    a, b = emb.embed_passages(["반도체 공급망", "반도체 공급망"])
+    assert emb.embed_query("반도체 공급망") == a
+    assert len(a) == EMBEDDING_DIM
+    assert math.isclose(math.sqrt(sum(v * v for v in a)), 1.0, rel_tol=1e-9)
+    assert a == b
+
+
+def test_mean_pool_normalize():
+    import numpy as np
+
+    from frontier_memory.embeddings.onnx import mean_pool_normalize
+
+    hidden = np.array([[[1.0, 0.0], [3.0, 0.0], [100.0, 100.0]]])
+    mask = np.array([[1, 1, 0]])
+    pooled = mean_pool_normalize(hidden, mask)
+    assert np.allclose(pooled, [[1.0, 0.0]])
+
+
+def test_onnx_embedder_reports_missing_files(tmp_path):
+    import pytest
+
+    from frontier_memory.embeddings.onnx import OnnxE5Embedder
+
+    with pytest.raises(FileNotFoundError):
+        OnnxE5Embedder(tmp_path)

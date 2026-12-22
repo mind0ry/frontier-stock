@@ -1,0 +1,48 @@
+"""decisions 테이블 모델: 투자 판단(BUY/ADD/HOLD/SELL/WAIT)과 근거, 판단 당시 시장 자료 스냅샷, 리스크 검토, 모의 주문 실행 결과.
+
+상태 흐름: proposed → approved | rejected → executed | execution_failed. HOLD·WAIT는 주문이 없으므로 recorded.
+원문 근거와 스냅샷은 수정하지 않는다 (감사·사후 평가용).
+"""
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Text, Uuid, func
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from frontier_core.storage.base import Base
+
+
+class Decision(Base):
+    __tablename__ = "decisions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    employee_id: Mapped[str] = mapped_column(ForeignKey("employees.id"), index=True)
+    instrument_id: Mapped[str] = mapped_column(String(40), index=True)
+    action: Mapped[str] = mapped_column(String(10))
+    quantity: Mapped[int | None] = mapped_column(Integer)
+    rationale: Mapped[str] = mapped_column(Text)
+    evidence: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    confidence: Mapped[Decimal | None] = mapped_column(Numeric(4, 3))
+    # 현재는 paper만 허용 (실전 주문은 execution 서비스 검증·승인 전 금지)
+    mode: Mapped[str] = mapped_column(String(20))
+    paper_account_id: Mapped[str | None] = mapped_column(String(36))
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id"))
+    # 판단 시점에 analytics에서 받은 Market Context (실패 시 상태만 기록)
+    context_snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    reviewer_id: Mapped[str | None] = mapped_column(ForeignKey("employees.id"))
+    review_note: Mapped[str | None] = mapped_column(Text)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    execution: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    idempotency_key: Mapped[str | None] = mapped_column(String(200), unique=True)
+    request_hash: Mapped[str] = mapped_column(String(64))
+    trace_id: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

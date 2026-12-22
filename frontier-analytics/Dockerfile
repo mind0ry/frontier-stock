@@ -1,0 +1,14 @@
+# analytics 서비스 컨테이너 이미지. uv.lock 기준으로 의존성을 설치하고 비root 사용자로 uvicorn 실행(내부 포트 8000). 같은 이미지로 alembic 마이그레이션도 실행한다.
+FROM python:3.12-slim
+COPY --from=ghcr.io/astral-sh/uv:0.7.8 /uv /usr/local/bin/uv
+WORKDIR /app
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev --no-install-project
+ENV PATH=/opt/venv/bin:$PATH PYTHONPATH=/app/src PYTHONUNBUFFERED=1
+RUN useradd --create-home app
+COPY migrations ./migrations
+COPY src ./src
+USER app
+EXPOSE 8000
+CMD ["uvicorn", "frontier_analytics.main:app", "--host", "0.0.0.0", "--port", "8000"]

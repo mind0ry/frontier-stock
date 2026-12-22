@@ -1,0 +1,53 @@
+# 결정 사항
+
+- Frontier Stock 최상위 저장소가 INFRA 역할을 맡는다.
+- 세 앱은 독립 Git 및 API를 유지한다.
+- 로컬과 서버 모두 Compose를 사용한다.
+
+- AGENTS.md를 공통 개발 지침 원본으로 지정하고 CLAUDE.md는 @AGENTS.md로 참조한다.
+- 진행/다음 작업/인수인계 문서는 저장소별로 유지한다. 동시 작업은 파일 충돌을 피하고 계약 변경을 조율한다.
+
+## 2026-12-22 (Claude Code)
+- **단계 순서**: `docs/ROADMAP.md`가 MASTER_PROMPT §13과 달랐던 부분(MEMORY → ANALYTICS → CORE)을 §13 기준(Phase 1 = MEMORY+CORE 기본, Phase 2 = ANALYTICS)으로 정렬했다. 단계 정의의 원본은 MASTER_PROMPT §13.
+- **문서 기준본**: 아키텍처 상세의 기준은 `docs/ARCHITECTURE.md`. MASTER_PROMPT 부록 A는 사본이므로 불일치 시 ARCHITECTURE.md를 따르고 MASTER_PROMPT 본문은 사용자 승인 없이 수정하지 않는다.
+- **진행 문서 역할**: `docs/PROGRESS.md` = 작업 잠금 + 현재 스냅샷 + 체크리스트 + 세션 로그(누적), `HANDOFF.md` = 직전 세션 요약, `NEXT_TASK.md` = 다음 작업 하나.
+- **줄바꿈**: 모든 저장소에 `.gitattributes`(`* text=auto eol=lf`)를 둔다. Windows `core.autocrlf=true`에서 셸 스크립트가 CRLF로 바뀌어 컨테이너에서 실패하는 것을 막기 위함.
+- **개발 환경**: 현재 개발 PC는 Windows 11 + Docker Desktop. Makefile은 유지하고 README에 Windows(Git Bash) 동등 명령을 병기한다. ARM64 검증은 Mac/서버에서 별도 수행.
+- **운영 방식**: Mac·Windows를 오가며 **기능 개발 우선**, 테스트는 주로 Mac에서 일괄 실행. 미실행 테스트는 PROGRESS §3 "테스트 대기 목록"에 등록하고 기능은 "구현됨(검증 대기)"로 표시한다.
+- **기술 스택 확정**: `docs/TECH_STACK.md`. 기존 후보 대비 APScheduler→procrastinate, Nginx→Tailscale(필요 시 Caddy), Next.js→Vite+React SPA, execution→Python.
+- **한국어 주석 규칙**: 모든 소스·설정 파일 맨 위에 한국어 역할 주석, 파일별 역할은 `docs/PROJECT_STRUCTURE.md`에 단일 관리(앱별 사본을 두지 않음).
+- **memory 기억 API v1** (계약 `frontier-memory/contracts/openapi-v1.json`):
+  - 상태 전이: candidate→verified|rejected, verified→superseded. verified는 evidence 1건 이상 필수. 모든 전이는 memory_status_changes에 보존, 원문(content)은 수정하지 않는다.
+  - 멱등: `Idempotency-Key` 헤더. 같은 키+같은 요청이면 200과 기존 기억, 다른 요청이면 409.
+  - 실행 모드 값: replay, paper, broker_mock, shadow, live, general(투자 모드 무관 지식), dev(개발 더미).
+  - 검색 기본값은 verified만. namespace 필수. `as_of`는 observed_at ≤ as_of 이고 valid 구간 안인 기억만 반환.
+  - 한국어 키워드 검색은 앱 측 한글 bigram 토큰 → `to_tsvector('simple')`. kiwipiepy는 Linux ARM64 휠이 없어 보류.
+  - 임베딩은 개발용 HashEmbedder(`hash-dev-v1`)로 시작, 벡터 검색은 현재 임베더와 같은 `embedding_model` 행만 대상으로 한다(모델 교체 시 재임베딩).
+- **Alembic 설정 위치**: `pyproject.toml [tool.alembic]`. alembic이 ini를 OS 기본 인코딩으로 읽어 Windows(cp949)에서 한글 주석이 깨지기 때문.
+- **마이그레이션 실행**: Compose의 1회성 `<서비스>-migrate`(같은 이미지, `alembic upgrade head`) 성공 후 앱 시작.
+- **통합 테스트 DB**: 앱 단독 compose의 `test` 프로필 `test-db`(tmpfs, 127.0.0.1:55432). 개발·운영 DB에서 통합 테스트 금지.
+- **세 서비스 공통 틀**: config(pydantic-settings)·db·errors(`{"detail":{"code","message"}}`)·observability·export_openapi를 앱마다 같은 구조로 둔다(소스 공유 금지, 복사본 동기화). core·analytics는 `LIVE_TRADING_ENABLED=true`를 설정 검증 단계에서 거부한다.
+- **관측성**: structlog 대신 표준 logging + JSON 포맷터(의존성 최소화), prometheus-client로 `/metrics`(라벨 path는 라우트 템플릿). 헬스체크 경로는 지표·접근 로그에서 제외.
+- **core v1** (계약 `frontier-core/contracts/openapi-v1.json`):
+  - 직원 5명 ID: cio, market-analyst, company-analyst, risk-manager, strategy-researcher. 기준 정의는 `employees/catalog.py`, 마이그레이션 시드는 복사본(일치 여부를 단위 테스트로 검사). 어떤 직원도 `order:*` 권한 없음.
+  - 메시지는 원문 불변, 대화별 순번(`last_seq` 행 잠금). CEO 메시지를 먼저 커밋하고 AI 호출 후 응답 저장. Idempotency-Key 재시도 시 응답이 없으면 응답만 재생성.
+  - AI 공급자는 `mock`만 허용(설정 Literal). 응답에 provider·model·prompt_version·usage 기록.
+  - 대화 시 memory 검색(namespace `employee:<id>` + `shared`, 기본 verified) 결과를 시스템 프롬프트에 넣는다. memory 장애는 대화를 막지 않고 `usage.memory_status=unavailable`로 남긴다.
+  - DB는 비동기 SQLAlchemy(psycopg 3), 마이그레이션은 같은 URL의 동기 엔진.
+- **analytics v1** (계약 `frontier-analytics/contracts/openapi-v1.json`):
+  - instrument_id = `<거래소 MIC>:<종목코드>` (XKRX, XKOS, XNYS, XNAS, ARCX). 거래소별 통화 고정(KRW/USD).
+  - 일봉은 **Postgres `daily_bars`**에 저장(TECH_STACK 수정: Parquet+DuckDB는 분봉·틱 등 대용량용). 키 = (종목, 날짜, 출처, 수정주가 여부). 값이 바뀐 재수집만 revision 증가.
+  - 모든 일봉에 available_at(알 수 있었던 가장 이른 시각)·observed_at(수신 시각). 조회 `as_of`는 available_at 기준 → REPLAY 미래 정보 차단의 기반.
+  - 품질 error 등급 일봉은 저장하지 않고 실행 기록(ingestion_runs.issues)에 남긴다. 종목 일부 실패 시 status=partial.
+  - 합성 공급자 `fixture`(source `fixture-synthetic`, 실제 종목명+가짜 가격)는 조회 시 기본 제외, 운영 서버에서는 `ALLOW_SYNTHETIC_PROVIDERS=false`.
+  - 실제 공급자 후보(kis, opendart, sec_edgar, fred, ecos)는 레지스트리에 "미구현·미검증"으로만 등록. 이용 조건 확인 후 구현.
+  - 금액은 JSON에서 문자열(Decimal)로 직렬화.
+- **통합 테스트 DB 포트**: memory 55432, core 55433, analytics 55434 (각 앱 compose `test` 프로필, tmpfs).
+- **업무 큐 구현 방식 변경**: procrastinate 대신 **자체 Postgres 큐**(`tasks` 테이블 + `FOR UPDATE SKIP LOCKED` + 임대 만료). 이유: 임대 만료·비용(토큰) 한도·재귀 깊이·직원별 대기 상한 같은 도메인 규칙을 어차피 직접 관리해야 하고, 의존성과 DB 없이 검증 불가능한 외부 API를 줄인다. 정기 업무는 `schedules` 테이블(요일·현지 시각) + worker가 매 반복 확인. 재시도 대기 10초×2^(n-1), 최대 10분. 안전 한도: 깊이 3, 직원별 queued 50.
+- **이벤트 흐름**: analytics 수집 직후 같은 트랜잭션에서 이벤트 감지·`market_events` 저장·`outbox_messages` 기록 → `analytics-outbox` 프로세스가 core `POST /api/v1/events`로 전달(2xx sent, 4xx 영구 실패, 5xx·연결 오류 지수 대기, 최대 20회). core는 `inbound_events.event_id`로 중복 제거(새 202/중복 200) 후 규칙에 따라 업무 생성(dedupe_key `event:<id>`). 계약 원본: `frontier-analytics/contracts/events/market-event-v1.schema.json` (analytics 소유, core 계약 테스트가 필드 일치 확인).
+- **이벤트 초기 규칙**: price_jump(|전일 대비| ≥ 8%) → 시장 분석가 우선순위 7, volume_spike(이전 20일 평균의 3배 이상) → 우선순위 6. 합성 데이터 이벤트는 `PROCESS_SYNTHETIC_EVENTS=false`(운영)면 기록만.
+- **투자 판단(core decisions)**: 제안은 `decision:propose` 권한(cio)만, BUY/ADD/SELL은 수량·모의 계좌·근거 1건 이상 필수, HOLD/WAIT는 `recorded`. 검토는 `risk:review` 권한자이면서 제안자와 달라야 함. 실행은 approved만, analytics 모의 주문에 `Idempotency-Key: decision:<id>`. DB 제약 `mode='paper'`. 판단 당시 Market Context 스냅샷 저장.
+- **백테스트 규칙**: t일 종가까지 정보로 신호 → t+1일 시가 체결, 롱 전용(비중 0~1), 정수 주, 기본 비용 수수료 1.5bp·슬리피지 5bp·매도세 18bp(초기 가정), 초기 자본 기본 10만(MASTER_PROMPT 가정). 전략은 버전 고정(sma_cross v1, buy_and_hold v1). 결과에 synthetic 표시.
+- **모의투자 체결**: 실시간 시세가 없으므로 "현재 시각까지 알 수 있었던 최근 일봉 종가 ± 슬리피지". 5일보다 오래된 가격이면 거절. 통화 불일치·현금 부족·보유 부족(공매도 금지) 거절. 거절도 기록. 합성 가격은 `allow_synthetic=true` 계좌만.
+- **Market Context**: analytics `GET /api/v1/instruments/{id}/context?as_of=` — available_at ≤ as_of인 일봉(최근 80개)·이벤트만 사용, 최신 일봉 출처 하나로 통일.
+- **memory 임베딩**: `EMBEDDING_BACKEND=onnx` 시 multilingual-e5-small ONNX(onnxruntime CPU + tokenizers 1.0), query:/passage: 접두어, 평균 풀링·L2 정규화. model_name = `multilingual-e5-small:<모델 파일 sha256 앞 12자리>`. 모델은 `/data/models` 볼륨, 다운로드 스크립트·재임베딩 스크립트 제공. 기본값은 검증 전까지 hash 유지.

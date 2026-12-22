@@ -1,0 +1,39 @@
+"""FastAPI 앱 진입점: 관측성(요청 ID·JSON 로그·/metrics), /health·/ready·/api/v1/status, 종목·시세·수집·이벤트·백테스트·모의투자 라우터 등록."""
+
+from fastapi import FastAPI, HTTPException
+from sqlalchemy import text
+
+from frontier_analytics.api.events import router as events_router
+from frontier_analytics.api.ingestion import router as ingestion_router
+from frontier_analytics.api.instruments import router as instruments_router
+from frontier_analytics.api.research import router as research_router
+from frontier_analytics.db import get_engine
+from frontier_analytics.observability import configure_logging, install
+
+configure_logging()
+app = FastAPI(title="frontier-analytics", version="0.2.0")
+install(app)
+app.include_router(instruments_router)
+app.include_router(ingestion_router)
+app.include_router(events_router)
+app.include_router(research_router)
+
+
+@app.get("/health")
+def health():
+    return {"service": "analytics", "status": "ok"}
+
+
+@app.get("/ready")
+def ready():
+    try:
+        with get_engine().connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except Exception:
+        raise HTTPException(503, "database unavailable")
+    return {"status": "ready"}
+
+
+@app.get("/api/v1/status")
+def status():
+    return {"service": "analytics", "stage": "phase3-dev", "live_trading": False}

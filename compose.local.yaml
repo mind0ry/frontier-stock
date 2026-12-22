@@ -1,0 +1,19 @@
+# 로컬 개발 오버레이. 127.0.0.1 포트 공개, 소스 bind mount, uvicorn --reload.
+services:
+  core:
+    ports: ["127.0.0.1:8001:8000"]
+    volumes: ["./frontier-core/src:/app/src:ro"]
+    command: [uvicorn, frontier_core.main:app, --host, 0.0.0.0, --port, "8000", --reload]
+  analytics:
+    ports: ["127.0.0.1:8002:8000"]
+    volumes: ["./frontier-analytics/src:/app/src:ro"]
+    command: [uvicorn, frontier_analytics.main:app, --host, 0.0.0.0, --port, "8000", --reload]
+  memory:
+    ports: ["127.0.0.1:8003:8000"]
+    volumes: ["./frontier-memory/src:/app/src:ro"]
+    command: [uvicorn, frontier_memory.main:app, --host, 0.0.0.0, --port, "8000", --reload]
+  # worker도 src를 bind mount한다 (코드 변경 후 `docker compose restart core-worker analytics-outbox`).
+  core-worker:
+    volumes: ["./frontier-core/src:/app/src:ro"]
+  analytics-outbox:
+    volumes: ["./frontier-analytics/src:/app/src:ro"]

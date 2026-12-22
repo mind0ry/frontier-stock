@@ -1,0 +1,22 @@
+# frontier-core
+
+AI 직원 및 업무 조정. 직원 5명·대화·업무 큐·worker·정기 일정·이벤트 수신·투자 판단(paper 전용) 구현됨(검증 대기). 실제 AI 호출·실제 주문 없음.
+
+## API (계약: contracts/openapi-v1.json)
+- `GET /api/v1/employees`, `GET /api/v1/employees/{id}` — AI 직원 5명 (cio, market-analyst, company-analyst, risk-manager, strategy-researcher)
+- `POST /api/v1/conversations`, `GET /api/v1/conversations`, `GET /api/v1/conversations/{id}` — 직원별 대화
+- `POST /api/v1/conversations/{id}/messages` — CEO 메시지 전송 → 직원(MockProvider) 응답 (`Idempotency-Key` 지원)
+- `GET /api/v1/conversations/{id}/messages?after_seq=` — 메시지 목록
+- `POST/GET /api/v1/tasks`, `GET /api/v1/tasks/{id}`, `POST /api/v1/tasks/{id}/cancel` — 업무 큐 (`Idempotency-Key`, `dedupe_key`)
+- `GET /api/v1/schedules`, `PATCH /api/v1/schedules/{id}` — 정기 업무 (기본 비활성)
+- `POST /api/v1/events` — analytics 시장 이벤트 수신 (event_id 중복 제거 → 업무 생성)
+- `POST/GET /api/v1/decisions`, `GET /{id}`, `POST /{id}/review`, `POST /{id}/execute` — 투자 판단 → 독립 리스크 검토 → 모의 주문
+- `/health`, `/ready`, `/metrics`, `/api/v1/status`
+
+worker: `python -m frontier_core.worker` (compose의 `worker`/`core-worker` 서비스).
+
+단독 개발: `docker compose up -d --build` (통합 환경과 동시 실행하지 말 것, 단독 실행 시 memory 연동 꺼짐).
+테스트: `uv run pytest` (통합: `docker compose --profile test up -d --wait test-db` 후 `CORE_TEST_DATABASE_URL=postgresql://test:test@localhost:55433/test uv run pytest`). 마이그레이션: `uv run alembic upgrade head`. API: http://localhost:8001/docs.
+
+## AI 개발 인수인계
+Codex와 Claude Code 모두 AGENTS.md 및 PROGRESS.md, NEXT_TASK.md, HANDOFF.md, DECISIONS.md를 사용한다. 작업 종료 전 갱신한다. 파일별 역할은 `../docs/PROJECT_STRUCTURE.md`.

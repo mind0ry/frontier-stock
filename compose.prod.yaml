@@ -1,0 +1,22 @@
+# 서버 운영 오버레이. APP_ENV=server, 포트 미공개(reload 없음).
+services:
+  core:
+    environment:
+      APP_ENV: server
+      # 운영 서버에서는 합성(가짜) 데이터 이벤트로 업무를 만들지 않는다.
+      PROCESS_SYNTHETIC_EVENTS: "false"
+      ALLOW_SYNTHETIC_MARKET_DATA: "false"
+  core-worker:
+    environment:
+      APP_ENV: server
+  analytics-outbox:
+    environment:
+      APP_ENV: server
+  analytics:
+    environment:
+      APP_ENV: server
+      # 운영 서버에서는 합성(가짜) 데이터 공급자를 쓰지 않는다.
+      ALLOW_SYNTHETIC_PROVIDERS: "false"
+  memory:
+    environment:
+      APP_ENV: server

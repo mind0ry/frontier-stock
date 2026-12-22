@@ -1,0 +1,293 @@
+"""업무 큐 로직: 업무 생성(중복·멱등·깊이·대기 상한 검사), 조회, 취소, worker용 가져가기(SKIP LOCKED + 임대), 완료·재시도·실패 처리, 정기 일정 실행.
+
+여러 worker가 동시에 돌아도 같은 업무를 두 번 가져가지 않도록 `FOR UPDATE SKIP LOCKED`를 쓴다.
+임대가 만료된 running 업무는 다시 가져갈 수 있고, 최대 시도 횟수를 넘으면 실패 처리한다.
+"""
+
+import hashlib
+import json
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from frontier_core.employees.service import get_active_employee
+from frontier_core.errors import Conflict, NotFound
+from frontier_core.tasks.models import Schedule, Task
+from frontier_core.tasks.rules import MAX_QUEUED_PER_EMPLOYEE, MAX_TASK_DEPTH, next_run_at, retry_delay
+from frontier_core.tasks.schemas import ScheduleUpdate, TaskCreate
+
+# 임대 시간 = 업무 타임아웃 + 여유
+LEASE_GRACE_SECONDS = 30
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def request_fingerprint(data: TaskCreate) -> str:
+    payload = json.dumps(data.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+async def _by_key(session: AsyncSession, column, value: str | None) -> Task | None:
+    if not value:
+        return None
+    return await session.scalar(select(Task).where(column == value))
+
+
+async def create_task(
+    session: AsyncSession,
+    data: TaskCreate,
+    origin: str = "ceo",
+    origin_ref: str | None = None,
+    idempotency_key: str | None = None,
+    trace_id: str | None = None,
+    commit: bool = True,
+) -> tuple[Task, bool]:
+    """반환: (업무, 새로 생성 여부). dedupe_key·idempotency_key가 이미 있으면 기존 업무를 돌려준다."""
+    fingerprint = request_fingerprint(data)
+    if (existing := await _by_key(session, Task.idempotency_key, idempotency_key)) is not None:
+        if existing.result_meta.get("request_hash") != fingerprint:
+            raise Conflict("Idempotency-Key was used with a different request")
+        return existing, False
+    if (existing := await _by_key(session, Task.dedupe_key, data.dedupe_key)) is not None:
+        return existing, False
+
+    await get_active_employee(session, data.employee_id)
+    depth = 0
+    if data.parent_id is not None:
+        parent = await session.get(Task, data.parent_id)
+        if parent is None:
+            raise NotFound(f"parent task {data.parent_id} not found")
+        depth = parent.depth + 1
+        if depth > MAX_TASK_DEPTH:
+            raise Conflict(f"task depth {depth} exceeds limit {MAX_TASK_DEPTH}")
+    queued = await session.scalar(
+        select(func.count()).select_from(Task).where(Task.employee_id == data.employee_id, Task.status == "queued")
+    )
+    if queued >= MAX_QUEUED_PER_EMPLOYEE:
+        raise Conflict(f"employee {data.employee_id} already has {queued} queued tasks")
+
+    task = Task(
+        id=uuid.uuid4(),
+        employee_id=data.employee_id,
+        kind=data.kind,
+        title=data.title,
+        instruction=data.instruction,
+        priority=data.priority,
+        status="queued",
+        origin=origin,
+        origin_ref=origin_ref,
+        parent_id=data.parent_id,
+        depth=depth,
+        dedupe_key=data.dedupe_key,
+        idempotency_key=idempotency_key,
+        attempts=0,
+        max_attempts=data.max_attempts,
+        run_after=_now(),
+        timeout_seconds=data.timeout_seconds,
+        token_limit=data.token_limit,
+        tokens_used=0,
+        cancel_requested=False,
+        result_meta={"request_hash": fingerprint},
+        trace_id=trace_id,
+    )
+    session.add(task)
+    if not commit:
+        await session.flush()
+        return task, True
+    try:
+        await session.commit()
+    except IntegrityError:
+        # 동시에 같은 키로 생성된 경우 먼저 커밋된 업무를 돌려준다.
+        await session.rollback()
+        for column, value in ((Task.idempotency_key, idempotency_key), (Task.dedupe_key, data.dedupe_key)):
+            if (existing := await _by_key(session, column, value)) is not None:
+                return existing, False
+        raise
+    await session.refresh(task)
+    return task, True
+
+
+async def get_task(session: AsyncSession, task_id: uuid.UUID) -> Task:
+    task = await session.get(Task, task_id)
+    if task is None:
+        raise NotFound(f"task {task_id} not found")
+    return task
+
+
+async def list_tasks(
+    session: AsyncSession, status: str | None = None, employee_id: str | None = None, limit: int = 50
+) -> list[Task]:
+    query = select(Task).order_by(Task.created_at.desc()).limit(limit)
+    if status:
+        query = query.where(Task.status == status)
+    if employee_id:
+        query = query.where(Task.employee_id == employee_id)
+    return list(await session.scalars(query))
+
+
+async def cancel_task(session: AsyncSession, task_id: uuid.UUID) -> Task:
+    """queued는 즉시 취소, running은 취소 요청만 표시(worker가 결과 저장 전에 확인)."""
+    task = await session.get(Task, task_id, with_for_update=True)
+    if task is None:
+        raise NotFound(f"task {task_id} not found")
+    if task.status == "queued":
+        task.status = "cancelled"
+        task.finished_at = _now()
+    elif task.status == "running":
+        task.cancel_requested = True
+    else:
+        raise Conflict(f"task is already {task.status}")
+    await session.commit()
+    await session.refresh(task)
+    return task
+
+
+# ---------- worker 쪽 ----------
+
+_REAP_SQL = text(
+    """
+    UPDATE tasks
+    SET status = CASE WHEN cancel_requested THEN 'cancelled' ELSE 'failed' END,
+        error = CASE WHEN cancel_requested THEN error ELSE 'lease expired after max attempts' END,
+        lease_owner = NULL, lease_expires_at = NULL, finished_at = now(), updated_at = now()
+    WHERE status = 'running' AND lease_expires_at < now()
+      AND (attempts >= max_attempts OR cancel_requested)
+    """
+)
+
+_CLAIM_SQL = text(
+    """
+    UPDATE tasks
+    SET status = 'running', attempts = attempts + 1, lease_owner = :owner,
+        lease_expires_at = now() + make_interval(secs => timeout_seconds + :grace),
+        started_at = COALESCE(started_at, now()), updated_at = now()
+    WHERE id = (
+        SELECT id FROM tasks
+        WHERE NOT cancel_requested
+          AND ((status = 'queued' AND run_after <= now())
+               OR (status = 'running' AND lease_expires_at < now()))
+        ORDER BY priority DESC, created_at
+        FOR UPDATE SKIP LOCKED
+        LIMIT 1
+    )
+    RETURNING id
+    """
+)
+
+
+async def claim_next(session: AsyncSession, worker_id: str) -> Task | None:
+    """만료 업무 정리 후 실행할 업무 하나를 임대한다. 없으면 None."""
+    await session.execute(_REAP_SQL)
+    task_id = (await session.execute(_CLAIM_SQL, {"owner": worker_id, "grace": LEASE_GRACE_SECONDS})).scalar()
+    await session.commit()
+    if task_id is None:
+        return None
+    return await session.get(Task, task_id, populate_existing=True)
+
+
+def _release(task: Task) -> None:
+    task.lease_owner = None
+    task.lease_expires_at = None
+
+
+async def complete_task(session: AsyncSession, task: Task, result: str, meta: dict, tokens: int) -> Task:
+    await session.refresh(task)
+    task.tokens_used += tokens
+    task.result_meta = {**task.result_meta, **meta}
+    _release(task)
+    task.finished_at = _now()
+    if task.cancel_requested:
+        task.status = "cancelled"
+    elif task.tokens_used > task.token_limit:
+        # 결과는 남기되 한도 초과로 실패 처리한다 (비용 통제).
+        task.status = "failed"
+        task.result = result
+        task.error = f"token limit exceeded: {task.tokens_used} > {task.token_limit}"
+    else:
+        task.status = "succeeded"
+        task.result = result
+        task.error = None
+    await session.commit()
+    return task
+
+
+async def fail_or_retry(session: AsyncSession, task: Task, error: str, final: bool = False) -> Task:
+    """final=True면 재시도 없이 바로 실패 처리한다 (재시도해도 소용없는 오류)."""
+    await session.refresh(task)
+    _release(task)
+    task.error = error
+    if task.cancel_requested:
+        task.status = "cancelled"
+        task.finished_at = _now()
+    elif final or task.attempts >= task.max_attempts:
+        task.status = "failed"
+        task.finished_at = _now()
+    else:
+        task.status = "queued"
+        task.run_after = _now() + retry_delay(task.attempts)
+    await session.commit()
+    return task
+
+
+# ---------- 정기 일정 ----------
+
+
+async def list_schedules(session: AsyncSession) -> list[Schedule]:
+    return list(await session.scalars(select(Schedule).order_by(Schedule.id)))
+
+
+async def update_schedule(session: AsyncSession, schedule_id: str, data: ScheduleUpdate) -> Schedule:
+    schedule = await session.get(Schedule, schedule_id, with_for_update=True)
+    if schedule is None:
+        raise NotFound(f"schedule {schedule_id} not found")
+    if data.weekdays is not None:
+        schedule.weekdays = sorted(set(data.weekdays))
+    if data.local_time is not None:
+        schedule.local_time = data.local_time
+    if data.enabled is not None:
+        schedule.enabled = data.enabled
+    schedule.next_run_at = (
+        next_run_at(schedule.weekdays, schedule.local_time, schedule.timezone, _now()) if schedule.enabled else None
+    )
+    await session.commit()
+    await session.refresh(schedule)
+    return schedule
+
+
+async def run_due_schedules(session: AsyncSession, now: datetime | None = None) -> int:
+    """활성 일정 중 시각이 된 것마다 업무를 만든다. 반환: 새로 만든 업무 수. 놓친 회차는 한 번만 실행한다."""
+    now = now or _now()
+    schedules = await session.scalars(
+        select(Schedule).where(Schedule.enabled.is_(True)).with_for_update(skip_locked=True)
+    )
+    created_count = 0
+    for schedule in schedules:
+        if schedule.next_run_at is None:
+            schedule.next_run_at = next_run_at(schedule.weekdays, schedule.local_time, schedule.timezone, now)
+            continue
+        if schedule.next_run_at > now:
+            continue
+        due = schedule.next_run_at
+        data = TaskCreate(
+            employee_id=schedule.employee_id,
+            kind=schedule.kind,
+            title=schedule.title,
+            instruction=schedule.instruction,
+            priority=schedule.priority,
+            dedupe_key=f"schedule:{schedule.id}:{due.isoformat()}",
+        )
+        try:
+            _, created = await create_task(session, data, origin="schedule", origin_ref=schedule.id, commit=False)
+            created_count += int(created)
+        except Conflict:
+            # 대기 상한 초과 등: 이번 회차는 건너뛴다.
+            pass
+        schedule.last_run_at = due
+        schedule.next_run_at = next_run_at(schedule.weekdays, schedule.local_time, schedule.timezone, now)
+    await session.commit()
+    return created_count

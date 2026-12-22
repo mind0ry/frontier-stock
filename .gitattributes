@@ -1,0 +1,4 @@
+# 줄바꿈 정책. Windows에서도 LF를 강제해 셸 스크립트가 컨테이너에서 깨지지 않게 한다.
+* text=auto eol=lf
+*.sh text eol=lf
+*.ps1 text eol=crlf
