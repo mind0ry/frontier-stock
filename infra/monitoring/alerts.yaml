@@ -1,0 +1,39 @@
+# vmalert 경고 규칙. 임계값은 초기값이며 실제 운영 후 조정한다.
+groups:
+  - name: frontier
+    rules:
+      - alert: ServiceDown
+        expr: up{job="frontier"} == 0
+        for: 3m
+        annotations:
+          summary: "{{ $labels.instance }} 서비스가 응답하지 않음"
+      - alert: DatabaseDown
+        expr: database_up == 0
+        for: 3m
+        annotations:
+          summary: "{{ $labels.service }}가 DB를 조회하지 못함"
+      # worker가 멈췄거나 처리 속도가 모자라면 실행할 때가 지난 작업이 쌓인다
+      - alert: QueueStalled
+        expr: queue_oldest_due_seconds > 900
+        for: 5m
+        annotations:
+          summary: "{{ $labels.service }} {{ $labels.queue }} 대기열이 15분 넘게 밀림 (worker 확인)"
+      - alert: QueueFailures
+        expr: delta(queue_items{status="failed"}[1h]) > 0
+        annotations:
+          summary: "{{ $labels.service }} {{ $labels.queue }}에서 최근 1시간 안에 실패한 항목이 있음"
+      # 주말과 짧은 연휴를 넘기는 시간
+      - alert: DailyBarsStale
+        expr: time() - ingestion_last_success_timestamp_seconds{dataset="daily_bars", provider!="fixture"} > 5 * 86400
+        for: 10m
+        annotations:
+          summary: "{{ $labels.provider }} 일봉 수집이 5일 넘게 성공하지 않음"
+      - alert: ServerErrors
+        expr: sum by (service) (increase(http_requests_total{status=~"5.."}[10m])) > 5
+        annotations:
+          summary: "{{ $labels.service }}에서 10분 동안 5xx 오류가 5건을 넘음"
+      - alert: DiskAlmostFull
+        expr: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} < 0.1
+        for: 10m
+        annotations:
+          summary: "디스크 여유 공간이 10% 미만"

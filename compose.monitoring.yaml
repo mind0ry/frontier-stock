@@ -1,0 +1,55 @@
+# 모니터링 오버레이(선택): VictoriaMetrics(지표 저장), vmalert(경고 규칙), node-exporter(서버 자원), Grafana(화면, 127.0.0.1:3000).
+# 사용: docker compose -f compose.yaml -f compose.local.yaml -f compose.monitoring.yaml up -d
+services:
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:v1.159.0
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod=90d
+      - -promscrape.config=/etc/monitoring/scrape.yaml
+      - -memory.allowedBytes=256MB
+    volumes:
+      - vmdata:/storage
+      - ./infra/monitoring/scrape.yaml:/etc/monitoring/scrape.yaml:ro
+    restart: unless-stopped
+  # 경고는 지금 Grafana 화면에만 표시한다. 알림 전송은 Telegram 연동(U5) 후 추가한다.
+  vmalert:
+    image: victoriametrics/vmalert:v1.159.0
+    command:
+      - -rule=/etc/monitoring/alerts.yaml
+      - -datasource.url=http://victoriametrics:8428
+      - -remoteWrite.url=http://victoriametrics:8428
+      - -remoteRead.url=http://victoriametrics:8428
+      - -notifier.blackhole
+      - -evaluationInterval=30s
+    volumes:
+      - ./infra/monitoring/alerts.yaml:/etc/monitoring/alerts.yaml:ro
+    depends_on: [victoriametrics]
+    restart: unless-stopped
+  # macOS·Windows에서는 호스트가 아니라 Docker 가상 머신의 자원이 표시된다.
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    command: [--path.procfs=/host/proc, --path.sysfs=/host/sys, --path.rootfs=/rootfs]
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    restart: unless-stopped
+  grafana:
+    image: grafana/grafana:13.3.3
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run bootstrap}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./infra/monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./infra/monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+    depends_on: [victoriametrics]
+    restart: unless-stopped
+volumes:
+  # 지표 90일 보관
+  vmdata:
+  grafana-data:

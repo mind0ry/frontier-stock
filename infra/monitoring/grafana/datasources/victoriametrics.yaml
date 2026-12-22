@@ -1,0 +1,9 @@
+# Grafana 데이터 원본: VictoriaMetrics (Prometheus 호환)
+apiVersion: 1
+datasources:
+  - name: VictoriaMetrics
+    uid: vm
+    type: prometheus
+    access: proxy
+    url: http://victoriametrics:8428
+    isDefault: true

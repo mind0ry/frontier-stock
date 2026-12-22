@@ -9,6 +9,7 @@ services:
   core-worker:
     environment:
       APP_ENV: server
+      ALLOW_SYNTHETIC_MARKET_DATA: "false"
   analytics-outbox:
     environment:
       APP_ENV: server
@@ -16,6 +17,10 @@ services:
     environment:
       APP_ENV: server
       # 운영 서버에서는 합성(가짜) 데이터 공급자를 쓰지 않는다.
+      ALLOW_SYNTHETIC_PROVIDERS: "false"
+  analytics-worker:
+    environment:
+      APP_ENV: server
       ALLOW_SYNTHETIC_PROVIDERS: "false"
   memory:
     environment:

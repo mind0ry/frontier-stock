@@ -12,8 +12,12 @@ services:
     ports: ["127.0.0.1:8003:8000"]
     volumes: ["./frontier-memory/src:/app/src:ro"]
     command: [uvicorn, frontier_memory.main:app, --host, 0.0.0.0, --port, "8000", --reload]
-  # worker도 src를 bind mount한다 (코드 변경 후 `docker compose restart core-worker analytics-outbox`).
+  web:
+    ports: ["127.0.0.1:8080:8080"]
+  # worker도 src를 bind mount한다 (코드 변경 후 `docker compose restart core-worker analytics-outbox analytics-worker`).
   core-worker:
     volumes: ["./frontier-core/src:/app/src:ro"]
   analytics-outbox:
+    volumes: ["./frontier-analytics/src:/app/src:ro"]
+  analytics-worker:
     volumes: ["./frontier-analytics/src:/app/src:ro"]
