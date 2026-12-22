@@ -22,7 +22,7 @@
 이벤트 계약: `contracts/events/market-event-v1.schema.json`. outbox publisher: `python -m frontier_analytics.outbox_worker` (통합 compose의 `analytics-outbox`). 장기 작업: `POST /api/v1/jobs`(202)로 등록하고 `python -m frontier_analytics.job_worker`(통합 compose의 `analytics-worker`)가 실행한다.
 
 단독 개발: `docker compose up -d --build` (통합 환경과 동시 실행하지 말 것).
-테스트: `uv run pytest` (통합: `docker compose --profile test up -d --wait test-db` 후 `ANALYTICS_TEST_DATABASE_URL=postgresql://test:test@localhost:55434/test uv run pytest`). 마이그레이션: `uv run alembic upgrade head`. API: http://localhost:8002/docs.
+테스트: `uv run pytest` (통합: `docker compose --profile test up -d --wait test-db` 후 `ANALYTICS_TEST_DATABASE_URL=postgresql://test:test@127.0.0.1:55434/test uv run pytest`). 마이그레이션: `uv run alembic upgrade head`. API: http://localhost:8002/docs.
 
 ## AI 개발 인수인계
 Codex와 Claude Code 모두 AGENTS.md 및 PROGRESS.md, NEXT_TASK.md, HANDOFF.md, DECISIONS.md를 사용한다. 작업 종료 전 갱신한다. 파일별 역할은 `../docs/PROJECT_STRUCTURE.md`.

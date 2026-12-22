@@ -14,6 +14,7 @@
 - 구현됨(검증 대기): 기억 통합(유사 묶음 제안·병합), 그래프 mentions.
 
 ## 테스트
+- 2026-12-22 Windows Docker, 통합 포함: 52 passed. 위의 "검증 대기"는 이 확인 이전 표기이며 남은 항목은 상위 PROGRESS §3.
 - Windows 임시 venv: `python -m pytest -q` → 36 passed, 15 skipped(통합). `ruff check` 통과. `alembic upgrade head --sql` 정상.
 - 대기: 통합 포함 51개 전체, 이미지 ARM64 빌드, 한국어 검색 품질, ONNX 모델 → 상위 PROGRESS §3 T6~T8, T14.
 

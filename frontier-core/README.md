@@ -20,7 +20,7 @@ AI 직원 및 업무 조정. 직원 5명·대화·업무 큐·worker·정기 일
 worker: `python -m frontier_core.worker` (compose의 `worker`/`core-worker` 서비스).
 
 단독 개발: `docker compose up -d --build` (통합 환경과 동시 실행하지 말 것, 단독 실행 시 memory 연동 꺼짐).
-테스트: `uv run pytest` (통합: `docker compose --profile test up -d --wait test-db` 후 `CORE_TEST_DATABASE_URL=postgresql://test:test@localhost:55433/test uv run pytest`). 마이그레이션: `uv run alembic upgrade head`. API: http://localhost:8001/docs.
+테스트: `uv run pytest` (통합: `docker compose --profile test up -d --wait test-db` 후 `CORE_TEST_DATABASE_URL=postgresql://test:test@127.0.0.1:55433/test uv run pytest`). 마이그레이션: `uv run alembic upgrade head`. API: http://localhost:8001/docs.
 
 ## AI 개발 인수인계
 Codex와 Claude Code 모두 AGENTS.md 및 PROGRESS.md, NEXT_TASK.md, HANDOFF.md, DECISIONS.md를 사용한다. 작업 종료 전 갱신한다. 파일별 역할은 `../docs/PROJECT_STRUCTURE.md`.

@@ -15,7 +15,7 @@
 인증: `/api/`는 `Authorization: Bearer $MEMORY_API_TOKEN` 필요 (단독 compose는 AUTH_DISABLED).
 
 단독 개발: `docker compose up -d --build` (통합 환경과 동시 실행하지 말 것).
-테스트: `uv run pytest` (통합 테스트: `docker compose --profile test up -d --wait test-db` 후 `MEMORY_TEST_DATABASE_URL=postgresql://test:test@localhost:55432/test uv run pytest`). 마이그레이션: `uv run alembic upgrade head`. API: http://localhost:8003/docs.
+테스트: `uv run pytest` (통합 테스트: `docker compose --profile test up -d --wait test-db` 후 `MEMORY_TEST_DATABASE_URL=postgresql://test:test@127.0.0.1:55432/test uv run pytest`). 마이그레이션: `uv run alembic upgrade head`. API: http://localhost:8003/docs.
 
 ## AI 개발 인수인계
 Codex와 Claude Code 모두 AGENTS.md 및 PROGRESS.md, NEXT_TASK.md, HANDOFF.md, DECISIONS.md를 사용한다. 작업 종료 전 갱신한다.

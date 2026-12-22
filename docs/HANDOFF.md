@@ -5,9 +5,11 @@
 최종 갱신: 2026-12-22, Claude Code (Windows) → Codex
 
 ## 1. 지금 상태
-- 구현 약 55%, **검증 약 2%**. 단위·계약 테스트만 통과했고 DB·Docker·서비스 간 연동은 한 번도 실행하지 않았다.
-- 지금까지의 작업은 2026-12-22에 모두 커밋해 `origin/main`에 푸시했다. 이후 커밋·푸시는 사용자가 요청할 때만 한다.
-- `.env` 없음, Docker 꺼짐 (2026-12-22 확인). AI 응답은 전부 MockProvider의 시험용 문장이다. 실제 주문 기능은 없다.
+- 구현 약 55%, 검증 약 36%. 2026-12-22 Windows Docker에서 통합 테스트 전체와 합성 데이터 E2E가 통과했다.
+- **아직 확인하지 않은 것**: 실제 키로 하는 수집(T35~T38, T40~T42), CEO 화면(T43), ARM64 빌드(T7). 목록은 PROGRESS §3.
+- 테스트 결과와 버그 수정까지 2026-12-22에 `origin/main`에 푸시했다. 이후 커밋·푸시는 사용자가 요청할 때만 한다.
+- `.env`는 이 Windows PC에 생성돼 있다(비밀번호·토큰만, API 키는 비어 있음). 통합 서비스가 실행 중이며 DB에는 합성 시험 데이터(`e2e-` 이름)가 있다.
+- AI 응답은 전부 MockProvider의 시험용 문장이다. 실제 주문 기능은 없다.
 
 ## 2. 시작 순서
 1. `git pull --ff-only`로 최신 상태를 받고 `git status`로 미커밋 변경을 확인한 뒤(있으면 보존) `docs/PROGRESS.md` §0 잠금을 `IN_PROGRESS`로 바꾼다.
@@ -16,11 +18,10 @@
 
 | 상황 | 할 일 |
 |---|---|
-| Docker가 켜져 있음 | **통합 테스트부터**: PROGRESS §3의 T6·T9·T12 → T1·T2·T5 → 서비스 간 T15~T17. 새 기능보다 먼저 한다 |
 | `.env`에 키가 있음 | T35(연결 점검) → T36~T38, T40~T42. 키 값은 화면·로그·문서에 남기지 않는다 |
-| 둘 다 없음 | `docs/NEXT_TASK.md` 1순위 개발 |
+| 키가 없음 | `docs/NEXT_TASK.md` 1순위 개발 |
 
-처음 실행하는 통합 테스트이므로 실패가 나올 수 있다. 테스트를 느슨하게 바꾸기 전에 코드 쪽 원인을 먼저 본다.
+DB를 건드리는 코드를 고쳤으면 통합 테스트까지 실행한다(§3). 실패하면 테스트를 느슨하게 바꾸기 전에 코드 쪽 원인을 먼저 본다.
 
 ## 3. 테스트 방법과 기준 결과
 uv 설치: Windows `winget install astral-sh.uv`, Mac `brew install uv`. Windows에서는 `PYTHONUTF8=1`을 설정한다. (2026-12-22 새 환경에서 아래 명령으로 확인함)
@@ -29,11 +30,13 @@ uv 설치: Windows `winget install astral-sh.uv`, Mac `brew install uv`. Windows
 |---|---|---|
 | `frontier-core` | `uv run --locked pytest -q` | 72 passed, 20 skipped |
 | `frontier-analytics` | 〃 | 116 passed, 24 skipped (약 15초) |
-| `frontier-memory` | 〃 | 36 passed, 15 skipped |
+| `frontier-memory` | 〃 | 37 passed, 15 skipped |
 | 세 앱 | `uv run --locked ruff check .` | 통과 |
 | `frontier-web` | `npm ci && npm test && npm run build` | 5 passed, 빌드 성공 |
 
-- skipped는 DB가 필요한 통합 테스트 59건이다. 실행 명령은 PROGRESS §3 T6·T9·T12.
+- skipped 59건은 DB가 필요한 통합 테스트다. 각 앱에서 `docker compose --profile test up -d --wait test-db` 후 환경변수를 주고 같은 명령을 실행한다. 모두 포함하면 core 92 / analytics 140 / memory 52 passed.
+  - `CORE_TEST_DATABASE_URL=postgresql://test:test@127.0.0.1:55433/test`, `ANALYTICS_…:55434/test`, `MEMORY_…:55432/test`
+  - Windows에서는 `localhost` 대신 **`127.0.0.1`**을 쓴다(`localhost`는 첫 연결에 130초 이상 걸림).
 - 마이그레이션 문법만 확인: `uv run alembic upgrade head --sql`.
 - `python -m`으로 실행하는 명령은 `PYTHONPATH=src`가 필요하다(pytest·alembic은 필요 없음). PowerShell은 `$env:PYTHONPATH="src"`.
 - API를 바꾸면 `PYTHONPATH=src uv run python -m <패키지>.export_openapi`로 계약을 갱신한다.

@@ -17,6 +17,7 @@
 - 구현됨(검증 대기): 재무 주요 계정(OpenDART·SEC), 경제지표(ECOS·FRED), 마이그레이션 0010·0011.
 
 ## 테스트
+- 2026-12-22 Windows Docker, 통합 포함: 140 passed. 위의 "검증 대기"는 이 확인 이전 표기이며 남은 항목은 상위 PROGRESS §3.
 - Windows 임시 venv: `pytest -q` → 116 passed, 24 skipped(통합). ruff 통과. alembic 오프라인 SQL 정상.
 - 대기: 통합 포함 140개 전체, 워크포워드(T23), 이벤트 E2E·성능 → 상위 PROGRESS §3 T12~T13, T16~T17, T19~T20.
 

@@ -13,6 +13,7 @@
 - 구현됨(검증 대기): 업무 참고 자료(문서·지식 그래프), 투자 판단 사후 평가(마이그레이션 0007).
 
 ## 테스트
+- 2026-12-22 Windows Docker, 통합 포함: 92 passed. 위의 "검증 대기"는 이 확인 이전 표기이며 남은 항목은 상위 PROGRESS §3.
 - Windows 임시 venv: `pytest -q` → 72 passed, 20 skipped(통합). ruff 통과. alembic 오프라인 SQL 정상.
 - 대기: 통합 포함 92개 전체, 인증·학습 루프(T21~T22), worker·이벤트·판단 E2E → 상위 PROGRESS §3 T9~T11, T15~T18.
 
