@@ -111,3 +111,81 @@ def test_market_context_point_in_time(client):
     assert {"return_1d", "return_20d", "sma_60", "volume_vs_avg_20"} <= set(ctx["indicators"])
     assert all(e["trade_date"] <= "2025-06-30" for e in ctx["recent_events"])
     assert client.get(url, params={"as_of": "2025-06-30T12:00:00"}).status_code == 400
+
+
+def test_walk_forward_run(client):
+    _seed_bars(client, start="2022-01-01", end="2025-12-31")
+    body = {
+        "instrument_id": "XKRX:005930",
+        "strategy": "sma_cross",
+        "param_grid": {"short_window": [10, 20], "long_window": [50, 100]},
+        "start": "2022-01-01",
+        "end": "2025-12-31",
+        "data_source": SOURCE,
+        "train_bars": 252,
+        "test_bars": 63,
+    }
+    run = client.post("/api/v1/backtests/walk-forward", json=body).json()
+    assert run["kind"] == "walk_forward" and run["metrics"]["trials"] == 4
+    assert run["metrics"]["windows"] == len(run["metrics"]["windows_detail"]) >= 10
+    bad = client.post("/api/v1/backtests/walk-forward", json={**body, "param_grid": {"short_window": [100], "long_window": [50]}})
+    assert bad.status_code == 400
+
+
+def test_replay_publishes_time_ordered_events(client):
+    from frontier_analytics.db import _session_factory
+    from frontier_analytics.events.publisher import publish_batch
+
+    _seed_bars(client)
+    events = client.get("/api/v1/events?instrument_id=XKRX:005930&limit=1000").json()
+    body = {"instrument_ids": ["XKRX:005930"], "start": "2024-01-01", "end": "2025-12-31", "data_source": SOURCE}
+    preview = client.post("/api/v1/replay/runs", json={**body, "publish": False}).json()
+    assert preview["status"] == "planned" and preview["events_total"] == len(events)
+    run = client.post("/api/v1/replay/runs", json=body).json()
+    assert run["status"] == "published"
+    as_ofs = [f["as_of"] for f in run["timeline"]]
+    assert as_ofs == sorted(as_ofs)
+    received = []
+
+    def core(request: httpx.Request) -> httpx.Response:
+        import json
+
+        received.append(json.loads(request.content))
+        return httpx.Response(202, json={})
+
+    with httpx.Client(base_url="http://core", transport=httpx.MockTransport(core)) as http:
+        with _session_factory()() as session:
+            publish_batch(session, http, batch_size=5000)
+    replayed = [r for r in received if r["mode"] == "replay"]
+    assert len(replayed) == len(events) and all(r["replay_run_id"] == run["id"] for r in replayed)
+    assert {r["event_id"] for r in replayed}.isdisjoint({e["event_id"] for e in events})
+
+
+def test_portfolio_backtest_and_strategy_accounts(client):
+    _seed_bars(client, ids=("XKRX:005930", "XKRX:000660"), start="2025-01-01", end="2026-12-31")
+    body = {"instrument_ids": ["XKRX:005930", "XKRX:000660"], "strategy": "sma_cross",
+            "params": {"short_window": 5, "long_window": 20}, "start": "2025-01-01", "end": "2026-12-31",
+            "data_source": SOURCE, "rebalance_every": 5}
+    run = client.post("/api/v1/backtests/portfolio", json=body).json()
+    assert run["kind"] == "portfolio" and run["metrics"]["days"] > 300 and "total_return" in run["benchmark_metrics"]
+
+    accounts = []
+    for name, strategy, params in (("sma", "sma_cross", {"short_window": 5, "long_window": 20}), ("hold", "buy_and_hold", {})):
+        accounts.append(client.post("/api/v1/paper/accounts", json={
+            "name": f"strategy-{name}", "currency": "KRW", "initial_cash": "10000000", "allow_synthetic": True,
+            "strategy": strategy, "strategy_params": params, "instrument_ids": ["XKRX:005930", "XKRX:000660"],
+            "data_source": SOURCE}).json())
+    hold_id = accounts[1]["id"]
+    first = client.post(f"/api/v1/paper/accounts/{hold_id}/run-strategy").json()
+    assert first["orders"] and all(o["status"] == "filled" for o in first["orders"])
+    again = client.post(f"/api/v1/paper/accounts/{hold_id}/run-strategy").json()
+    # 같은 기준일 재실행: 목표 수량이 비용만큼 달라져도 새 주문은 기록되지 않는다.
+    assert all("skipped" in o for o in again["orders"])
+    assert len(client.get(f"/api/v1/paper/accounts/{hold_id}/orders").json()) == len(first["orders"])
+    listed = client.get("/api/v1/paper/accounts").json()
+    assert all(a["performance"]["closed_trades"] == 0 for a in listed)
+    assert {a["name"] for a in listed} >= {"strategy-sma", "strategy-hold"}
+    bad = client.post("/api/v1/paper/accounts", json={"name": "bad", "currency": "KRW", "initial_cash": "1",
+                                                      "strategy": "sma_cross", "strategy_params": {"short_window": 9, "long_window": 3},
+                                                      "instrument_ids": ["XKRX:005930"]})
+    assert bad.status_code == 400

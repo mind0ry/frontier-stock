@@ -1,4 +1,4 @@
-"""종목·시세 API: 종목 검색·조회·등록(PUT), 일봉 조회(as_of 시점 필터, 합성 데이터 기본 제외), 시점 기준 Market Context."""
+"""종목·시세 API: 종목 검색·조회·등록(PUT), 일봉 조회(as_of 시점 필터, 합성 데이터 기본 제외), 시점 기준 Market Context, 재무 보고서."""
 
 from datetime import date, datetime
 from typing import Annotated
@@ -6,9 +6,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
-from frontier_analytics.api.schemas import DailyBarOut, DailyBarsResponse, MarketContextOut
+from frontier_analytics.api.schemas import DailyBarOut, DailyBarsResponse, FinancialsOut, MarketContextOut
 from frontier_analytics.db import get_session
 from frontier_analytics.errors import DomainError, to_http
+from frontier_analytics.fundamentals.service import list_financials
 from frontier_analytics.instruments import service
 from frontier_analytics.instruments.schemas import Exchange, InstrumentOut, InstrumentUpsert
 from frontier_analytics.market_context.builder import build_context
@@ -95,3 +96,16 @@ def market_context(
         return build_context(session, instrument_id, as_of, SYNTHETIC_SOURCES, include_synthetic)
     except DomainError as exc:
         raise to_http(exc)
+
+
+@router.get("/{instrument_id}/financials", response_model=list[FinancialsOut])
+def financials(
+    instrument_id: str,
+    session: SessionDep,
+    as_of: Annotated[datetime | None, Query(description="이 시각까지 공개된 보고서만 (timezone 필수)")] = None,
+    include_synthetic: bool = False,
+    limit: Annotated[int, Query(ge=1, le=40)] = 8,
+):
+    if as_of is not None and as_of.tzinfo is None:
+        raise to_http(DomainError("as_of must include timezone"))
+    return list_financials(session, instrument_id, as_of, SYNTHETIC_SOURCES, include_synthetic, limit)

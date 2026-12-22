@@ -19,7 +19,7 @@ SessionDep = Annotated[Session, Depends(get_session)]
 def events(
     session: SessionDep,
     instrument_id: str | None = None,
-    type: Literal["price_jump", "volume_spike"] | None = None,
+    type: Literal["price_jump", "volume_spike", "disclosure", "news"] | None = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 100,
 ):
     return list_events(session, instrument_id, type, limit)

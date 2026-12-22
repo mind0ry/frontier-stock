@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from frontier_analytics.events.detector import BarPoint, DetectedEvent, Thresholds, detect
 from frontier_analytics.events.models import MarketEvent, OutboxMessage
+from frontier_analytics.storage.adjustments import adjusted_bars
 from frontier_analytics.storage.market_data import DailyBarRecord
 
 DESTINATION_CORE = "core"
@@ -34,6 +35,7 @@ def record_events(
                 data_source=event.data_source,
                 synthetic=event.data_source in synthetic_sources,
                 payload=event.payload,
+                dedupe_key=event.dedupe_key,
                 trace_id=trace_id,
             )
             .on_conflict_do_nothing(constraint="uq_market_events_key")
@@ -59,7 +61,7 @@ def detect_and_record(
 ) -> int:
     """저장된 일봉(앞쪽 여유 구간 포함)으로 이벤트를 감지해 [start, end] 구간의 것만 기록한다."""
     lookback_start = start - timedelta(days=thresholds.volume_window * 2 + 10)
-    rows = session.scalars(
+    rows = list(session.scalars(
         select(DailyBarRecord)
         .where(
             DailyBarRecord.instrument_id == instrument_id,
@@ -69,9 +71,11 @@ def detect_and_record(
             DailyBarRecord.trade_date <= end,
         )
         .order_by(DailyBarRecord.trade_date)
-    )
+    ))
+    # 액면분할 등을 가격 급변으로 오해하지 않도록 조정한 가격으로 감지한다
     points = [
-        BarPoint(r.instrument_id, r.trade_date, r.close, r.volume, r.available_at, r.source) for r in rows
+        BarPoint(r.instrument_id, r.trade_date, r.close, r.volume, r.available_at, r.source)
+        for r in adjusted_bars(session, rows)
     ]
     detected = [e for e in detect(points, thresholds) if start <= e.trade_date <= end]
     return record_events(session, detected, synthetic_sources, trace_id)
@@ -92,6 +96,9 @@ def to_contract(event: MarketEvent) -> dict:
         "data_source": event.data_source,
         "payload": event.payload,
         "trace_id": event.trace_id,
+        "mode": "observed",
+        "replay_run_id": None,
+        "as_of": None,
     }
 
 

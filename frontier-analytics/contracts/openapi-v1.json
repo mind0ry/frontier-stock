@@ -42,6 +42,7 @@
                     "XKOS",
                     "XNYS",
                     "XNAS",
+                    "XASE",
                     "ARCX"
                   ],
                   "type": "string"
@@ -413,6 +414,93 @@
         }
       }
     },
+    "/api/v1/instruments/{instrument_id}/financials": {
+      "get": {
+        "tags": [
+          "instruments"
+        ],
+        "summary": "Financials",
+        "operationId": "financials_api_v1_instruments__instrument_id__financials_get",
+        "parameters": [
+          {
+            "name": "instrument_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Instrument Id"
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "이 시각까지 공개된 보고서만 (timezone 필수)",
+              "title": "As Of"
+            },
+            "description": "이 시각까지 공개된 보고서만 (timezone 필수)"
+          },
+          {
+            "name": "include_synthetic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Synthetic"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 40,
+              "minimum": 1,
+              "default": 8,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FinancialsOut"
+                  },
+                  "title": "Response Financials Api V1 Instruments  Instrument Id  Financials Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/providers": {
       "get": {
         "tags": [
@@ -596,7 +684,9 @@
                 {
                   "enum": [
                     "price_jump",
-                    "volume_spike"
+                    "volume_spike",
+                    "disclosure",
+                    "news"
                   ],
                   "type": "string"
                 },
@@ -673,19 +763,284 @@
         }
       }
     },
+    "/api/v1/news": {
+      "get": {
+        "tags": [
+          "news"
+        ],
+        "summary": "News",
+        "description": "제목은 외부에서 들어온 글이므로 지시로 취급하지 않는다. case_id가 같으면 같은 사건이다.",
+        "operationId": "news_api_v1_news_get",
+        "parameters": [
+          {
+            "name": "instrument_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Instrument Id"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "disclosure",
+                    "news"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "이 시각까지 알 수 있었던 글만 (timezone 필수)",
+              "title": "As Of"
+            },
+            "description": "이 시각까지 알 수 있었던 글만 (timezone 필수)"
+          },
+          {
+            "name": "include_synthetic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Synthetic"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NewsItemOut"
+                  },
+                  "title": "Response News Api V1 News Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/macro": {
+      "get": {
+        "tags": [
+          "macro"
+        ],
+        "summary": "Macro",
+        "operationId": "macro_api_v1_macro_get",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "이 시각까지 발표된 값만 (timezone 필수)",
+              "title": "As Of"
+            },
+            "description": "이 시각까지 발표된 값만 (timezone 필수)"
+          },
+          {
+            "name": "include_synthetic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Synthetic"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MacroOut"
+                  },
+                  "title": "Response Macro Api V1 Macro Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/backtests": {
       "post": {
         "tags": [
           "research"
         ],
         "summary": "Create Backtest",
-        "description": "동기 실행 후 결과를 반환한다 (향후 장기 작업은 202 + 조회 방식으로 전환).",
+        "description": "동기 실행 후 결과를 반환한다 (오래 걸리는 작업은 `POST /api/v1/jobs` 사용).",
         "operationId": "create_backtest_api_v1_backtests_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/BacktestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/backtests/walk-forward": {
+      "post": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Create Walk Forward",
+        "description": "학습 구간 최적화 → 미사용 구간 검증을 굴려 가며 실행한다 (동기 실행).",
+        "operationId": "create_walk_forward_api_v1_backtests_walk_forward_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WalkForwardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/backtests/portfolio": {
+      "post": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Create Portfolio Backtest",
+        "description": "다종목 동일 비중 백테스트 (리밸런싱 주기 N 거래일, 벤치마크 동일 비중 보유).",
+        "operationId": "create_portfolio_backtest_api_v1_backtests_portfolio_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortfolioBacktestRequest"
               }
             }
           },
@@ -759,6 +1114,30 @@
       }
     },
     "/api/v1/paper/accounts": {
+      "get": {
+        "tags": [
+          "research"
+        ],
+        "summary": "List Accounts",
+        "description": "전체 모의 계좌와 평가액·수익률 (전략별 성과 비교용, 수익률 내림차순).",
+        "operationId": "list_accounts_api_v1_paper_accounts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PaperAccountOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Accounts Api V1 Paper Accounts Get"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "research"
@@ -782,6 +1161,52 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PaperAccountOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/paper/accounts/{account_id}/run-strategy": {
+      "post": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Run Account Strategy",
+        "description": "계좌에 연결된 전략으로 오늘 신호를 계산해 목표 비중에 맞춘 가상 주문을 낸다 (같은 기준일 재실행 시 중복 없음).",
+        "operationId": "run_account_strategy_api_v1_paper_accounts__account_id__run_strategy_post",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Run Account Strategy Api V1 Paper Accounts  Account Id  Run Strategy Post"
                 }
               }
             }
@@ -825,6 +1250,50 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PaperAccountOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/paper/accounts/{account_id}/equity": {
+      "get": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Equity History",
+        "description": "일일 평가액 기록과 벤치마크 비교 (기록은 daily_pipeline 작업이 남긴다).",
+        "operationId": "equity_history_api_v1_paper_accounts__account_id__equity_get",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EquityHistoryOut"
                 }
               }
             }
@@ -962,6 +1431,415 @@
         }
       }
     },
+    "/api/v1/replay/runs": {
+      "post": {
+        "tags": [
+          "replay"
+        ],
+        "summary": "Start Replay",
+        "operationId": "start_replay_api_v1_replay_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayRunOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/replay/runs/{run_id}": {
+      "get": {
+        "tags": [
+          "replay"
+        ],
+        "summary": "Get Replay",
+        "operationId": "get_replay_api_v1_replay_runs__run_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayRunOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Create Job",
+        "description": "params 형식은 kind에 해당하는 동기 API의 요청 본문과 같다 (run_strategy는 {\"account_id\"}, daily_pipeline은 DailyPipelineRequest).",
+        "operationId": "create_job_api_v1_jobs_post",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "List Jobs",
+        "operationId": "list_jobs_api_v1_jobs_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ingest_instruments",
+                    "ingest_daily_bars",
+                    "backtest",
+                    "walk_forward",
+                    "portfolio_backtest",
+                    "replay",
+                    "run_strategy",
+                    "daily_pipeline",
+                    "ingest_news",
+                    "ingest_financials",
+                    "ingest_macro"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobOut"
+                  },
+                  "title": "Response List Jobs Api V1 Jobs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{job_id}": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Get Job",
+        "operationId": "get_job_api_v1_jobs__job_id__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{job_id}/cancel": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Cancel Job",
+        "operationId": "cancel_job_api_v1_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/job-schedules": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "List Schedules",
+        "operationId": "list_schedules_api_v1_job_schedules_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JobScheduleOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Schedules Api V1 Job Schedules Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/job-schedules/{schedule_id}": {
+      "put": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Put Schedule",
+        "operationId": "put_schedule_api_v1_job_schedules__schedule_id__put",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 50,
+              "pattern": "^[a-z0-9][a-z0-9_-]*$",
+              "title": "Schedule Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobSchedulePut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobScheduleOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -1019,6 +1897,10 @@
             "type": "string",
             "format": "uuid",
             "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
           },
           "strategy": {
             "type": "string",
@@ -1120,6 +2002,7 @@
         "type": "object",
         "required": [
           "id",
+          "kind",
           "strategy",
           "strategy_version",
           "params",
@@ -1153,7 +2036,9 @@
             "type": "string",
             "enum": [
               "sma_cross",
-              "buy_and_hold"
+              "buy_and_hold",
+              "momentum",
+              "mean_reversion"
             ],
             "title": "Strategy"
           },
@@ -1400,6 +2285,241 @@
         ],
         "title": "DailyBarsResponse"
       },
+      "EquityHistoryOut": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/EquityPointOut"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "metrics": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "points",
+          "metrics"
+        ],
+        "title": "EquityHistoryOut"
+      },
+      "EquityPointOut": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "equity": {
+            "type": "string",
+            "title": "Equity"
+          },
+          "cash": {
+            "type": "string",
+            "title": "Cash"
+          },
+          "market_value": {
+            "type": "string",
+            "title": "Market Value"
+          },
+          "benchmark_equity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Equity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "equity",
+          "cash",
+          "market_value",
+          "benchmark_equity"
+        ],
+        "title": "EquityPointOut"
+      },
+      "FinancialsOut": {
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "title": "Report Id"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date",
+            "title": "Period End"
+          },
+          "months": {
+            "type": "integer",
+            "title": "Months"
+          },
+          "basis": {
+            "type": "string",
+            "title": "Basis"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "available_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Available At"
+          },
+          "revenue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue"
+          },
+          "operating_income": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operating Income"
+          },
+          "net_income": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Income"
+          },
+          "assets": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assets"
+          },
+          "liabilities": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liabilities"
+          },
+          "equity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equity"
+          },
+          "revenue_growth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue Growth"
+          },
+          "operating_income_growth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operating Income Growth"
+          },
+          "operating_margin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operating Margin"
+          },
+          "debt_ratio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debt Ratio"
+          }
+        },
+        "type": "object",
+        "required": [
+          "report_id",
+          "source",
+          "period_end",
+          "months",
+          "basis",
+          "currency",
+          "available_at",
+          "revenue",
+          "operating_income",
+          "net_income",
+          "assets",
+          "liabilities",
+          "equity",
+          "revenue_growth",
+          "operating_income_growth",
+          "operating_margin",
+          "debt_ratio"
+        ],
+        "title": "FinancialsOut",
+        "description": "보고서 1건. 손익은 회계연도 시작부터 months개월 누적값이고 성장률은 전년 같은 기간 대비다."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1536,6 +2656,7 @@
               "XKOS",
               "XNYS",
               "XNAS",
+              "XASE",
               "ARCX"
             ],
             "title": "Exchange"
@@ -1636,6 +2757,7 @@
               "XKOS",
               "XNYS",
               "XNAS",
+              "XASE",
               "ARCX"
             ],
             "title": "Exchange"
@@ -1730,6 +2852,368 @@
         ],
         "title": "InstrumentUpsert"
       },
+      "JobCreate": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ingest_instruments",
+              "ingest_daily_bars",
+              "backtest",
+              "walk_forward",
+              "portfolio_backtest",
+              "replay",
+              "run_strategy",
+              "daily_pipeline",
+              "ingest_news",
+              "ingest_financials",
+              "ingest_macro"
+            ],
+            "title": "Kind"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "params"
+        ],
+        "title": "JobCreate"
+      },
+      "JobOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ingest_instruments",
+              "ingest_daily_bars",
+              "backtest",
+              "walk_forward",
+              "portfolio_backtest",
+              "replay",
+              "run_strategy",
+              "daily_pipeline",
+              "ingest_news",
+              "ingest_financials",
+              "ingest_macro"
+            ],
+            "title": "Kind"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "max_attempts": {
+            "type": "integer",
+            "title": "Max Attempts"
+          },
+          "run_after": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Run After"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "params",
+          "status",
+          "attempts",
+          "max_attempts",
+          "run_after",
+          "result",
+          "error",
+          "trace_id",
+          "created_at",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "JobOut"
+      },
+      "JobScheduleOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          },
+          "weekdays": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Weekdays"
+          },
+          "local_time": {
+            "type": "string",
+            "title": "Local Time"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "params",
+          "weekdays",
+          "local_time",
+          "timezone",
+          "enabled",
+          "next_run_at",
+          "last_run_at"
+        ],
+        "title": "JobScheduleOut"
+      },
+      "JobSchedulePut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "daily_pipeline",
+              "ingest_instruments",
+              "ingest_news",
+              "ingest_financials",
+              "ingest_macro",
+              "run_strategy"
+            ],
+            "title": "Kind"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          },
+          "weekdays": {
+            "items": {
+              "type": "integer",
+              "maximum": 6.0,
+              "minimum": 0.0
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Weekdays",
+            "default": [
+              0,
+              1,
+              2,
+              3,
+              4
+            ]
+          },
+          "local_time": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Local Time"
+          },
+          "timezone": {
+            "type": "string",
+            "maxLength": 50,
+            "title": "Timezone",
+            "default": "Asia/Seoul"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "params",
+          "local_time"
+        ],
+        "title": "JobSchedulePut"
+      },
+      "MacroOut": {
+        "properties": {
+          "series_id": {
+            "type": "string",
+            "title": "Series Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "synthetic": {
+            "type": "boolean",
+            "title": "Synthetic"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "change_30d": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 30D"
+          },
+          "yoy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yoy"
+          }
+        },
+        "type": "object",
+        "required": [
+          "series_id",
+          "name",
+          "unit",
+          "source",
+          "synthetic",
+          "date",
+          "value",
+          "change_30d",
+          "yoy"
+        ],
+        "title": "MacroOut"
+      },
       "MarketContextOut": {
         "properties": {
           "instrument_id": {
@@ -1819,6 +3303,21 @@
             },
             "type": "array",
             "title": "Recent Events"
+          },
+          "price_adjustments": {
+            "items": {
+              "$ref": "#/components/schemas/PriceAdjustmentOut"
+            },
+            "type": "array",
+            "title": "Price Adjustments"
+          },
+          "financials": {
+            "items": {
+              "$ref": "#/components/schemas/FinancialsOut"
+            },
+            "type": "array",
+            "title": "Financials",
+            "default": []
           }
         },
         "type": "object",
@@ -1834,7 +3333,8 @@
           "last_trade_date",
           "staleness_days",
           "indicators",
-          "recent_events"
+          "recent_events",
+          "price_adjustments"
         ],
         "title": "MarketContextOut"
       },
@@ -1902,6 +3402,99 @@
         ],
         "title": "MarketEventOut"
       },
+      "NewsItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "publisher": {
+            "type": "string",
+            "title": "Publisher"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "case_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Case Id"
+          },
+          "instrument_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Instrument Ids"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Published At"
+          },
+          "date_only": {
+            "type": "boolean",
+            "title": "Date Only"
+          },
+          "available_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Available At"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Observed At"
+          },
+          "synthetic": {
+            "type": "boolean",
+            "title": "Synthetic"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "source",
+          "title",
+          "url",
+          "publisher",
+          "category",
+          "case_id",
+          "instrument_ids",
+          "published_at",
+          "date_only",
+          "available_at",
+          "observed_at",
+          "synthetic"
+        ],
+        "title": "NewsItemOut"
+      },
       "PaperAccountCreate": {
         "properties": {
           "name": {
@@ -1946,6 +3539,48 @@
               }
             ],
             "title": "Purpose"
+          },
+          "strategy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "sma_cross",
+                  "buy_and_hold",
+                  "momentum",
+                  "mean_reversion"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategy"
+          },
+          "strategy_params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Strategy Params"
+          },
+          "instrument_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Instrument Ids"
+          },
+          "data_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Source"
           }
         },
         "type": "object",
@@ -1994,6 +3629,40 @@
             ],
             "title": "Purpose"
           },
+          "strategy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategy"
+          },
+          "strategy_params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Strategy Params"
+          },
+          "instrument_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Instrument Ids"
+          },
+          "data_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Source"
+          },
           "market_value": {
             "type": "string",
             "title": "Market Value"
@@ -2012,6 +3681,11 @@
             },
             "type": "array",
             "title": "Positions"
+          },
+          "performance": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Performance"
           },
           "created_at": {
             "type": "string",
@@ -2253,6 +3927,102 @@
         ],
         "title": "PaperPositionOut"
       },
+      "PortfolioBacktestRequest": {
+        "properties": {
+          "instrument_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "minItems": 2,
+            "title": "Instrument Ids"
+          },
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "sma_cross",
+              "buy_and_hold",
+              "momentum",
+              "mean_reversion"
+            ],
+            "title": "Strategy"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "data_source": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Data Source"
+          },
+          "initial_cash": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Initial Cash",
+            "default": "10000000"
+          },
+          "rebalance_every": {
+            "type": "integer",
+            "maximum": 252.0,
+            "minimum": 1.0,
+            "title": "Rebalance Every",
+            "default": 5
+          },
+          "costs": {
+            "$ref": "#/components/schemas/CostsIn"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instrument_ids",
+          "strategy",
+          "start",
+          "end",
+          "data_source"
+        ],
+        "title": "PortfolioBacktestRequest"
+      },
+      "PriceAdjustmentOut": {
+        "properties": {
+          "ex_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Ex Date"
+          },
+          "ratio": {
+            "type": "string",
+            "title": "Ratio"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ex_date",
+          "ratio"
+        ],
+        "title": "PriceAdjustmentOut",
+        "description": "기준일 이전 가격에 ratio를 곱하면 이후 가격과 비교할 수 있다 (50:1 액면분할 = 0.02)."
+      },
       "ProviderOut": {
         "properties": {
           "name": {
@@ -2309,6 +4079,10 @@
             "type": "boolean",
             "title": "Implemented"
           },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
           "notes": {
             "type": "string",
             "title": "Notes"
@@ -2328,9 +4102,129 @@
           "automated_trading_allowed",
           "verified",
           "implemented",
+          "configured",
           "notes"
         ],
         "title": "ProviderOut"
+      },
+      "ReplayRequest": {
+        "properties": {
+          "instrument_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Instrument Ids"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "data_source": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Data Source"
+          },
+          "publish": {
+            "type": "boolean",
+            "title": "Publish",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "instrument_ids",
+          "start",
+          "end",
+          "data_source"
+        ],
+        "title": "ReplayRequest"
+      },
+      "ReplayRunOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "instrument_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Instrument Ids"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "data_source": {
+            "type": "string",
+            "title": "Data Source"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "events_total": {
+            "type": "integer",
+            "title": "Events Total"
+          },
+          "timeline": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Timeline"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "instrument_ids",
+          "start",
+          "end",
+          "data_source",
+          "status",
+          "events_total",
+          "timeline",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "ReplayRunOut"
       },
       "ValidationError": {
         "properties": {
@@ -2364,6 +4258,98 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WalkForwardRequest": {
+        "properties": {
+          "instrument_id": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Instrument Id"
+          },
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "sma_cross",
+              "momentum",
+              "mean_reversion"
+            ],
+            "title": "Strategy"
+          },
+          "param_grid": {
+            "additionalProperties": {
+              "items": {},
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Param Grid"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "data_source": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Data Source"
+          },
+          "train_bars": {
+            "type": "integer",
+            "maximum": 2520.0,
+            "minimum": 20.0,
+            "title": "Train Bars",
+            "default": 252
+          },
+          "test_bars": {
+            "type": "integer",
+            "maximum": 1260.0,
+            "minimum": 5.0,
+            "title": "Test Bars",
+            "default": 63
+          },
+          "objective": {
+            "type": "string",
+            "enum": [
+              "sharpe",
+              "total_return"
+            ],
+            "title": "Objective",
+            "default": "sharpe"
+          },
+          "initial_cash": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Initial Cash",
+            "default": "100000"
+          },
+          "costs": {
+            "$ref": "#/components/schemas/CostsIn"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instrument_id",
+          "strategy",
+          "param_grid",
+          "start",
+          "end",
+          "data_source"
+        ],
+        "title": "WalkForwardRequest"
       }
     }
   }

@@ -17,7 +17,7 @@ from frontier_analytics.collectors.models import IngestionRun
 from frontier_analytics.config import Settings, event_thresholds, get_settings
 from frontier_analytics.db import get_session
 from frontier_analytics.errors import DomainError, NotFound, to_http
-from frontier_analytics.providers.registry import SYNTHETIC_SOURCES, get_provider, list_providers
+from frontier_analytics.providers.registry import SYNTHETIC_SOURCES, get_provider, is_configured, list_providers
 
 router = APIRouter(prefix="/api/v1", tags=["ingestion"])
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -25,7 +25,7 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 
 @router.get("/providers", response_model=list[ProviderOut])
-def providers():
+def providers(settings: SettingsDep):
     return [
         ProviderOut(
             name=info.name,
@@ -40,6 +40,7 @@ def providers():
             automated_trading_allowed=info.automated_trading_allowed,
             verified=info.verified,
             implemented=implemented,
+            configured=is_configured(info.name, settings),
             notes=info.notes,
         )
         for info, implemented in list_providers()
@@ -49,7 +50,7 @@ def providers():
 @router.post("/ingestion/instruments", response_model=IngestionRunOut)
 def run_instrument_ingestion(body: InstrumentIngestRequest, session: SessionDep, settings: SettingsDep):
     try:
-        provider = get_provider(body.provider, settings)
+        provider = get_provider(body.provider, settings, "instruments")
     except DomainError as exc:
         raise to_http(exc)
     return ingest_instruments(session, provider)
@@ -58,7 +59,7 @@ def run_instrument_ingestion(body: InstrumentIngestRequest, session: SessionDep,
 @router.post("/ingestion/daily-bars", response_model=IngestionRunOut)
 def run_daily_bar_ingestion(body: DailyBarIngestRequest, session: SessionDep, settings: SettingsDep):
     try:
-        provider = get_provider(body.provider, settings)
+        provider = get_provider(body.provider, settings, "daily_bars")
     except DomainError as exc:
         raise to_http(exc)
     thresholds = event_thresholds(settings) if settings.event_detection_enabled else None

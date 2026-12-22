@@ -1,4 +1,4 @@
-"""backtest_runs 테이블 모델: 백테스트 1회의 입력(전략·버전·파라미터·기간·데이터 출처·비용)과 결과(지표·벤치마크·평가액 곡선·매매)."""
+"""backtest_runs 테이블 모델: 백테스트·워크포워드 1회의 입력(전략·버전·파라미터·기간·데이터 출처·비용)과 결과(지표·벤치마크·평가액 곡선·매매)."""
 
 import uuid
 from datetime import date, datetime
@@ -16,6 +16,8 @@ class BacktestRun(Base):
     __tablename__ = "backtest_runs"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    # single(단일 백테스트) | walk_forward(워크포워드 검증) | portfolio(다종목)
+    kind: Mapped[str] = mapped_column(String(20), default="single")
     strategy: Mapped[str] = mapped_column(String(50), index=True)
     strategy_version: Mapped[str] = mapped_column(String(20))
     params: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)

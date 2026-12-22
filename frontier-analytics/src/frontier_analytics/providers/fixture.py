@@ -1,4 +1,4 @@
-"""합성 데이터 공급자(fixture): 네트워크 없이 종목별 시드로 결정론적인 가짜 일봉을 만든다. 개발·테스트·파이프라인 검증 전용.
+"""합성 데이터 공급자(fixture): 네트워크 없이 종목별 시드로 결정론적인 가짜 일봉과 가짜 뉴스·공시·재무·경제지표를 만든다. 개발·테스트·파이프라인 검증 전용.
 
 종목 식별 정보(코드·이름)는 실제 종목이지만 가격·거래량은 전부 가짜다. source="fixture-synthetic"으로 구분된다.
 주말만 휴장으로 처리하며 실제 거래소 휴일은 반영하지 않는다. 약 1% 확률의 충격일(±10%, 거래량 4배)이 포함된다.
@@ -11,8 +11,11 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
+from frontier_analytics.fundamentals.models import FinancialReport
 from frontier_analytics.instruments.schemas import EXCHANGE_CURRENCY, InstrumentUpsert
+from frontier_analytics.macro.models import MacroPoint
 from frontier_analytics.normalization.bars import DailyBar, normalize_daily_bar
+from frontier_analytics.normalization.news import NewsRecord
 from frontier_analytics.providers.base import ProviderError, ProviderInfo
 
 SOURCE = "fixture-synthetic"
@@ -21,7 +24,7 @@ INFO = ProviderInfo(
     name="fixture",
     description="결정론적 합성 일봉 (가짜 가격). 파이프라인 개발·테스트 전용",
     markets=("KR", "US"),
-    datasets=("instruments", "daily_bars"),
+    datasets=("instruments", "daily_bars", "news", "financials", "macro"),
     synthetic=True,
     requires_api_key=False,
     delay="없음 (합성)",
@@ -29,6 +32,7 @@ INFO = ProviderInfo(
     storage_allowed="해당 없음 (자체 생성 데이터)",
     automated_trading_allowed="금지 (가짜 데이터)",
     verified=True,
+    source=SOURCE,
 )
 
 _INSTRUMENTS = (
@@ -54,6 +58,67 @@ class FixtureProvider:
             InstrumentUpsert(exchange=ex, symbol=sym, name=name, source=SOURCE, external_ids={"fixture": sym})
             for ex, sym, name, _ in _INSTRUMENTS
         ]
+
+    def fetch_news(self, start: date, end: date, watch: Sequence[str] = ()) -> Sequence[NewsRecord]:
+        """평일마다 삼성전자 가짜 공시 1건과, 같은 사건을 다룬 가짜 기사 2건을 만든다."""
+        now = self._observed_at or datetime.now(timezone.utc)
+        records = []
+        for offset in range((end - start).days + 1):
+            day = start + timedelta(days=offset)
+            published = datetime.combine(day, time(9), ZoneInfo("Asia/Seoul"))
+            if day.weekday() >= 5 or published > now:
+                continue
+            for kind, key, title in (
+                ("disclosure", "d", f"삼성전자 단일판매ㆍ공급계약체결 {day}"),
+                ("news", "n1", f"[합성] 삼성전자, 대규모 공급계약 체결 {day}"),
+                ("news", "n2", f"삼성전자 대규모 공급계약 체결했다 {day}"),
+            ):
+                records.append(NewsRecord(
+                    kind=kind, source=SOURCE, external_id=f"{key}-{day}", title=title,
+                    url=f"https://example.invalid/{key}/{day}", publisher="합성", published_at=published,
+                    available_at=published, observed_at=now, listing=("XKRX", "005930") if kind == "disclosure" else None,
+                ))
+        return records
+
+    def fetch_financials(self, instrument_ids: Sequence[str], since: date) -> Sequence[FinancialReport]:
+        """12월 결산을 가정한 가짜 보고서. 분기가 끝나고 45일 뒤 공개되며 전년보다 매출이 10% 늘어난다."""
+        now = self._observed_at or datetime.now(timezone.utc)
+        reports = []
+        for instrument_id in instrument_ids:
+            exchange = instrument_id.partition(":")[0]
+            if not any(f"{i[0]}:{i[1]}" == instrument_id for i in _INSTRUMENTS):
+                raise ProviderError(f"fixture has no instrument {instrument_id}")
+            for year in range(since.year, now.year + 1):
+                for months, day in ((3, 31), (6, 30), (9, 30), (12, 31)):
+                    end = date(year, months, day)
+                    available_at = datetime.combine(end + timedelta(days=45), time(0), timezone.utc)
+                    if end < since or available_at > now:
+                        continue
+                    revenue = Decimal(1_000_000 * months * (100 + 10 * (year - 2020)))
+                    income = {"revenue": revenue, "operating_income": revenue / 10, "net_income": revenue / 20}
+                    reports.append(FinancialReport(
+                        instrument_id=instrument_id, source=SOURCE, report_id=f"F{year}-{months}", period_end=end, months=months,
+                        basis="consolidated", currency=EXCHANGE_CURRENCY[exchange],
+                        values={**income, "assets": Decimal(3_000_000_000), "liabilities": Decimal(1_000_000_000),
+                                "equity": Decimal(2_000_000_000)},
+                        prior={k: v * (90 + 10 * (year - 2020)) / (100 + 10 * (year - 2020)) for k, v in income.items()},
+                        available_at=available_at, observed_at=now))
+        return reports
+
+    def fetch_macro(self, start: date, end: date) -> Sequence[MacroPoint]:
+        """가짜 기준금리(3%, 2026년 7월부터 2.5%)와 매달 0.2씩 오르는 가짜 물가지수."""
+        now = self._observed_at or datetime.now(timezone.utc)
+        points = []
+        for offset in range((end - start).days + 1):
+            day = start + timedelta(days=offset)
+            rows = [("KR_BASE_RATE", Decimal("3") if day < date(2026, 7, 1) else Decimal("2.5"), 1)]
+            if day.day == 1:
+                rows.append(("KR_CPI", 100 + Decimal("0.2") * ((day.year - 2020) * 12 + day.month), 40))
+            for series_id, value, delay in rows:
+                available_at = datetime.combine(day + timedelta(days=delay), time(0), timezone.utc)
+                if available_at <= now:
+                    points.append(MacroPoint(series_id, day, value, SOURCE, available_at))
+        return points
 
     def fetch_daily_bars(self, instrument_id: str, start: date, end: date) -> Sequence[DailyBar]:
         spec = next((i for i in _INSTRUMENTS if f"{i[0]}:{i[1]}" == instrument_id), None)

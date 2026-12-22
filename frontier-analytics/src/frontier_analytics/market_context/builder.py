@@ -1,4 +1,4 @@
-"""시점 기준 Market Context 구성: as_of 시각까지 알 수 있었던 일봉·이벤트만으로 종목 요약 지표를 만든다.
+"""시점 기준 Market Context 구성: as_of 시각까지 알 수 있었던 일봉·이벤트·재무 보고서만으로 종목 요약 지표를 만든다.
 
 지표: 최근 종가, 1·5·20일 수익률, 20·60일 이동평균과 괴리, 20일 평균 거래량 대비 배수, 20일 변동성, 최근 이벤트, 데이터 신선도.
 AI 직원이 근거로 쓰는 자료이므로 모든 값에 기준일·출처를 함께 넣는다. 데이터가 부족하면 해당 값은 None으로 둔다.
@@ -12,8 +12,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from frontier_analytics.events.models import MarketEvent
+from frontier_analytics.fundamentals.service import list_financials
 from frontier_analytics.indicators.daily import pct_change, prior_mean, sma
 from frontier_analytics.instruments.service import get_instrument
+from frontier_analytics.storage.adjustments import apply, load
 from frontier_analytics.storage.market_data import DailyBarRecord
 
 LOOKBACK_BARS = 80
@@ -64,8 +66,17 @@ def build_context(
         "staleness_days": (as_of.date() - rows[-1].trade_date).days if rows else None,
         "indicators": {},
         "recent_events": [],
+        "price_adjustments": [],
     }
+    recent = list_financials(session, instrument_id, as_of, synthetic_sources, include_synthetic, limit=1)
+    annual = list_financials(session, instrument_id, as_of, synthetic_sources, include_synthetic, limit=1, months=12)
+    context["financials"] = recent + [a for a in annual if a not in recent]
     if rows:
+        # 분할 등이 있었으면 이전 가격을 마지막 날 기준으로 맞춘다 (마지막 종가는 원주가 그대로)
+        adjustments = [a for a in load(session, instrument_id, rows[-1].source)
+                       if rows[0].trade_date < a.ex_date <= rows[-1].trade_date]
+        context["price_adjustments"] = [{"ex_date": a.ex_date, "ratio": a.ratio} for a in adjustments]
+        rows = apply(rows, adjustments)
         closes = [r.close for r in rows]
         volumes = [r.volume for r in rows]
         sma20, sma60 = sma(closes, 20)[-1] if len(closes) >= 20 else None, sma(closes, 60)[-1] if len(closes) >= 60 else None

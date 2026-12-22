@@ -8,15 +8,20 @@ import logging
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, Request, Response
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 
 SERVICE = "analytics"
 
 REQUESTS = Counter("http_requests_total", "HTTP 요청 수", ["service", "method", "path", "status"])
 LATENCY = Histogram("http_request_duration_seconds", "HTTP 요청 처리 시간(초)", ["service", "method", "path"])
+QUEUE_ITEMS = Gauge("queue_items", "대기열 항목 수", ["service", "queue", "status"])
+QUEUE_OLDEST = Gauge("queue_oldest_due_seconds", "실행할 때가 됐는데 가장 오래 밀린 시간(초)", ["service", "queue"])
+DB_UP = Gauge("database_up", "상태 지표용 DB 조회 성공 여부", ["service"])
+LAST_SUCCESS = Gauge("ingestion_last_success_timestamp_seconds", "마지막 수집 성공 시각", ["provider", "dataset"])
 # 지표·접근 로그에서 제외할 경로 (헬스체크 소음 방지)
 _QUIET_PATHS = {"/health", "/ready", "/metrics"}
 
@@ -44,9 +49,20 @@ def configure_logging(level: str = "INFO") -> None:
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level)
+    # httpx는 INFO에서 요청 URL을 남긴다. 인증키가 URL에 들어가는 공급자가 있어 막는다.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
-def install(app: FastAPI) -> None:
+def set_queue(queue: str, counts: dict[str, int], oldest_due_seconds: float) -> None:
+    """상태별 건수를 갱신한다. 이번에 없는 상태는 0으로 만든다."""
+    for status in {"queued", "pending", "running", "succeeded", "sent", "failed", "cancelled"} | set(counts):
+        QUEUE_ITEMS.labels(SERVICE, queue, status).set(counts.get(status, 0))
+    QUEUE_OLDEST.labels(SERVICE, queue).set(oldest_due_seconds)
+
+
+def install(app: FastAPI, collect: Callable[[], None] | None = None) -> None:
+    """collect: /metrics를 읽을 때마다 DB 상태 지표를 갱신하는 함수. 실패하면 database_up=0만 남긴다."""
     access_log = logging.getLogger(f"{SERVICE}.access")
 
     @app.middleware("http")
@@ -80,4 +96,11 @@ def install(app: FastAPI) -> None:
 
     @app.get("/metrics", include_in_schema=False)
     def metrics() -> Response:
+        if collect is not None:
+            try:
+                collect()
+                DB_UP.labels(SERVICE).set(1)
+            except Exception as exc:
+                logging.getLogger(__name__).warning("queue metrics unavailable: %s", type(exc).__name__)
+                DB_UP.labels(SERVICE).set(0)
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)

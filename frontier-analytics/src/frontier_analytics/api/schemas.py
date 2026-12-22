@@ -4,8 +4,9 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
 # Decimal 금액을 JSON에서 문자열로 내보낸다 (예: "70000", "190.25").
 DecimalStr = Annotated[Decimal, PlainSerializer(lambda v: format(v.normalize(), "f"), return_type=str, when_used="json")]
@@ -85,7 +86,33 @@ class ProviderOut(BaseModel):
     automated_trading_allowed: str
     verified: bool
     implemented: bool
+    # 필요한 키·설정이 있어 지금 호출할 수 있는지
+    configured: bool
     notes: str
+
+
+class ReplayRequest(BaseModel):
+    instrument_ids: list[str] = Field(min_length=1, max_length=50)
+    start: date
+    end: date
+    data_source: str = Field(min_length=1, max_length=50)
+    # false면 타임라인만 만들고 core로 보내지 않는다 (미리보기)
+    publish: bool = True
+
+
+class ReplayRunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    instrument_ids: list[str]
+    start: date
+    end: date
+    data_source: str
+    status: str
+    events_total: int
+    timeline: list[dict[str, Any]]
+    created_at: datetime
+    finished_at: datetime | None
 
 
 class MarketEventOut(BaseModel):
@@ -103,6 +130,9 @@ class MarketEventOut(BaseModel):
     created_at: datetime
 
 
+StrategyName = Literal["sma_cross", "buy_and_hold", "momentum", "mean_reversion"]
+
+
 class CostsIn(BaseModel):
     commission_bps: Decimal = Field(default=Decimal("1.5"), ge=0, le=100)
     slippage_bps: Decimal = Field(default=Decimal("5"), ge=0, le=500)
@@ -111,7 +141,7 @@ class CostsIn(BaseModel):
 
 class BacktestRequest(BaseModel):
     instrument_id: str = Field(min_length=1, max_length=40)
-    strategy: Literal["sma_cross", "buy_and_hold"]
+    strategy: StrategyName
     params: dict[str, Any] = Field(default_factory=dict)
     start: date
     end: date
@@ -127,10 +157,46 @@ class BacktestRequest(BaseModel):
         return self
 
 
+class WalkForwardRequest(BaseModel):
+    instrument_id: str = Field(min_length=1, max_length=40)
+    strategy: Literal["sma_cross", "momentum", "mean_reversion"]
+    # 파라미터 후보 목록 (곱집합, 최대 50조합). 예: {"short_window": [10, 20], "long_window": [50, 100]}
+    param_grid: dict[str, list[Any]]
+    start: date
+    end: date
+    data_source: str = Field(min_length=1, max_length=50)
+    train_bars: int = Field(default=252, ge=20, le=2520)
+    test_bars: int = Field(default=63, ge=5, le=1260)
+    objective: Literal["sharpe", "total_return"] = "sharpe"
+    initial_cash: Decimal = Field(default=Decimal("100000"), gt=0)
+    costs: CostsIn = Field(default_factory=CostsIn)
+
+
+class PortfolioBacktestRequest(BaseModel):
+    instrument_ids: list[str] = Field(min_length=2, max_length=30)
+    strategy: StrategyName
+    params: dict[str, Any] = Field(default_factory=dict)
+    start: date
+    end: date
+    data_source: str = Field(min_length=1, max_length=50)
+    initial_cash: Decimal = Field(default=Decimal("10000000"), gt=0)
+    rebalance_every: int = Field(default=5, ge=1, le=252)
+    costs: CostsIn = Field(default_factory=CostsIn)
+
+    @model_validator(mode="after")
+    def _rules(self):
+        if self.end <= self.start:
+            raise ValueError("end must be after start")
+        if len(set(self.instrument_ids)) != len(self.instrument_ids):
+            raise ValueError("instrument_ids must be unique")
+        return self
+
+
 class BacktestOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    kind: str
     strategy: str
     strategy_version: str
     params: dict[str, Any]
@@ -157,6 +223,17 @@ class PaperAccountCreate(BaseModel):
     initial_cash: Decimal = Field(gt=0)
     allow_synthetic: bool = False
     purpose: str | None = Field(default=None, max_length=1000)
+    # 전략 계좌 (선택): 전략·파라미터·대상 종목·신호용 일봉 출처
+    strategy: StrategyName | None = None
+    strategy_params: dict[str, Any] = Field(default_factory=dict)
+    instrument_ids: list[str] = Field(default_factory=list, max_length=30)
+    data_source: str | None = Field(default=None, max_length=50)
+
+    @model_validator(mode="after")
+    def _unique_instruments(self):
+        if len(set(self.instrument_ids)) != len(self.instrument_ids):
+            raise ValueError("instrument_ids must be unique")
+        return self
 
 
 class PaperPositionOut(BaseModel):
@@ -177,10 +254,16 @@ class PaperAccountOut(BaseModel):
     cash: DecimalStr
     allow_synthetic: bool
     purpose: str | None
+    strategy: str | None = None
+    strategy_params: dict[str, Any] = Field(default_factory=dict)
+    instrument_ids: list[str] = Field(default_factory=list)
+    data_source: str | None = None
     market_value: DecimalStr
     equity: DecimalStr
     return_: DecimalStr = Field(serialization_alias="return")
     positions: list[PaperPositionOut]
+    # 체결 기록 기준 성과: 청산 수·승률·거래당 기대수익·손익비·실현손익
+    performance: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
 
 
@@ -215,6 +298,35 @@ def _round(value: Decimal | None, places: str = "0.000001") -> Decimal | None:
     return None if value is None else value.quantize(Decimal(places))
 
 
+class PriceAdjustmentOut(BaseModel):
+    """기준일 이전 가격에 ratio를 곱하면 이후 가격과 비교할 수 있다 (50:1 액면분할 = 0.02)."""
+
+    ex_date: date
+    ratio: DecimalStr
+
+
+class FinancialsOut(BaseModel):
+    """보고서 1건. 손익은 회계연도 시작부터 months개월 누적값이고 성장률은 전년 같은 기간 대비다."""
+
+    report_id: str
+    source: str
+    period_end: date
+    months: int
+    basis: str
+    currency: str
+    available_at: datetime
+    revenue: DecimalStr | None
+    operating_income: DecimalStr | None
+    net_income: DecimalStr | None
+    assets: DecimalStr | None
+    liabilities: DecimalStr | None
+    equity: DecimalStr | None
+    revenue_growth: DecimalStr | None
+    operating_income_growth: DecimalStr | None
+    operating_margin: DecimalStr | None
+    debt_ratio: DecimalStr | None
+
+
 class MarketContextOut(BaseModel):
     instrument_id: str
     name: str
@@ -228,6 +340,9 @@ class MarketContextOut(BaseModel):
     staleness_days: int | None
     indicators: dict[str, DecimalStr | int | None]
     recent_events: list[dict[str, Any]]
+    price_adjustments: list[PriceAdjustmentOut]
+    # 가장 최근 보고서와 가장 최근 연간 보고서 (같으면 1건)
+    financials: list[FinancialsOut] = []
 
     @model_validator(mode="before")
     @classmethod
@@ -238,3 +353,144 @@ class MarketContextOut(BaseModel):
                 for k, v in data["indicators"].items()
             }}
         return data
+
+
+JobKindName = Literal[
+    "ingest_instruments", "ingest_daily_bars", "backtest", "walk_forward", "portfolio_backtest", "replay", "run_strategy",
+    "daily_pipeline", "ingest_news", "ingest_financials", "ingest_macro",
+]
+
+
+class DailyPipelineRequest(BaseModel):
+    """일일 파이프라인 입력. instrument_ids가 비면 대상 전략 계좌들의 종목을 수집한다."""
+
+    provider: str = Field(min_length=1, max_length=50)
+    instrument_ids: list[str] = Field(default_factory=list, max_length=200)
+    lookback_days: int = Field(default=10, ge=1, le=366)
+    run_strategies: bool = True
+
+
+class NewsIngestRequest(BaseModel):
+    """뉴스·공시 수집 입력. instrument_ids(이벤트를 만들 관심 종목)가 비면 전략 계좌들의 종목을 쓴다."""
+
+    provider: str = Field(min_length=1, max_length=50)
+    instrument_ids: list[str] = Field(default_factory=list, max_length=200)
+    lookback_days: int = Field(default=1, ge=0, le=30)
+
+
+class FinancialsIngestRequest(BaseModel):
+    """재무 데이터 수집 입력. instrument_ids가 비면 전략 계좌들의 종목을 쓴다."""
+
+    provider: str = Field(min_length=1, max_length=50)
+    instrument_ids: list[str] = Field(default_factory=list, max_length=200)
+    years: int = Field(default=2, ge=1, le=10)
+
+
+class MacroIngestRequest(BaseModel):
+    """경제지표 수집 입력. 물가의 전년 대비 상승률을 구하려면 13개월 이상이 필요하다."""
+
+    provider: str = Field(min_length=1, max_length=50)
+    lookback_days: int = Field(default=430, ge=1, le=3700)
+
+
+class MacroOut(BaseModel):
+    series_id: str
+    name: str
+    unit: str
+    source: str
+    synthetic: bool
+    # 관측 대상 날짜 (월간 지표는 그 달 1일)
+    date: date
+    value: DecimalStr
+    # 30일 이상 전 값과의 차이 (금리·환율)
+    change_30d: DecimalStr | None
+    # 전년 같은 달 대비 상승률 (물가지수)
+    yoy: DecimalStr | None
+
+
+class NewsItemOut(BaseModel):
+    id: uuid.UUID
+    kind: str
+    source: str
+    title: str
+    url: str
+    publisher: str
+    category: str | None
+    case_id: uuid.UUID
+    instrument_ids: list[str]
+    published_at: datetime
+    date_only: bool
+    available_at: datetime
+    observed_at: datetime
+    synthetic: bool
+
+
+class JobCreate(BaseModel):
+    kind: JobKindName
+    params: dict[str, Any]
+
+
+class JobSchedulePut(BaseModel):
+    # 매번 같은 입력으로 다시 실행해도 의미가 있는 작업만 일정으로 등록한다
+    kind: Literal["daily_pipeline", "ingest_instruments", "ingest_news", "ingest_financials", "ingest_macro", "run_strategy"]
+    params: dict[str, Any]
+    weekdays: list[Annotated[int, Field(ge=0, le=6)]] = Field(default=[0, 1, 2, 3, 4], min_length=1)
+    local_time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    timezone: str = Field(default="Asia/Seoul", max_length=50)
+    enabled: bool = False
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
+            raise ValueError(f"unknown timezone {value}") from exc
+        return value
+
+
+class JobScheduleOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    kind: str
+    params: dict[str, Any]
+    weekdays: list[int]
+    local_time: str
+    timezone: str
+    enabled: bool
+    next_run_at: datetime | None
+    last_run_at: datetime | None
+
+
+class EquityPointOut(BaseModel):
+    date: date
+    equity: DecimalStr
+    cash: DecimalStr
+    market_value: DecimalStr
+    benchmark_equity: DecimalStr | None
+
+
+class EquityHistoryOut(BaseModel):
+    account_id: uuid.UUID
+    points: list[EquityPointOut]
+    # 첫 스냅샷 이후 수익률·최대 낙폭, 동일 비중 보유(비용 미반영) 대비 초과수익
+    metrics: dict[str, Any]
+
+
+class JobOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    kind: JobKindName
+    params: dict[str, Any]
+    status: str
+    attempts: int
+    max_attempts: int
+    run_after: datetime
+    result: dict[str, Any] | None
+    error: str | None
+    trace_id: str | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None

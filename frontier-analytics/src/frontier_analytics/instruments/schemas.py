@@ -5,12 +5,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-# 거래소 MIC 코드: 유가증권(XKRX), 코스닥(XKOS), 뉴욕(XNYS), 나스닥(XNAS), NYSE Arca(ARCX)
-Exchange = Literal["XKRX", "XKOS", "XNYS", "XNAS", "ARCX"]
+# 거래소 MIC 코드: 유가증권(XKRX), 코스닥(XKOS), 뉴욕(XNYS), 나스닥(XNAS), NYSE American(XASE), NYSE Arca(ARCX)
+Exchange = Literal["XKRX", "XKOS", "XNYS", "XNAS", "XASE", "ARCX"]
 Currency = Literal["KRW", "USD"]
 AssetType = Literal["stock", "etf", "index", "etn", "reit"]
 
-EXCHANGE_CURRENCY: dict[str, str] = {"XKRX": "KRW", "XKOS": "KRW", "XNYS": "USD", "XNAS": "USD", "ARCX": "USD"}
+EXCHANGE_CURRENCY: dict[str, str] = {"XKRX": "KRW", "XKOS": "KRW", "XNYS": "USD", "XNAS": "USD", "XASE": "USD", "ARCX": "USD"}
 
 
 def make_instrument_id(exchange: str, symbol: str) -> str:

@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from frontier_analytics.config import Settings
 from frontier_analytics.data_quality.bars import check_series
-from frontier_analytics.errors import Conflict, NotFound
+from frontier_analytics.errors import Conflict, DomainError, NotFound
 from frontier_analytics.instruments.schemas import InstrumentUpsert, make_instrument_id
 from frontier_analytics.providers.fixture import SOURCE, FixtureProvider
 from frontier_analytics.providers.registry import SYNTHETIC_SOURCES, get_provider, list_providers
@@ -40,11 +40,15 @@ def test_fixture_instruments_valid():
 def test_registry_blocks_synthetic_when_disabled():
     assert SOURCE in SYNTHETIC_SOURCES
     with pytest.raises(Conflict):
-        get_provider("fixture", Settings(allow_synthetic_providers=False))
+        get_provider("fixture", Settings(allow_synthetic_providers=False), "daily_bars")
     with pytest.raises(NotFound):
-        get_provider("kis", Settings())
+        get_provider("nope", Settings(), "daily_bars")
+    with pytest.raises(Conflict):
+        get_provider("kis", Settings(), "daily_bars")
+    with pytest.raises(DomainError):
+        get_provider("opendart", Settings(opendart_api_key="k"), "daily_bars")
     names = {info.name: implemented for info, implemented in list_providers()}
-    assert names["fixture"] is True and names["kis"] is False
+    assert names["fixture"] is True and names["kis"] is True and names["fred"] is True
 
 
 def test_instrument_id_and_currency_rules():

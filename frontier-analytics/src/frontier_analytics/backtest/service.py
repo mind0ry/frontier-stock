@@ -11,8 +11,12 @@ from sqlalchemy.orm import Session
 
 from frontier_analytics.backtest.engine import BacktestResult, CostModel, run_backtest
 from frontier_analytics.backtest.models import BacktestRun
+from frontier_analytics.backtest.portfolio import portfolio_with_benchmark
+from frontier_analytics.backtest.walk_forward import walk_forward
 from frontier_analytics.errors import DomainError, NotFound
+from frontier_analytics.evaluation.performance import Fill, relative_metrics, trade_metrics
 from frontier_analytics.instruments.service import get_instrument
+from frontier_analytics.storage.adjustments import apply, load
 from frontier_analytics.storage.market_data import query_bars
 from frontier_analytics.strategy_engine.base import Bar, BuyAndHold, build_strategy
 
@@ -35,6 +39,16 @@ def _trades(result: BacktestResult) -> list[dict[str, str | int]]:
     ]
 
 
+def _load_bars(session: Session, instrument_id: str, start: date, end: date, source: str) -> tuple[list[Bar], int]:
+    """분할 등을 반영한 일봉과 적용한 조정 수. 가격은 구간 마지막 날 기준이다."""
+    rows = query_bars(session, instrument_id, start=start, end=end, sources=[source], limit=100_000)
+    if not rows:
+        return [], 0
+    adjustments = [a for a in load(session, instrument_id, source) if rows[0].trade_date < a.ex_date <= rows[-1].trade_date]
+    bars = [Bar(r.trade_date.isoformat(), r.open, r.high, r.low, r.close, r.volume) for r in apply(rows, adjustments)]
+    return bars, len(adjustments)
+
+
 def run_and_store(
     session: Session,
     instrument_id: str,
@@ -52,14 +66,17 @@ def run_and_store(
         strategy = build_strategy(strategy_name, params)
     except (ValueError, TypeError) as exc:
         raise DomainError(f"invalid strategy: {exc}") from exc
-    rows = query_bars(session, instrument_id, start=start, end=end, sources=[data_source], limit=100_000)
-    if len(rows) < 2:
+    bars, adjusted = _load_bars(session, instrument_id, start, end, data_source)
+    if len(bars) < 2:
         raise NotFound(f"not enough bars for {instrument_id} from {data_source} in {start}..{end}")
-    bars = [Bar(r.trade_date.isoformat(), r.open, r.high, r.low, r.close, r.volume) for r in rows]
 
     result = run_backtest(bars, strategy, initial_cash, costs)
     benchmark = run_backtest(bars, BuyAndHold(), initial_cash, costs)
+    fills = [Fill(instrument_id, t.side, t.quantity, t.price, t.fee, t.tax) for t in result.trades]
+    result.metrics["price_adjustments"] = adjusted
+    result.metrics |= trade_metrics(fills) | relative_metrics(result.equity, benchmark.equity, initial_cash)
     run = BacktestRun(
+        kind="single",
         strategy=strategy.name,
         strategy_version=strategy.version,
         params=strategy.params,
@@ -87,4 +104,105 @@ def get_run(session: Session, run_id) -> BacktestRun:
     run = session.get(BacktestRun, run_id)
     if run is None:
         raise NotFound(f"backtest {run_id} not found")
+    return run
+
+
+def run_walk_forward_and_store(
+    session: Session,
+    instrument_id: str,
+    strategy_name: str,
+    grid: dict[str, list[Any]],
+    start: date,
+    end: date,
+    data_source: str,
+    train_bars: int,
+    test_bars: int,
+    objective: str,
+    initial_cash: Decimal,
+    costs: CostModel,
+    synthetic_sources: tuple[str, ...],
+) -> BacktestRun:
+    """워크포워드 검증 실행·저장. metrics에 요약과 창별 결과를 담는다."""
+    get_instrument(session, instrument_id)
+    bars, adjusted = _load_bars(session, instrument_id, start, end, data_source)
+    try:
+        result = walk_forward(bars, strategy_name, grid, train_bars, test_bars, initial_cash, costs, objective)
+    except ValueError as exc:
+        raise DomainError(str(exc)) from exc
+    strategy = build_strategy(strategy_name, result["windows"][0]["best_params"])
+    run = BacktestRun(
+        kind="walk_forward",
+        strategy=strategy.name,
+        strategy_version=strategy.version,
+        params={"grid": grid, "train_bars": train_bars, "test_bars": test_bars, "objective": objective},
+        instrument_id=instrument_id,
+        start=start,
+        end=end,
+        data_source=data_source,
+        synthetic=data_source in synthetic_sources,
+        initial_cash=initial_cash,
+        costs={k: str(v) for k, v in vars(costs).items()},
+        status="succeeded",
+        metrics={**result["summary"], "price_adjustments": adjusted, "windows_detail": result["windows"]},
+        benchmark_metrics={"compounded_return": result["summary"]["benchmark_compounded_return"]},
+        equity=[],
+        trades=[],
+        finished_at=datetime.now(timezone.utc),
+    )
+    session.add(run)
+    session.commit()
+    session.refresh(run)
+    return run
+
+
+def run_portfolio_and_store(
+    session: Session,
+    instrument_ids: list[str],
+    strategy_name: str,
+    params: dict[str, Any],
+    start: date,
+    end: date,
+    data_source: str,
+    initial_cash: Decimal,
+    costs: CostModel,
+    rebalance_every: int,
+    synthetic_sources: tuple[str, ...],
+) -> BacktestRun:
+    """다종목 동일 비중 백테스트 실행·저장 (벤치마크: 동일 비중 매수 후 보유)."""
+    try:
+        strategy = build_strategy(strategy_name, params)
+    except (ValueError, TypeError) as exc:
+        raise DomainError(f"invalid strategy: {exc}") from exc
+    bars_by_instrument, adjustments = {}, 0
+    for instrument_id in instrument_ids:
+        get_instrument(session, instrument_id)
+        bars, adjusted = _load_bars(session, instrument_id, start, end, data_source)
+        if len(bars) < 2:
+            raise NotFound(f"not enough bars for {instrument_id} from {data_source}")
+        bars_by_instrument[instrument_id] = bars
+        adjustments += adjusted
+    result = portfolio_with_benchmark(bars_by_instrument, strategy, initial_cash, costs, rebalance_every)
+    run = BacktestRun(
+        kind="portfolio",
+        strategy=strategy.name,
+        strategy_version=strategy.version,
+        params={**strategy.params, "instrument_ids": instrument_ids, "rebalance_every": rebalance_every},
+        # 종목 목록은 params에 있다 (컬럼 길이 40 제한)
+        instrument_id=f"PORTFOLIO:{len(instrument_ids)}",
+        start=start,
+        end=end,
+        data_source=data_source,
+        synthetic=data_source in synthetic_sources,
+        initial_cash=initial_cash,
+        costs={k: str(v) for k, v in vars(costs).items()},
+        status="succeeded",
+        metrics={**result["metrics"], "price_adjustments": adjustments, "final_positions": result["final_positions"]},
+        benchmark_metrics=result["benchmark_metrics"],
+        equity=_thin(result["equity"]),
+        trades=result["trades"][:2000],
+        finished_at=datetime.now(timezone.utc),
+    )
+    session.add(run)
+    session.commit()
+    session.refresh(run)
     return run

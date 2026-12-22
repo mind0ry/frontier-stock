@@ -1,4 +1,4 @@
-"""백테스트·모의투자 API: `POST/GET /api/v1/backtests`, `POST/GET /api/v1/paper/accounts`, `POST /api/v1/paper/orders`(Idempotency-Key), 계좌별 주문 목록."""
+"""백테스트·모의투자 API: `POST/GET /api/v1/backtests`, `POST /api/v1/backtests/walk-forward`, `POST /api/v1/backtests/portfolio`, 계좌 목록·비교, 전략 실행(`/paper/accounts/{id}/run-strategy`), `POST/GET /api/v1/paper/accounts`, `POST /api/v1/paper/orders`(Idempotency-Key), 계좌별 주문 목록."""
 
 import uuid
 from typing import Annotated
@@ -9,34 +9,64 @@ from sqlalchemy.orm import Session
 from frontier_analytics.api.schemas import (
     BacktestOut,
     BacktestRequest,
+    EquityHistoryOut,
     PaperAccountCreate,
     PaperAccountOut,
     PaperOrderCreate,
     PaperOrderOut,
     PaperPositionOut,
+    PortfolioBacktestRequest,
+    WalkForwardRequest,
 )
 from frontier_analytics.backtest import service as backtests
 from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.db import get_session
 from frontier_analytics.errors import DomainError, to_http
 from frontier_analytics.paper_trading import service as paper
+from frontier_analytics.paper_trading import snapshots
 from frontier_analytics.paper_trading.models import PaperAccount
+from frontier_analytics.paper_trading.service import PAPER_COSTS
+from frontier_analytics.paper_trading.strategy_runner import run_strategy
 from frontier_analytics.providers.registry import SYNTHETIC_SOURCES
 
 router = APIRouter(prefix="/api/v1", tags=["research"])
 SessionDep = Annotated[Session, Depends(get_session)]
-# 모의투자 기본 비용 가정 (백테스트 기본값과 동일)
-PAPER_COSTS = CostModel()
 
 
 @router.post("/backtests", response_model=BacktestOut, status_code=status.HTTP_201_CREATED)
 def create_backtest(body: BacktestRequest, session: SessionDep):
-    """동기 실행 후 결과를 반환한다 (향후 장기 작업은 202 + 조회 방식으로 전환)."""
+    """동기 실행 후 결과를 반환한다 (오래 걸리는 작업은 `POST /api/v1/jobs` 사용)."""
     costs = CostModel(**body.costs.model_dump())
     try:
         return backtests.run_and_store(
             session, body.instrument_id, body.strategy, body.params, body.start, body.end, body.data_source,
             body.initial_cash, costs, SYNTHETIC_SOURCES,
+        )
+    except DomainError as exc:
+        raise to_http(exc)
+
+
+@router.post("/backtests/walk-forward", response_model=BacktestOut, status_code=status.HTTP_201_CREATED)
+def create_walk_forward(body: WalkForwardRequest, session: SessionDep):
+    """학습 구간 최적화 → 미사용 구간 검증을 굴려 가며 실행한다 (동기 실행)."""
+    costs = CostModel(**body.costs.model_dump())
+    try:
+        return backtests.run_walk_forward_and_store(
+            session, body.instrument_id, body.strategy, body.param_grid, body.start, body.end, body.data_source,
+            body.train_bars, body.test_bars, body.objective, body.initial_cash, costs, SYNTHETIC_SOURCES,
+        )
+    except DomainError as exc:
+        raise to_http(exc)
+
+
+@router.post("/backtests/portfolio", response_model=BacktestOut, status_code=status.HTTP_201_CREATED)
+def create_portfolio_backtest(body: PortfolioBacktestRequest, session: SessionDep):
+    """다종목 동일 비중 백테스트 (리밸런싱 주기 N 거래일, 벤치마크 동일 비중 보유)."""
+    costs = CostModel(**body.costs.model_dump())
+    try:
+        return backtests.run_portfolio_and_store(
+            session, body.instrument_ids, body.strategy, body.params, body.start, body.end, body.data_source,
+            body.initial_cash, costs, body.rebalance_every, SYNTHETIC_SOURCES,
         )
     except DomainError as exc:
         raise to_http(exc)
@@ -55,8 +85,11 @@ def _account_out(session: Session, account: PaperAccount) -> PaperAccountOut:
     return PaperAccountOut(
         id=account.id, name=account.name, currency=account.currency, initial_cash=account.initial_cash,
         cash=account.cash, allow_synthetic=account.allow_synthetic, purpose=account.purpose,
+        strategy=account.strategy, strategy_params=account.strategy_params or {},
+        instrument_ids=account.instrument_ids or [], data_source=account.data_source,
         market_value=value["market_value"], equity=value["equity"], return_=value["return"],
-        positions=[PaperPositionOut(**p) for p in value["positions"]], created_at=account.created_at,
+        positions=[PaperPositionOut(**p) for p in value["positions"]],
+        performance=paper.performance(session, account.id), created_at=account.created_at,
     )
 
 
@@ -65,17 +98,43 @@ def _account_out(session: Session, account: PaperAccount) -> PaperAccountOut:
 def create_account(body: PaperAccountCreate, session: SessionDep):
     try:
         account = paper.create_account(
-            session, body.name, body.currency, body.initial_cash, body.allow_synthetic, body.purpose
+            session, body.name, body.currency, body.initial_cash, body.allow_synthetic, body.purpose,
+            body.strategy, body.strategy_params, body.instrument_ids, body.data_source,
         )
     except DomainError as exc:
         raise to_http(exc)
     return _account_out(session, account)
 
 
+@router.get("/paper/accounts", response_model=list[PaperAccountOut], response_model_by_alias=True)
+def list_accounts(session: SessionDep):
+    """전체 모의 계좌와 평가액·수익률 (전략별 성과 비교용, 수익률 내림차순)."""
+    accounts = [_account_out(session, a) for a in paper.list_accounts(session)]
+    return sorted(accounts, key=lambda a: a.return_, reverse=True)
+
+
+@router.post("/paper/accounts/{account_id}/run-strategy", response_model=dict)
+def run_account_strategy(account_id: uuid.UUID, session: SessionDep):
+    """계좌에 연결된 전략으로 오늘 신호를 계산해 목표 비중에 맞춘 가상 주문을 낸다 (같은 기준일 재실행 시 중복 없음)."""
+    try:
+        return run_strategy(session, account_id, PAPER_COSTS, SYNTHETIC_SOURCES)
+    except DomainError as exc:
+        raise to_http(exc)
+
+
 @router.get("/paper/accounts/{account_id}", response_model=PaperAccountOut, response_model_by_alias=True)
 def get_account(account_id: uuid.UUID, session: SessionDep):
     try:
         return _account_out(session, paper.get_account(session, account_id))
+    except DomainError as exc:
+        raise to_http(exc)
+
+
+@router.get("/paper/accounts/{account_id}/equity", response_model=EquityHistoryOut)
+def equity_history(account_id: uuid.UUID, session: SessionDep):
+    """일일 평가액 기록과 벤치마크 비교 (기록은 daily_pipeline 작업이 남긴다)."""
+    try:
+        return snapshots.equity_history(session, account_id, SYNTHETIC_SOURCES)
     except DomainError as exc:
         raise to_http(exc)
 

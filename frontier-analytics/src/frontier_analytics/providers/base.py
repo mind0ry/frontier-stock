@@ -9,8 +9,11 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
 
+from frontier_analytics.fundamentals.models import FinancialReport
 from frontier_analytics.instruments.schemas import InstrumentUpsert
+from frontier_analytics.macro.models import MacroPoint
 from frontier_analytics.normalization.bars import DailyBar
+from frontier_analytics.normalization.news import NewsRecord
 
 
 @dataclass(frozen=True)
@@ -29,6 +32,8 @@ class ProviderInfo:
     # 위 이용 조건을 공식 문서로 확인했는지 여부
     verified: bool
     notes: str = ""
+    # 이 공급자가 만드는 일봉의 source 값 (미구현 후보는 빈 값)
+    source: str = ""
 
 
 class ProviderError(Exception):
@@ -36,8 +41,37 @@ class ProviderError(Exception):
 
 
 class MarketDataProvider(Protocol):
+    """fetch_daily_bars는 원주가를 준다. 수정주가도 주는 공급자는 fetch_adjusted_closes(종목, 시작, 끝) -> {날짜: 종가}를 추가한다."""
+
     info: ProviderInfo
 
     def list_instruments(self) -> Sequence[InstrumentUpsert]: ...
 
     def fetch_daily_bars(self, instrument_id: str, start: date, end: date) -> Sequence[DailyBar]: ...
+
+
+class NewsProvider(Protocol):
+    """뉴스·공시 공급자. start·end는 발표일(한국 시간) 범위다.
+
+    watch는 관심 종목 ID. 회사별로만 조회할 수 있는 공급자가 쓰고, 나머지는 무시한다.
+    """
+
+    info: ProviderInfo
+
+    def fetch_news(self, start: date, end: date, watch: Sequence[str] = ()) -> Sequence[NewsRecord]: ...
+
+
+class FinancialsProvider(Protocol):
+    """정기보고서의 주요 계정. since 이후에 끝난 결산 기간의 보고서를 준다. 일부 종목만 실패하면 warnings에 남긴다."""
+
+    info: ProviderInfo
+
+    def fetch_financials(self, instrument_ids: Sequence[str], since: date) -> Sequence[FinancialReport]: ...
+
+
+class MacroProvider(Protocol):
+    """경제지표 관측값. 지표 ID는 macro.models.SERIES에 정의한 것만 쓴다."""
+
+    info: ProviderInfo
+
+    def fetch_macro(self, start: date, end: date) -> Sequence[MacroPoint]: ...

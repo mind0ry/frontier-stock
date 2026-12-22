@@ -18,12 +18,16 @@ from sqlalchemy.orm import Session
 
 from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.errors import Conflict, DomainError, NotFound
+from frontier_analytics.evaluation.performance import Fill, trade_metrics
 from frontier_analytics.instruments.service import get_instrument
+from frontier_analytics.paper_trading.corporate_actions import PaperCorporateAction, apply_to_position
 from frontier_analytics.paper_trading.models import PaperAccount, PaperOrder, PaperPosition
 from frontier_analytics.storage.market_data import DailyBarRecord
 
 # 체결 기준 종가가 이보다 오래되면 거절 (주말·연휴 고려 여유)
 STALE_DAYS = 5
+# 모의투자 기본 비용 가정 (백테스트 기본값과 동일)
+PAPER_COSTS = CostModel()
 
 
 @dataclass(frozen=True)
@@ -36,13 +40,32 @@ class OrderRequest:
 
 
 def create_account(
-    session: Session, name: str, currency: str, initial_cash: Decimal, allow_synthetic: bool, purpose: str | None
+    session: Session,
+    name: str,
+    currency: str,
+    initial_cash: Decimal,
+    allow_synthetic: bool,
+    purpose: str | None,
+    strategy: str | None = None,
+    strategy_params: dict | None = None,
+    instrument_ids: list[str] | None = None,
+    data_source: str | None = None,
 ) -> PaperAccount:
     if initial_cash <= 0:
         raise DomainError("initial_cash must be positive")
+    if strategy:
+        from frontier_analytics.strategy_engine.base import build_strategy
+
+        try:
+            build_strategy(strategy, strategy_params or {})
+        except (ValueError, TypeError) as exc:
+            raise DomainError(f"invalid strategy: {exc}") from exc
+        if not instrument_ids:
+            raise DomainError("strategy account requires instrument_ids")
     account = PaperAccount(
         name=name, currency=currency, initial_cash=initial_cash, cash=initial_cash,
         allow_synthetic=allow_synthetic, purpose=purpose,
+        strategy=strategy, strategy_params=strategy_params or {}, instrument_ids=instrument_ids or [], data_source=data_source,
     )
     session.add(account)
     try:
@@ -77,6 +100,19 @@ def latest_price(
     if not allow_synthetic:
         query = query.where(DailyBarRecord.source.not_in(synthetic_sources))
     return session.scalar(query)
+
+
+def apply_corporate_actions(
+    session: Session, account: PaperAccount, synthetic_sources: tuple[str, ...], now: datetime
+) -> int:
+    """보유 종목의 액면분할 등을 수량에 반영하고 커밋한다. 반환: 적용 건수."""
+    count = 0
+    for position in positions(session, account.id):
+        bar = latest_price(session, position.instrument_id, now, synthetic_sources, account.allow_synthetic)
+        if bar is not None:
+            count += apply_to_position(session, account, position.instrument_id, bar)
+    session.commit()
+    return count
 
 
 def positions(session: Session, account_id: uuid.UUID) -> list[PaperPosition]:
@@ -161,6 +197,7 @@ def place_order(
     if now - bar.available_at > timedelta(days=STALE_DAYS):
         return reject(f"stale price: {bar.trade_date}")
 
+    apply_to_position(session, account, req.instrument_id, bar)
     slip = CostModel.rate(costs.slippage_bps)
     price = bar.close * (1 + slip) if req.side == "buy" else bar.close * (1 - slip)
     gross = price * req.quantity
@@ -200,3 +237,24 @@ def list_orders(session: Session, account_id: uuid.UUID, limit: int = 100) -> li
             select(PaperOrder).where(PaperOrder.account_id == account_id).order_by(PaperOrder.created_at.desc()).limit(limit)
         )
     )
+
+
+def performance(session: Session, account_id: uuid.UUID) -> dict:
+    """체결된 주문 전체로 승률·거래당 기대수익 등을 계산한다."""
+    rows = session.scalars(
+        select(PaperOrder)
+        .where(PaperOrder.account_id == account_id, PaperOrder.status == "filled")
+        .order_by(PaperOrder.created_at)
+    )
+    fills = [(o.created_at, Fill(o.instrument_id, o.side, o.quantity, o.fill_price, o.fee, o.tax)) for o in rows]
+    fills += [
+        (a.applied_at, Fill(a.instrument_id, "split", a.quantity_delta, a.cash_in_lieu))
+        for a in session.scalars(select(PaperCorporateAction).where(PaperCorporateAction.account_id == account_id))
+    ]
+    # 같은 시각이면(주문 직전에 적용한 조정) 조정을 먼저 반영한다
+    fills.sort(key=lambda item: (item[0], item[1].side != "split"))
+    return trade_metrics(fill for _, fill in fills)
+
+
+def list_accounts(session: Session) -> list[PaperAccount]:
+    return list(session.scalars(select(PaperAccount).order_by(PaperAccount.created_at)))

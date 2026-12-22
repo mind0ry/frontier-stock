@@ -76,8 +76,13 @@ def _metrics(equity: Sequence[Decimal], initial: Decimal, trades: int, total_tra
 
 
 def run_backtest(
-    bars: Sequence[Bar], strategy: Strategy, initial_cash: Decimal, costs: CostModel = CostModel()
+    bars: Sequence[Bar],
+    strategy: Strategy,
+    initial_cash: Decimal,
+    costs: CostModel = CostModel(),
+    start_index: int = 0,
 ) -> BacktestResult:
+    """start_index 이전 일봉은 지표 계산(워밍업)에만 쓰고 매매·평가는 start_index부터 한다."""
     bars = sorted(bars, key=lambda b: b.trade_date)
     result = BacktestResult()
     cash, shares = initial_cash, 0
@@ -90,6 +95,11 @@ def run_backtest(
     )
 
     for i, bar in enumerate(bars):
+        if i < start_index:
+            # 워밍업 구간: 매매 없음. 시작 전날 종가 기준 신호만 만든다.
+            if i == start_index - 1:
+                pending_weight = min(max(strategy.target_weight(bars[: i + 1]), Decimal(0)), Decimal(1))
+            continue
         # 1) 전날 신호를 오늘 시가에 체결
         if pending_weight is not None and bar.open > 0:
             equity_at_open = cash + shares * bar.open

@@ -21,7 +21,10 @@ def main() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
     logger.info("outbox publisher started (core=%s)", settings.core_url)
-    with httpx.Client(base_url=settings.core_url, timeout=settings.http_timeout_seconds) as client:
+    headers = {"X-Caller-Service": "analytics"}
+    if settings.core_api_token:
+        headers["Authorization"] = f"Bearer {settings.core_api_token}"
+    with httpx.Client(base_url=settings.core_url, timeout=settings.http_timeout_seconds, headers=headers) as client:
         while not stop.is_set():
             try:
                 with _session_factory()() as session:

@@ -2,16 +2,33 @@
 
 > 상위 작업 공간이 있으면 전체 현황·테스트 대기 목록은 `../docs/PROGRESS.md`가 원본이다.
 
-## 현재 상태 (2026-12-22) — 진행률 약 35%
+## 현재 상태 (2026-12-22) — 진행률 약 85%
 - 구현됨(검증 대기): 종목 마스터, 일봉 정규화·품질·저장·as_of 조회, 공급자 레지스트리·합성 공급자(충격일 포함), 배치 수집, 이벤트 감지(가격 급변·거래량 급증)·outbox·publisher, Market Context, 단일 종목 백테스트(sma_cross v1, 벤치마크, 비용), 모의 계좌·주문.
-- 마이그레이션 0001~0002, uv.lock, compose(migrate·test-db 55434), 계약 파일(OpenAPI + 이벤트 JSON Schema), JSON 로그·/metrics.
-- 미구현: 실제 공급자(사용자 확인 필요), 뉴스·공시, replay·워크포워드·다종목, 정기 수집, 장기 작업 비동기화, 내부 인증.
+- 구현됨(검증 대기): 내부 토큰 인증(outbox→core 토큰 포함), 워크포워드 검증.
+- 마이그레이션 0001~0003, uv.lock, compose(migrate·test-db 55434), 계약 파일(OpenAPI + 이벤트 JSON Schema), JSON 로그·/metrics.
+- 미구현: 상장 주식 수(PER·PBR), 배당, 장중 시세.
+
+- 구현됨(검증 대기): replay 실행(과거 이벤트 재발행, 이벤트 계약 선택 필드).
+- 구현됨(검증 대기): 다종목 백테스트, 전략 연결 모의 계좌·비교, 성과 지표, 장기 작업 큐·worker(마이그레이션 0005~0006).
+- 구현됨(검증 대기): 정기 작업 일정·일일 파이프라인·모의 계좌 평가액 기록(마이그레이션 0007).
+- 구현됨(검증 대기): 뉴스·공시 수집과 사건 묶음(마이그레이션 0008), KIS·OpenDART·RSS 어댑터, momentum·mean_reversion 전략.
+- 구현됨(검증 대기): 가격 조정(액면분할 등, 마이그레이션 0009)과 모의 계좌 수량 조정, 워크포워드 통계 보정, 대기열 지표.
+- 구현됨(검증 대기): KIS 미국 종목·일봉, SEC EDGAR 공시, 일일 작업의 시장 기준 ETF 수집.
+- 구현됨(검증 대기): 재무 주요 계정(OpenDART·SEC), 경제지표(ECOS·FRED), 마이그레이션 0010·0011.
 
 ## 테스트
-- Windows 임시 venv: `pytest -q` → 31 passed, 11 skipped(통합). ruff 통과. alembic 오프라인 SQL 정상.
-- 대기: 통합 42개 전체, 이벤트 E2E·성능 → 상위 PROGRESS §3 T12~T13, T16~T17, T19~T20.
+- Windows 임시 venv: `pytest -q` → 116 passed, 24 skipped(통합). ruff 통과. alembic 오프라인 SQL 정상.
+- 대기: 통합 포함 140개 전체, 워크포워드(T23), 이벤트 E2E·성능 → 상위 PROGRESS §3 T12~T13, T16~T17, T19~T20.
 
 ## 이력
+- 2026-12-22 Claude Code: 재무 주요 계정(OpenDART·SEC), 경제지표(ECOS·FRED), 마이그레이션 0010·0011.
+- 2026-12-22 Claude Code: KIS 미국 종목·일봉, SEC EDGAR 공시, 일일 작업의 시장 기준 ETF 수집.
+- 2026-12-22 Claude Code: 가격 조정(액면분할 등, 마이그레이션 0009)과 모의 계좌 수량 조정, 워크포워드 통계 보정, 대기열 지표.
+- 2026-12-22 Claude Code: 뉴스·공시 수집과 사건 묶음(마이그레이션 0008), KIS·OpenDART·RSS 어댑터, momentum·mean_reversion 전략.
+- 2026-12-22 Claude Code: 정기 작업 일정·일일 파이프라인·모의 계좌 평가액 기록(마이그레이션 0007).
+- 2026-12-22 Claude Code: 다종목 백테스트, 전략 연결 모의 계좌·비교, 성과 지표, 장기 작업 큐·worker(마이그레이션 0005~0006).
+- 2026-12-22 Claude Code: 학습 루프 2단계·문서·replay 관련 기능 추가.
+- 2026-12-22 Claude Code: 내부 인증, 워크포워드.
 - 2026-12-22 Claude Code: 이벤트·outbox, Market Context, 백테스트, 모의투자.
 - 2026-12-22 Claude Code: 종목·일봉 수집 틀, 합성 공급자, 관측성.
 - 초기: API 및 모듈 골격 생성.

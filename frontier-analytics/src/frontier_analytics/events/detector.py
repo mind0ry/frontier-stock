@@ -41,6 +41,8 @@ class DetectedEvent:
     available_at: datetime
     data_source: str
     payload: dict = field(default_factory=dict)
+    # 같은 날 같은 종목에 여러 건이 있을 수 있는 유형(뉴스·공시)을 구분하는 값
+    dedupe_key: str = ""
 
 
 def _fmt(value: Decimal) -> str:

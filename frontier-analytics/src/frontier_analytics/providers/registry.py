@@ -1,62 +1,81 @@
-"""공급자 레지스트리: 사용 가능한 공급자 목록과 이름으로 인스턴스 얻기. 실제 공급자 후보는 미구현·미검증 상태로 함께 기록한다.
+"""공급자 레지스트리: 사용 가능한 공급자 목록과 이름으로 인스턴스 얻기. 새 공급자는 아래 절차로 추가한다.
 
 실제 공급자 추가 절차: 이용 조건(무료 한도·지연·저장/재배포·자동매매 허용) 확인 → ProviderInfo 작성 → 어댑터 구현 → 등록.
 유료 플랜 도입은 사용자 승인이 필요하다.
 """
 
+from typing import Any
+
 from frontier_analytics.config import Settings
-from frontier_analytics.errors import Conflict, NotFound
-from frontier_analytics.providers.base import MarketDataProvider, ProviderInfo
+from frontier_analytics.errors import Conflict, DomainError, NotFound
+from frontier_analytics.providers.base import ProviderInfo
+from frontier_analytics.providers.ecos import INFO as ECOS_INFO
+from frontier_analytics.providers.ecos import EcosProvider
 from frontier_analytics.providers.fixture import INFO as FIXTURE_INFO
 from frontier_analytics.providers.fixture import SOURCE as FIXTURE_SOURCE
 from frontier_analytics.providers.fixture import FixtureProvider
+from frontier_analytics.providers.fred import INFO as FRED_INFO
+from frontier_analytics.providers.fred import FredProvider
+from frontier_analytics.providers.kis import INFO as KIS_INFO
+from frontier_analytics.providers.kis import KisProvider
+from frontier_analytics.providers.opendart import INFO as DART_INFO
+from frontier_analytics.providers.opendart import OpenDartProvider
+from frontier_analytics.providers.rss import INFO as RSS_INFO
+from frontier_analytics.providers.rss import RssProvider, parse_feeds
+from frontier_analytics.providers.sec_edgar import INFO as SEC_INFO
+from frontier_analytics.providers.sec_edgar import SecEdgarProvider
 
-_UNVERIFIED = "미확인"
-
-
-def _candidate(name: str, description: str, markets: tuple[str, ...], datasets: tuple[str, ...]) -> ProviderInfo:
-    return ProviderInfo(
-        name=name,
-        description=description,
-        markets=markets,
-        datasets=datasets,
-        synthetic=False,
-        requires_api_key=True,
-        delay=_UNVERIFIED,
-        rate_limit=_UNVERIFIED,
-        storage_allowed=_UNVERIFIED,
-        automated_trading_allowed=_UNVERIFIED,
-        verified=False,
-        notes="어댑터 미구현. 이용 조건 확인 필요 (MASTER_PROMPT §5)",
-    )
-
-
-# 합성 데이터 출처 이름. 조회 시 기본으로 제외해 실제 데이터와 섞이지 않게 한다.
+# 합성(가짜) 데이터의 source 값: 기본 조회·분석에서 제외한다
 SYNTHETIC_SOURCES: tuple[str, ...] = (FIXTURE_SOURCE,)
 
-# 구현된 공급자 (이름 → 생성 함수)
-_IMPLEMENTED = {"fixture": FixtureProvider}
-
-# 검토 대상 실제 공급자 (아직 사용 불가)
-CANDIDATES: tuple[ProviderInfo, ...] = (
-    _candidate("kis", "한국투자증권 Open API (국내·미국 시세)", ("KR", "US"), ("instruments", "daily_bars", "realtime")),
-    _candidate("opendart", "OpenDART 전자공시", ("KR",), ("disclosures", "financials")),
-    _candidate("sec_edgar", "SEC EDGAR 공시", ("US",), ("disclosures", "financials")),
-    _candidate("fred", "FRED 경제지표", ("US",), ("macro",)),
-    _candidate("ecos", "한국은행 ECOS 경제지표", ("KR",), ("macro",)),
-)
+# 구현된 실제 공급자
+REAL_PROVIDERS: dict[str, ProviderInfo] = {"kis": KIS_INFO, "opendart": DART_INFO, "rss": RSS_INFO, "sec_edgar": SEC_INFO, "ecos": ECOS_INFO,
+                                             "fred": FRED_INFO}
 
 
 def list_providers() -> list[tuple[ProviderInfo, bool]]:
-    """반환: (공급자 정보, 구현 여부) 목록."""
-    return [(FIXTURE_INFO, True)] + [(info, False) for info in CANDIDATES]
+    """반환: (공급자 정보, 구현 여부) 목록. 지금은 등록된 공급자가 모두 구현돼 있다."""
+    return [(info, True) for info in (FIXTURE_INFO, *REAL_PROVIDERS.values())]
 
 
-def get_provider(name: str, settings: Settings) -> MarketDataProvider:
-    factory = _IMPLEMENTED.get(name)
-    if factory is None:
+def is_configured(name: str, settings: Settings) -> bool:
+    """지금 설정으로 호출할 수 있는지 (키가 있는지만 본다. 키가 맞는지는 check_providers로 확인)."""
+    return {
+        "fixture": settings.allow_synthetic_providers,
+        "kis": bool(settings.kis_app_key.get_secret_value() and settings.kis_app_secret.get_secret_value()),
+        "opendart": bool(settings.opendart_api_key.get_secret_value()),
+        "rss": bool(settings.news_rss_feeds),
+        "ecos": bool(settings.ecos_api_key.get_secret_value()),
+        "fred": bool(settings.fred_api_key.get_secret_value()),
+        "sec_edgar": "@" in settings.sec_user_agent and settings.sec_user_agent.isascii(),
+    }.get(name, False)
+
+
+def get_provider(name: str, settings: Settings, dataset: str) -> Any:
+    """dataset(instruments | daily_bars | news | financials | macro)을 제공하는 공급자. 자료 종류별 인터페이스는 base.py."""
+    info = FIXTURE_INFO if name == "fixture" else REAL_PROVIDERS.get(name)
+    if info is None:
         raise NotFound(f"provider {name} is not implemented")
-    provider = factory()
-    if provider.info.synthetic and not settings.allow_synthetic_providers:
-        raise Conflict(f"synthetic provider {name} is disabled (ALLOW_SYNTHETIC_PROVIDERS=false)")
-    return provider
+    if dataset not in info.datasets:
+        raise DomainError(f"provider {name} does not provide {dataset}")
+    if not is_configured(name, settings):
+        if info.synthetic:
+            raise Conflict(f"synthetic provider {name} is disabled (ALLOW_SYNTHETIC_PROVIDERS=false)")
+        raise Conflict(f"provider {name} is not configured: {info.notes}")
+    if name == "kis":
+        return KisProvider(settings.kis_app_key.get_secret_value(), settings.kis_app_secret.get_secret_value(),
+                           settings.kis_env)
+    if name == "opendart":
+        return OpenDartProvider(settings.opendart_api_key.get_secret_value())
+    if name == "ecos":
+        return EcosProvider(settings.ecos_api_key.get_secret_value())
+    if name == "fred":
+        return FredProvider(settings.fred_api_key.get_secret_value())
+    if name == "sec_edgar":
+        return SecEdgarProvider(settings.sec_user_agent)
+    if name == "rss":
+        try:
+            return RssProvider(parse_feeds(settings.news_rss_feeds))
+        except ValueError as exc:
+            raise DomainError(str(exc)) from exc
+    return FixtureProvider()

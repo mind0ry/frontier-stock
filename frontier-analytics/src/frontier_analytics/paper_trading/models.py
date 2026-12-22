@@ -1,10 +1,13 @@
-"""모의투자 테이블 모델: paper_accounts(가상 계좌·현금), paper_positions(보유 수량·평균단가), paper_orders(가상 주문·체결 기록, 멱등 키)."""
+"""모의투자 테이블 모델: paper_accounts(가상 계좌·현금·연결 전략), paper_positions(보유 수량·평균단가), paper_orders(가상 주문·체결 기록, 멱등 키)."""
 
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
+from typing import Any
+
 from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Numeric, String, Text, Uuid, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from frontier_analytics.storage.base import Base
@@ -24,6 +27,12 @@ class PaperAccount(Base):
     allow_synthetic: Mapped[bool] = mapped_column(Boolean, default=False)
     # 계좌 용도 설명 (예: 전략 sma_cross v1, AI 단독 비교군)
     purpose: Mapped[str | None] = mapped_column(Text)
+    # 연결 전략 (없으면 수동 주문 계좌). 전략 계좌는 run-strategy로 목표 비중에 맞춰 가상 주문한다.
+    strategy: Mapped[str | None] = mapped_column(String(50))
+    strategy_params: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    instrument_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    # 전략 신호에 쓸 일봉 출처 (없으면 합성 제외 전체)
+    data_source: Mapped[str | None] = mapped_column(String(50))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

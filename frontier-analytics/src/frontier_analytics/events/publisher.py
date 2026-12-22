@@ -42,7 +42,7 @@ def publish_batch(session: Session, client: httpx.Client, batch_size: int = 50) 
         try:
             response = client.post(
                 "/api/v1/events",
-                json=to_contract(event),
+                json=message.payload or to_contract(event),
                 headers={"X-Request-ID": event.trace_id or str(event.event_id)},
             )
             status_code, error = response.status_code, response.text[:500]
