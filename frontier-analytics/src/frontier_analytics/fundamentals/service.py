@@ -29,13 +29,16 @@ def store(session: Session, reports: Sequence[FinancialReport]) -> int:
     """새 보고서만 저장한다. 이미 저장한 접수번호의 값은 바꾸지 않는다. 반환: 새로 저장한 건수."""
     stored = 0
     for r in reports:
-        stored += session.execute(
+        # INSERT의 rowcount는 드라이버에 따라 -1이 될 수 있어 RETURNING으로 센다
+        inserted = session.execute(
             insert(FinancialReportRecord)
             .values(instrument_id=r.instrument_id, source=r.source, report_id=r.report_id, period_end=r.period_end,
                     months=r.months, basis=r.basis, currency=r.currency, values=_text(r.values), prior=_text(r.prior),
                     available_at=r.available_at, observed_at=r.observed_at)
             .on_conflict_do_nothing(constraint="uq_financial_reports_report")
-        ).rowcount
+            .returning(FinancialReportRecord.id)
+        ).all()
+        stored += len(inserted)
     return stored
 
 

@@ -63,5 +63,5 @@ def test_partial_failure_recorded(client):
     assert run["status"] == "partial"
     assert any(i["code"] == "unknown_instrument" for i in run["issues"])
     assert client.post(
-        "/api/v1/ingestion/daily-bars", json={"provider": "kis", "instrument_ids": ["XKRX:005930"], **PERIOD}
+        "/api/v1/ingestion/daily-bars", json={"provider": "nope", "instrument_ids": ["XKRX:005930"], **PERIOD}
     ).status_code == 404
