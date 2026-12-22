@@ -1,0 +1,5 @@
+# Docker 빌드 컨텍스트에서 제외
+node_modules
+dist
+mock
+.env

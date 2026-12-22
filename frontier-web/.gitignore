@@ -1,0 +1,3 @@
+# Git 추적 제외: 설치한 패키지와 빌드 결과
+node_modules/
+dist/

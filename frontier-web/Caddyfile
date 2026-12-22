@@ -1,0 +1,28 @@
+# CEO 화면 웹 서버: 정적 파일 제공과 core API 전달. core의 /metrics·/docs는 밖으로 내보내지 않는다.
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	encode
+	header {
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy core:8000
+	}
+
+	handle {
+		root /srv
+		route {
+			try_files {path} /index.html
+			header /index.html Cache-Control no-cache
+			file_server
+		}
+	}
+}

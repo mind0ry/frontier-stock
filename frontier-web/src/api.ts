@@ -1,0 +1,147 @@
+// core API 호출과 응답 타입. 계약 원본은 frontier-core/contracts/openapi-v1.json이며 화면에서 쓰는 항목만 적는다.
+// 금액·비율은 정밀도를 지키려고 문자열로 온다.
+
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly code: string) {
+    super(code)
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await fetch(`/api/v1${path}`, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const data = await response.json().catch(() => null)
+    throw new ApiError(response.status, data?.detail?.code ?? `http_${response.status}`)
+  }
+  return response.status === 204 ? (undefined as T) : response.json()
+}
+
+export const get = <T>(path: string) => request<T>('GET', path)
+export const login = (password: string) => request('POST', '/session', { password })
+export const logout = () => request('DELETE', '/session')
+
+export interface System {
+  ai_provider: string
+  live_trading: boolean
+  services: Record<string, boolean>
+  tasks: Record<string, number>
+}
+
+export interface Employee {
+  id: string
+  display_name: string
+  responsibilities: string
+}
+
+export interface Task {
+  id: string
+  employee_id: string
+  title: string
+  status: string
+  origin: string
+  run_mode: string
+  result: string | null
+  error: string | null
+  created_at: string
+}
+
+export interface Decision {
+  id: string
+  employee_id: string
+  instrument_id: string
+  action: string
+  quantity: number | null
+  rationale: string
+  confidence: string | null
+  mode: string
+  status: string
+  context_snapshot: { data?: { synthetic?: boolean } | null }
+  reviewer_id: string | null
+  review_note: string | null
+  created_at: string
+}
+
+export interface Evaluation {
+  decision_id: string
+  horizon_days: number
+  status: string
+  price_return: string | null
+  market_return: string | null
+  hit: boolean | null
+}
+
+export interface EmployeeScore {
+  employee_id: string
+  horizon_days: number
+  evaluated: number
+  directional: number
+  hit_rate: number | null
+  avg_directional_return: number | null
+  market_compared: number
+  avg_directional_excess_return: number | null
+}
+
+export interface Position {
+  instrument_id: string
+  quantity: number
+  avg_price: string
+  last_price: string
+  market_value: string
+  unrealized_pnl: string
+}
+
+export interface Account {
+  id: string
+  name: string
+  currency: string
+  cash: string
+  equity: string
+  return: string
+  strategy: string | null
+  allow_synthetic: boolean
+  positions: Position[]
+  performance: { closed_trades?: number; win_rate?: number | null }
+}
+
+export interface EquityPoint {
+  date: string
+  equity: string
+  benchmark_equity: string | null
+}
+
+export interface Order {
+  id: string
+  instrument_id: string
+  side: string
+  quantity: number
+  status: string
+  fill_price: string | null
+  reject_reason: string | null
+  created_at: string
+}
+
+export interface News {
+  id: string
+  kind: string
+  title: string
+  url: string
+  publisher: string
+  category: string | null
+  instrument_ids: string[]
+  published_at: string
+  date_only: boolean
+  synthetic: boolean
+}
+
+export interface Job {
+  id: string
+  kind: string
+  status: string
+  error: string | null
+  created_at: string
+  finished_at: string | null
+}
