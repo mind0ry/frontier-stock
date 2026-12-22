@@ -1,0 +1,99 @@
+"""업무용 시장 자료 테스트: 종목 ID 찾기, 시세·재무 문장, as_of 전달, 장애·모르는 종목 처리, 업무 실행 시 프롬프트 포함."""
+
+import asyncio
+import uuid
+from types import SimpleNamespace
+
+import httpx
+
+from frontier_core.clients.analytics import AnalyticsClient
+from frontier_core.context.market_context import fetch_macro_lines, fetch_market_lines, mentioned_instruments
+from frontier_core.providers.base import AIProviderError
+from frontier_core.tasks import executor
+
+REPORT = {"report_id": "r", "source": "opendart", "period_end": "2026-09-30", "months": 9, "basis": "consolidated", "currency": "KRW",
+          "available_at": "2026-11-14T15:00:00Z", "revenue": "230000000", "operating_income": "-1200", "net_income": None,
+          "assets": "1", "liabilities": "1", "equity": "1", "revenue_growth": "0.15", "operating_income_growth": None,
+          "operating_margin": "-0.0001", "debt_ratio": "0.25"}
+CONTEXT = {"instrument_id": "XKRX:005930", "name": "삼성전자", "currency": "KRW", "last_trade_date": "2026-12-21", "data_source": "kis",
+           "synthetic": False, "financials": [REPORT],
+           "indicators": {"close": "70000.000000", "return_1d": "-0.012", "return_5d": None, "volume_vs_avg_20": "2.345"}}
+
+
+MACRO = {"series_id": "KR_BASE_RATE", "name": "한국은행 기준금리", "unit": "%", "source": "ecos", "synthetic": False,
+         "date": "2026-12-20", "value": "3.250000", "change_30d": "-0.250000", "yoy": None}
+
+
+def _fetch(handler, text="XKRX:005930 분석", **kwargs):
+    client = AnalyticsClient("http://analytics", transport=httpx.MockTransport(handler))
+    return asyncio.run(fetch_market_lines(client, text, 3, False, **kwargs))
+
+
+def test_finds_instrument_ids_once_in_order():
+    text = "종목: XKRX:005930, XNYS:BRK.B. 비교 XKRX:005930와 XNAS:AAPL. 무시: XTKS:7203 FOOXNAS:MSFT"
+    assert mentioned_instruments(text, 5) == ["XKRX:005930", "XNYS:BRK.B", "XNAS:AAPL"]
+    assert mentioned_instruments(text, 1) == ["XKRX:005930"] and mentioned_instruments("없음", 3) == []
+
+
+def test_lines_state_units_dates_and_missing_values():
+    seen = []
+
+    def handler(request):
+        seen.append(dict(request.url.params))
+        return httpx.Response(200, json=CONTEXT)
+
+    (price, financial), info = _fetch(handler, as_of="2026-12-22T00:00:00+00:00")
+    assert "2026-12-21 종가 70,000 KRW" in price and "1일 -1.2%" in price and "5일 자료 없음" in price and "2.3배" in price
+    assert "누적 9개월(연결)" in financial and "매출 230,000,000 KRW(전년 대비 +15.0%)" in financial
+    assert "영업이익 -1,200 KRW(전년 대비 자료 없음" in financial and "순이익 자료 없음" in financial and "부채비율 +25.0%" in financial
+    assert seen == [{"as_of": "2026-12-22T00:00:00+00:00", "include_synthetic": "false"}]
+    assert info == {"market_status": "ok", "market_instruments": ["XKRX:005930"]}
+
+
+def test_unknown_instrument_is_skipped_and_outage_is_recorded():
+    def handler(request):
+        return httpx.Response(404) if "AAPL" in request.url.path else httpx.Response(200, json=CONTEXT)
+
+    lines, info = _fetch(handler, "XNAS:AAPL XKRX:005930")
+    assert len(lines) == 2 and info["market_instruments"] == ["XKRX:005930"]
+    assert _fetch(lambda r: httpx.Response(500)) == ([], {"market_status": "unavailable", "market_instruments": []})
+    assert _fetch(lambda r: httpx.Response(200, json={"indicators": {"close": "1"}}))[1]["market_status"] == "unavailable"
+
+
+def test_macro_lines():
+    def fetch(response):
+        client = AnalyticsClient("http://a", transport=httpx.MockTransport(lambda r: response))
+        return asyncio.run(fetch_macro_lines(client, False, as_of="2026-12-22T00:00:00Z"))
+
+    cpi = {**MACRO, "name": "물가", "unit": "지수", "value": "120.400000", "change_30d": None, "yoy": "0.0213", "synthetic": True}
+    (line,), info = fetch(httpx.Response(200, json=[cpi]))
+    assert "물가 120.4, 전년 대비 +2.1%" in line and "합성 데이터" in line and info == {"macro_status": "ok"}
+    for broken in (httpx.Response(500), httpx.Response(200, json=[{}])):
+        assert fetch(broken) == ([], {"macro_status": "unavailable"})
+
+
+def test_task_prompt_contains_market_data(monkeypatch):
+    prompts = []
+
+    class Provider:
+        async def generate(self, request):
+            prompts.append(request.messages[-1].content)
+            raise AIProviderError("stop here")
+
+    async def get(*_):
+        return SimpleNamespace(is_active=True, role="cio")
+
+    async def fail(session, task, error, final=False):
+        return error
+
+    monkeypatch.setattr(executor.service, "fail_or_retry", fail)
+    task = SimpleNamespace(id=uuid.uuid4(), employee_id="cio", title="점검", instruction="XKRX:005930을 분석하라", as_of=None,
+                           trace_id=None, timeout_seconds=5)
+
+    def handler(request):
+        return httpx.Response(200, json=[MACRO] if request.url.path.endswith("/macro") else CONTEXT)
+
+    client = AnalyticsClient("http://a", transport=httpx.MockTransport(handler))
+    asyncio.run(executor.execute_task(SimpleNamespace(get=get), Provider(), task, analytics_client=client, market_limit=3))
+    assert "<참고자료>" in prompts[0] and "[시세] 삼성전자" in prompts[0] and "[재무] 삼성전자" in prompts[0]
+    assert "[경제지표] 한국은행 기준금리 3.25%, 30일 전보다 -0.25" in prompts[0]

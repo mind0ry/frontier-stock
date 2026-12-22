@@ -11,7 +11,9 @@ router = APIRouter(prefix="/api/v1", tags=["events"])
 
 @router.post("/events", response_model=EventReceipt, status_code=status.HTTP_202_ACCEPTED)
 async def post_event(body: MarketEventIn, response: Response, session: SessionDep, settings: SettingsDep):
-    record, duplicate = await receive_event(session, body, settings.process_synthetic_events)
+    record, duplicate = await receive_event(
+        session, body, settings.process_synthetic_events, settings.process_replay_events
+    )
     if duplicate:
         response.status_code = status.HTTP_200_OK
     receipt = EventReceipt.model_validate(record)

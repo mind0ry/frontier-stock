@@ -9,13 +9,20 @@ logger = logging.getLogger(__name__)
 
 
 async def fetch_memory_context(
-    client: MemoryClient | None, employee_id: str, query: str, limit: int, request_id: str | None = None
+    client: MemoryClient | None,
+    employee_id: str,
+    query: str,
+    limit: int,
+    request_id: str | None = None,
+    as_of: str | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
-    """반환: (프롬프트에 넣을 기억 문장 목록, 응답 usage에 남길 정보)."""
+    """반환: (프롬프트에 넣을 기억 문장 목록, 응답 usage에 남길 정보). as_of를 주면 그 시점까지의 기억만 쓴다(시점 제한 RAG)."""
     if client is None:
         return [], {"memory_status": "disabled"}
     try:
-        hits = await client.search(query, employee_namespaces(employee_id), limit=limit, request_id=request_id)
+        hits = await client.search(
+            query, employee_namespaces(employee_id), limit=limit, as_of=as_of, request_id=request_id
+        )
     except MemoryClientError as exc:
         # 기억 서비스 장애가 대화를 막지 않는다. 장애 사실은 메시지 usage에 남긴다.
         logger.warning("memory context unavailable: %s", exc)

@@ -11,7 +11,11 @@ AI 직원 및 업무 조정. 직원 5명·대화·업무 큐·worker·정기 일
 - `GET /api/v1/schedules`, `PATCH /api/v1/schedules/{id}` — 정기 업무 (기본 비활성)
 - `POST /api/v1/events` — analytics 시장 이벤트 수신 (event_id 중복 제거 → 업무 생성)
 - `POST/GET /api/v1/decisions`, `GET /{id}`, `POST /{id}/review`, `POST /{id}/execute` — 투자 판단 → 독립 리스크 검토 → 모의 주문
+- `GET /api/v1/learning/outbox/stats` — 업무 결과 → memory 기억 후보 전달 상태
+- `GET /api/v1/learning/candidates`, `POST /api/v1/learning/candidates/{memory_id}/approve|reject` — 기억 후보 검증 (CEO·risk-manager, dev 승격 금지)
 - `/health`, `/ready`, `/metrics`, `/api/v1/status`
+
+인증: `/api/`는 `Authorization: Bearer $CORE_API_TOKEN` 필요 (단독 compose는 AUTH_DISABLED).
 
 worker: `python -m frontier_core.worker` (compose의 `worker`/`core-worker` 서비스).
 

@@ -1,4 +1,4 @@
-"""memory 클라이언트 단위 테스트 (httpx.MockTransport): 검색 응답 파싱, 연결 오류 재시도, 오류 응답 처리, 장애 시 대화 컨텍스트 폴백."""
+"""memory 클라이언트 단위 테스트 (httpx.MockTransport): 검색 응답 파싱, 연결 오류 재시도, 오류 응답 처리, 장애 시 대화 컨텍스트 폴백, 인증 헤더."""
 
 import asyncio
 
@@ -75,3 +75,16 @@ def test_memory_context_falls_back_when_unavailable():
 def test_memory_context_disabled():
     lines, info = asyncio.run(fetch_memory_context(None, "cio", "질문", limit=3))
     assert lines == [] and info == {"memory_status": "disabled"}
+
+
+def test_client_sends_bearer_token_and_caller():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["auth"] = request.headers.get("authorization")
+        seen["caller"] = request.headers.get("x-caller-service")
+        return httpx.Response(200, json={"hits": [], "embedding_model": None})
+
+    client = MemoryClient("http://memory", transport=httpx.MockTransport(handler), token="tok")
+    asyncio.run(client.search("q", ["shared"]))
+    assert seen == {"auth": "Bearer tok", "caller": "core"}

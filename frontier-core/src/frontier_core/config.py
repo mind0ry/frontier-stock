@@ -12,6 +12,17 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql://dev:dev@localhost:5432/dev"
     app_env: str = "local"
+    # 내부 API 인증: 이 서비스가 받는 토큰. AUTH_DISABLED=true는 단독 개발·테스트 전용.
+    api_token: str = ""
+    auth_disabled: bool = False
+    # CEO 화면 로그인 비밀번호(16자 이상, 비어 있으면 로그인 불가)와 로그인 유지 시간
+    ceo_password: str = ""
+    session_hours: int = 12
+    # HTTPS로 제공할 때 true (http에서는 쿠키가 전송되지 않는다)
+    session_cookie_secure: bool = False
+    # 다른 서비스를 호출할 때 보내는 토큰
+    memory_api_token: str = ""
+    analytics_api_token: str = ""
     # 승인 전에는 mock만 허용한다. 실제 공급자는 이용 조건·비용 확인 후 사용자 승인으로 추가.
     ai_provider: Literal["mock"] = "mock"
     memory_url: str = "http://memory:8000"
@@ -25,10 +36,25 @@ class Settings(BaseSettings):
     # worker: 할 일이 없을 때 대기 시간(초), 정기 일정 실행 여부
     worker_poll_seconds: float = 2.0
     scheduler_enabled: bool = True
+    # 성공한 업무 결과를 memory 기억 후보로 등록 (학습 루프 1단계)
+    memory_learning_enabled: bool = True
+    # dev가 아닌 기억 후보마다 리스크 관리자 검증 업무 생성 (학습 루프 2단계)
+    memory_review_tasks_enabled: bool = True
     # analytics에서 온 합성(가짜) 데이터 이벤트로도 업무를 만들지 여부. 운영 서버에서는 false.
     process_synthetic_events: bool = True
     # 투자 판단 시 analytics Market Context에 합성(가짜) 데이터를 포함할지 여부. 운영 서버에서는 false.
     allow_synthetic_market_data: bool = True
+    # analytics replay(과거 구간 재생) 이벤트로 업무를 만들지 여부
+    process_replay_events: bool = True
+    # 업무 실행 시 memory에서 관련 기억을 찾아 프롬프트에 넣을 개수 (0이면 끔)
+    task_memory_context_limit: int = 5
+    # 업무 실행 시 참고 자료로 붙일 문서 청크·지식 그래프 관계 최대 개수 (0이면 끔)
+    task_document_context_limit: int = 3
+    task_relation_context_limit: int = 10
+    # 업무에 적힌 종목 중 시세·재무를 참고 자료로 붙일 최대 종목 수 (0이면 끔)
+    task_market_context_limit: int = 3
+    # 기간이 지난 투자 판단 평가 주기(초). 0이면 worker가 실행하지 않는다.
+    decision_evaluation_interval_seconds: int = 3600
     live_trading_enabled: bool = False
 
     @field_validator("live_trading_enabled")

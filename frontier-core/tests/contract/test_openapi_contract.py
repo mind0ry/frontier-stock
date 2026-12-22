@@ -26,7 +26,17 @@ def test_memory_client_matches_memory_contract():
     paths = spec["paths"]
     assert "post" in paths["/api/v1/memories/search"]
     assert "post" in paths["/api/v1/memories/candidates"]
+    assert "get" in paths["/api/v1/memories"] and "get" in paths["/api/v1/memories/{memory_id}"]
+    assert "post" in paths["/api/v1/memories/{memory_id}/verify"]
+    assert "post" in paths["/api/v1/documents/search"] and "post" in paths["/api/v1/graph/mentions"]
     schemas = spec["components"]["schemas"]
+    assert {"query", "namespaces", "limit", "as_of"} <= set(schemas["DocumentSearchRequest"]["properties"])
+    assert {"document_id", "seq", "title", "source", "observed_at", "content"} <= set(
+        schemas["DocumentSearchHit"]["properties"]
+    )
+    assert {"text", "namespaces", "limit", "as_of"} <= set(schemas["MentionsRequest"]["properties"])
+    assert {"nodes", "edges"} <= set(schemas["MentionsOut"]["properties"])
+    assert {"id", "src_id", "dst_id", "relation", "status", "source"} <= set(schemas["EdgeOut"]["properties"])
     assert {"query", "namespaces", "limit", "as_of", "modes"} <= set(schemas["SearchRequest"]["properties"])
     assert {"id", "content", "namespace", "source", "observed_at"} <= set(schemas["MemoryOut"]["properties"])
     assert {"memory", "score"} <= set(schemas["SearchHit"]["properties"])
@@ -58,6 +68,9 @@ def test_analytics_client_matches_analytics_contract():
     paths = spec["paths"]
     assert "get" in paths["/api/v1/instruments/{instrument_id}/context"]
     assert "post" in paths["/api/v1/paper/orders"]
+    context = spec["components"]["schemas"]["MarketContextOut"]["properties"]
+    assert {"indicators", "last_trade_date", "staleness_days", "data_source", "synthetic", "currency", "price_adjustments"} <= set(context)
+    assert {"ex_date", "ratio"} <= set(spec["components"]["schemas"]["PriceAdjustmentOut"]["properties"])
     order_schema = spec["components"]["schemas"]["PaperOrderCreate"]
     assert {"account_id", "instrument_id", "side", "quantity", "client_ref"} <= set(order_schema["properties"])
     out = spec["components"]["schemas"]["PaperOrderOut"]["properties"]

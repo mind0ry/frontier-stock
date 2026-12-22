@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-MarketEventType = Literal["price_jump", "volume_spike"]
+MarketEventType = Literal["price_jump", "volume_spike", "disclosure", "news"]
 
 
 class MarketEventIn(BaseModel):
@@ -22,6 +22,10 @@ class MarketEventIn(BaseModel):
     data_source: str = Field(min_length=1, max_length=50)
     payload: dict[str, Any] = Field(default_factory=dict)
     trace_id: str | None = Field(default=None, max_length=64)
+    # replay 확장 (선택, 하위 호환): 과거 구간 재생 이벤트와 가상 시각
+    mode: Literal["observed", "replay"] = "observed"
+    replay_run_id: uuid.UUID | None = None
+    as_of: AwareDatetime | None = None
 
 
 class EventReceipt(BaseModel):

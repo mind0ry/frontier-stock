@@ -49,6 +49,8 @@ class TaskOut(BaseModel):
     result_meta: dict[str, Any]
     error: str | None
     trace_id: str | None
+    run_mode: Literal["normal", "replay"]
+    as_of: datetime | None
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None

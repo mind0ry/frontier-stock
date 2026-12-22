@@ -1,4 +1,4 @@
-"""업무 큐·이벤트 통합 테스트 (실제 PostgreSQL 필요): 업무 생성·멱등·중복 키·깊이 제한·취소, worker 실행·재시도·비용 한도, 이벤트 수신·중복 제거·업무 생성, 일정 활성화.
+"""업무 큐·이벤트 통합 테스트 (실제 PostgreSQL 필요): 업무 생성·멱등·중복 키·깊이 제한·취소, worker 실행·재시도·비용 한도, 이벤트 수신·중복 제거·업무 생성, 일정 활성화, 학습 후보 outbox 기록·전달.
 
 worker 함수는 별도 이벤트 루프(asyncio.run)에서 실행하므로 전후로 비동기 엔진 캐시를 비운다.
 """
@@ -103,3 +103,38 @@ def test_schedule_enable(client):
     assert enabled["enabled"] is True and enabled["next_run_at"] is not None
     disabled = client.patch("/api/v1/schedules/daily-market-review", json={"enabled": False}).json()
     assert disabled["next_run_at"] is None
+
+
+def test_success_enqueues_learning_candidate_and_publishes(client):
+    import httpx
+
+    from frontier_core.clients.memory import MemoryClient
+    from frontier_core.worker import run_once
+
+    task_id = _create(client).json()["id"]
+    assert _run(lambda: run_once("test-worker")) is True
+    assert client.get("/api/v1/learning/outbox/stats").json()["pending"] == 1
+    received = []
+
+    def memory(request: httpx.Request) -> httpx.Response:
+        received.append(request.headers.get("idempotency-key"))
+        return httpx.Response(201, json={"id": str(uuid.uuid4())})
+
+    async def publish():
+        client_ = MemoryClient("http://memory", transport=httpx.MockTransport(memory))
+        try:
+            return await run_once("test-worker", client_)
+        finally:
+            await client_.aclose()
+
+    _run(publish)
+    assert received == [f"task-result:{task_id}"]
+    assert client.get("/api/v1/learning/outbox/stats").json()["sent"] == 1
+
+
+def test_replay_event_creates_replay_task(client):
+    body = _event_body(mode="replay", replay_run_id=str(uuid.uuid4()), as_of="2025-03-03T07:00:00Z")
+    receipt = client.post("/api/v1/events", json=body).json()
+    task = client.get(f"/api/v1/tasks/{receipt['task_id']}").json()
+    assert task["run_mode"] == "replay" and task["as_of"].startswith("2025-03-03T07:00:00")
+    assert task["title"].startswith("[REPLAY]")

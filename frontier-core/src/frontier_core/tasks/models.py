@@ -48,6 +48,9 @@ class Task(Base):
     result_meta: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     error: Mapped[str | None] = mapped_column(Text)
     trace_id: Mapped[str | None] = mapped_column(String(64))
+    # normal | replay. replay 업무는 as_of(가상 시각) 이후 정보를 쓰지 않는다.
+    run_mode: Mapped[str] = mapped_column(String(10), default="normal")
+    as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

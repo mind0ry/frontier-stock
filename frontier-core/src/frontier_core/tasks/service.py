@@ -7,6 +7,7 @@
 import hashlib
 import json
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select, text
@@ -46,6 +47,8 @@ async def create_task(
     idempotency_key: str | None = None,
     trace_id: str | None = None,
     commit: bool = True,
+    run_mode: str = "normal",
+    as_of: datetime | None = None,
 ) -> tuple[Task, bool]:
     """반환: (업무, 새로 생성 여부). dedupe_key·idempotency_key가 이미 있으면 기존 업무를 돌려준다."""
     fingerprint = request_fingerprint(data)
@@ -94,6 +97,8 @@ async def create_task(
         cancel_requested=False,
         result_meta={"request_hash": fingerprint},
         trace_id=trace_id,
+        run_mode=run_mode,
+        as_of=as_of,
     )
     session.add(task)
     if not commit:
@@ -195,7 +200,15 @@ def _release(task: Task) -> None:
     task.lease_expires_at = None
 
 
-async def complete_task(session: AsyncSession, task: Task, result: str, meta: dict, tokens: int) -> Task:
+async def complete_task(
+    session: AsyncSession,
+    task: Task,
+    result: str,
+    meta: dict,
+    tokens: int,
+    on_success: Callable[[Task], None] | None = None,
+) -> Task:
+    """결과 저장. on_success는 성공 시 같은 트랜잭션 안에서 호출된다 (예: 학습 outbox 기록)."""
     await session.refresh(task)
     task.tokens_used += tokens
     task.result_meta = {**task.result_meta, **meta}
@@ -212,6 +225,8 @@ async def complete_task(session: AsyncSession, task: Task, result: str, meta: di
         task.status = "succeeded"
         task.result = result
         task.error = None
+        if on_success is not None:
+            on_success(task)
     await session.commit()
     return task
 

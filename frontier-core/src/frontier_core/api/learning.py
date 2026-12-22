@@ -1,0 +1,71 @@
+"""학습 루프 API: 후보 전달 상태(`GET /api/v1/learning/outbox/stats`), 기억 후보 목록(memory 조회 대행),
+후보 승인·거절(`POST /api/v1/learning/candidates/{memory_id}/approve|reject`, CEO 또는 memory:verify 권한 직원)."""
+
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Query, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+
+from frontier_core.academy import review
+from frontier_core.academy.models import MemoryOutbox
+from frontier_core.api.deps import RequestIdDep, SessionDep
+from frontier_core.clients.memory import MemoryClient, MemoryClientError
+from frontier_core.errors import DomainError, UpstreamError, to_http
+
+router = APIRouter(prefix="/api/v1/learning", tags=["learning"])
+
+
+class CandidateDecision(BaseModel):
+    # "ceo" 또는 memory:verify 권한이 있는 직원 ID (예: risk-manager)
+    actor: str = Field(min_length=1, max_length=50)
+    reason: str = Field(min_length=1, max_length=2000)
+    evidence: list[dict[str, Any]] = Field(default_factory=list)
+
+
+def _memory(request: Request) -> MemoryClient:
+    client = getattr(request.app.state, "memory_client", None)
+    if client is None:
+        raise to_http(UpstreamError("memory client is not configured"))
+    return client
+
+
+@router.get("/outbox/stats", response_model=dict[str, int])
+async def outbox_stats(session: SessionDep):
+    rows = (await session.execute(select(MemoryOutbox.status, func.count()).group_by(MemoryOutbox.status))).all()
+    return {"pending": 0, "sent": 0, "failed": 0, **{status: count for status, count in rows}}
+
+
+@router.get("/candidates", response_model=list[dict[str, Any]])
+async def list_candidates(
+    request: Request,
+    request_id: RequestIdDep,
+    namespace: Annotated[list[str] | None, Query()] = None,
+    mode: Annotated[list[str] | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+):
+    try:
+        return await _memory(request).list_memories(namespace, ["candidate"], mode, limit, request_id)
+    except MemoryClientError as exc:
+        raise to_http(UpstreamError(f"memory unavailable: {exc}"))
+
+
+async def _decide(request: Request, session, memory_id: str, body: CandidateDecision, approve: bool, request_id):
+    try:
+        return await review.decide(
+            session, _memory(request), memory_id, approve, body.actor, body.reason, body.evidence, request_id
+        )
+    except DomainError as exc:
+        raise to_http(exc)
+
+
+@router.post("/candidates/{memory_id}/approve", response_model=dict[str, Any])
+async def approve(memory_id: str, body: CandidateDecision, request: Request, session: SessionDep,
+                  request_id: RequestIdDep):
+    return await _decide(request, session, memory_id, body, True, request_id)
+
+
+@router.post("/candidates/{memory_id}/reject", response_model=dict[str, Any])
+async def reject(memory_id: str, body: CandidateDecision, request: Request, session: SessionDep,
+                 request_id: RequestIdDep):
+    return await _decide(request, session, memory_id, body, False, request_id)

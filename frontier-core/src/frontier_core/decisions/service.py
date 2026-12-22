@@ -7,6 +7,7 @@ import hashlib
 import json
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,7 @@ from frontier_core.decisions.models import Decision
 from frontier_core.decisions.schemas import ORDER_ACTIONS, DecisionCreate, DecisionReview
 from frontier_core.employees.service import get_active_employee, has_permission
 from frontier_core.errors import Conflict, DomainError, NotFound
+from frontier_core.policies import service as policies
 
 PROPOSE_PERMISSION = "decision:propose"
 REVIEW_PERMISSION = "risk:review"
@@ -136,6 +138,21 @@ async def execute(
     if decision.mode != "paper":
         raise Forbidden("only paper mode is allowed")
     side = ORDER_ACTIONS[decision.action]
+    # CEO가 활성화한 risk.paper 정책이 있으면 판단 당시 시장 자료의 종가로 주문 금액 한도를 검사한다 (매도는 위험 감소라 검사 제외).
+    if side == "buy":
+        snapshot = decision.context_snapshot.get("data") or {}
+        try:
+            price = Decimal(str(snapshot["indicators"]["close"])) if snapshot.get("indicators", {}).get("close") else None
+        except (InvalidOperation, ValueError):
+            price = None
+        policy = await policies.get_active(session, policies.RISK_PAPER)
+        violation = policies.check_paper_order(policy, decision.quantity, price, snapshot.get("currency"))
+        if violation:
+            decision.status = "execution_failed"
+            decision.execution = {"error": violation, "policy": f"{policy.key} v{policy.version}"}
+            await session.commit()
+            await session.refresh(decision)
+            return decision
     try:
         order = await analytics.place_paper_order(
             decision.paper_account_id, decision.instrument_id, side, decision.quantity,
