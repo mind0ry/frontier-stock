@@ -28,7 +28,7 @@ def test_message_exchange_and_sequence(client):
     body = first.json()
     assert body["ceo_message"]["seq"] == 1 and body["reply"]["seq"] == 2
     assert body["reply"]["reply_to_id"] == body["ceo_message"]["id"]
-    assert body["reply"]["provider"] == "mock" and body["reply"]["prompt_version"] == "v1"
+    assert body["reply"]["provider"] == "mock" and body["reply"]["prompt_version"] == "v2"
     assert body["reply"]["usage"]["memory_status"] == "disabled"
 
     client.post(f"/api/v1/conversations/{conversation_id}/messages", json={"content": "근거는?"})
