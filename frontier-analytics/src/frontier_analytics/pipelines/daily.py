@@ -19,16 +19,12 @@ from frontier_analytics.instruments.models import Instrument
 from frontier_analytics.instruments.schemas import EXCHANGE_CURRENCY
 from frontier_analytics.paper_trading.models import PaperAccount
 from frontier_analytics.paper_trading.service import PAPER_COSTS, list_accounts
-from frontier_analytics.paper_trading.snapshots import take_snapshots
+from frontier_analytics.paper_trading.snapshots import MARKET_BENCHMARKS, take_snapshots
 from frontier_analytics.paper_trading.strategy_runner import run_strategy
 from frontier_analytics.providers.base import MarketDataProvider
 
 LOCAL_TZ = ZoneInfo("Asia/Seoul")
 _FAILED_CODES = {"unknown_instrument", "provider_error"}
-
-
-# 시장 전체와 비교할 때 쓰는 지수 추종 ETF (core의 판단 평가와 같은 종목): KODEX 200, SPDR S&P 500
-MARKET_BENCHMARKS = {"KRW": "XKRX:069500", "USD": "ARCX:SPY"}
 
 
 def with_benchmarks(targets: list[str], known: Iterable[str]) -> list[str]:

@@ -10,11 +10,11 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | `IDLE` |
-| 작업자 | Claude Code |
-| 머신 | Windows |
-| 시작 시각 (KST) | 2026-12-22 |
-| 작업 범위 (저장소/파일) | — (직전: 테스트 대기 목록 실행, 버그 2건 수정) |
+| 상태 | `IN_PROGRESS` |
+| 작업자 | Codex |
+| 머신 | Mac |
+| 시작 시각 (KST) | 2026-12-22 22:36 |
+| 작업 범위 (저장소/파일) | core·analytics worker 복구와 임대 소유권 검증 |
 
 규칙
 - 작업 시작 시 상태를 `IN_PROGRESS`로 바꾸고 작업자(`Claude Code` / `Codex`), 머신(`Mac` / `Windows`), 시각, 범위를 적는다. 종료 시 `IDLE`로 되돌린다.
@@ -26,8 +26,8 @@
 ## 1. 현재 스냅샷 (매 세션 종료 시 갱신)
 
 - **현재 단계**: Phase 1 거의 완료, Phase 2·3 기반 구현, Phase 4 일부 (Windows Docker에서 통합 테스트·주요 E2E 통과)
-- **마지막 갱신**: 2026-12-22, Claude Code (Windows)
-- **한 줄 요약**: 수집(일봉·공시·뉴스·재무·경제지표) → 이벤트 → AI 업무(MockProvider) → 투자 판단·검토 → 모의 주문·평가까지 코드로 연결됨. 테스트 284건(통합 포함)과 합성 데이터 E2E 통과(Windows Docker). 실제 키 연결과 CEO 화면은 미확인. 영역별 상태는 아래 표, 이력은 세션 로그.
+- **마지막 갱신**: 2026-12-22, Codex (Mac)
+- **한 줄 요약**: Mac Docker에서 가치평가·현금배당·ONNX·Restic에 이어 서비스 토큰 교체·복구와 빈 볼륨 첫 기동을 확인했다. SEC 실제 수집과 Telegram 봇 토큰 점검을 마쳤다. KIS·OpenDART·경제지표 키와 Telegram 개인 사용자 ID는 확인 대기다.
 - **다음 작업**: `docs/NEXT_TASK.md`
 - **이어받을 때**: `docs/HANDOFF.md` 먼저 읽기
 - **Docker가 있으면 할 일**: §3에 남은 항목
@@ -35,29 +35,29 @@
 
 ### 전체 진행률 (대략적 추정, 매 세션 갱신)
 
-**전체: 구현 기준 약 55% / 검증 기준 약 36%** (2026-12-22)
+**전체: 구현 기준 약 59% / 검증 기준 약 42%** (2026-12-22)
 
 - 단계 비중은 작업량 추정치다(실측 아님). 구현 = 코드 작성 완료(검증 대기 포함), 검증 = Docker/DB에서 실제 확인 완료.
 - 진행률 = Σ(단계 비중 × 단계 내 완료율). 단계 내 완료율은 ROADMAP 작업 단위 기준으로 어림한다.
 
 | 단계 | 비중 | 구현 | 검증 | 비고 |
 |---|---|---|---|---|
-| 0 통합 환경·기반 | 5% | 90% | 80% | Git 연결·내부 인증 완료. 통합 기동·DB 격리 확인, ARM64 빌드 남음 |
-| 1 MEMORY·CORE 기본 | 15% | 94% | 70% | 1-A~G 코드 + 문서 수집·지식 그래프·기억 통합 완료(ONNX 기본값 전환·검색 품질 평가 남음) |
-| 2 ANALYTICS 수집 | 15% | 84% | 40% | 파이프라인·이벤트·outbox·정기 수집, 국내·미국 일봉, 공시·뉴스, 가격 조정, 재무, 경제지표 완료. 키 검증·주식 수·배당·장중 시세 남음 |
-| 3 전략 연구·PAPER/REPLAY | 15% | 87% | 60% | 백테스트(단일·다종목)·워크포워드(통계 보정)·전략 4종·전략 계좌 정기 실행·평가액 추적·성과 지표·Market Context·replay·작업 큐. 손실 한도(U6)·배당 남음 |
+| 0 통합 환경·기반 | 5% | 95% | 94% | Git·내부 인증 완료, Mac에서 빈 볼륨 첫 기동·DB 격리와 앱 ARM64 빌드 확인 |
+| 1 MEMORY·CORE 기본 | 15% | 97% | 80% | 1-A~G, 문서·지식 그래프·기억 통합·ONNX 자동 선택. 한국어 문서 평가·재임베딩·ARM64 추론 확인 |
+| 2 ANALYTICS 수집 | 15% | 90% | 50% | 시세·공시·뉴스·재무·경제지표·주식 수 어댑터. SEC 실제 확인, KIS·OpenDART·경제지표·배당 자동 수집·장중 시세 남음 |
+| 3 전략 연구·PAPER/REPLAY | 15% | 91% | 67% | 백테스트·워크포워드·전략 4종·평가액·ETF 비교·가치평가·현금배당·replay. 실제 배당 자료·손실 한도(U6) 남음 |
 | 4 AI 연동·학습·Telegram | 15% | 42% | 30% | 투자 판단·사후 평가, 학습 루프, 기억·문서·관계·시장 자료 컨텍스트, 회의, 정책. 실제 공급자·Telegram 남음 |
-| 5 통합 운영·이전 | 10% | 15% | 10% | 백업 manifest·복원 스크립트(체크섬·확인·행 수 대조). Restic·서버 이전 남음 |
+| 5 통합 운영·이전 | 10% | 29% | 22% | DB 백업·복원, Restic 보관, 서비스 토큰 교체·복구 검증. 운영 백업 저장 위치와 서버 이전 남음 |
 | 6 WEB·모니터링 | 10% | 35% | 15% | 지표·경고 규칙·Grafana 대시보드, CEO 조회 화면 초안. 화면 확인·알림 전송 남음 |
 | 7 EXECUTION mock/shadow | 10% | 0% | 0% | core 판단은 paper 전용 |
 | 8 제한적 LIVE | 5% | 0% | 0% | 사용자 승인 전 착수 불가 |
 
 | 서비스 | 대략 진행 | 상태 |
 |---|---|---|
-| frontier-stock (운영) | 52% | 통합 Compose 10개 서비스(API 3, migrate 3, worker 3, postgres), 모니터링 오버레이 4개, 백업·복원 |
-| frontier-memory | 65% | 기억 API, ONNX 임베딩, 문서 수집·검색, 지식 그래프, 기억 통합 |
-| frontier-core | 68% | 직원·대화·업무 큐·일정·이벤트·투자 판단·평가·학습 루프·회의·정책·시장 자료 첨부·CEO 로그인. Telegram·실제 AI 미구현 |
-| frontier-analytics | 85% | 수집(일봉·공시·뉴스·재무·경제지표)·가격 조정·정기 실행·이벤트·Market Context·백테스트·모의투자·replay·작업 큐 |
+| frontier-stock (운영) | 61% | 통합 Compose 11개 서비스, 모니터링 4개, 백업·복원·Restic, 신규 DB 준비 검사·토큰 교체 |
+| frontier-memory | 70% | 기억·문서·지식 그래프·기억 통합, ONNX 자동 선택·한국어 검색 평가 |
+| frontier-core | 69% | 직원·업무·이벤트·판단·학습·정책·시장 자료와 가치평가 첨부·CEO 로그인. Telegram·실제 AI 미구현 |
+| frontier-analytics | 89% | 데이터 수집·가격 조정·주식 수·가치평가·배당·시장 ETF·백테스트·모의투자·replay·작업 큐 |
 | frontier-web | 40% | CEO 조회 화면 5개 초안 (브라우저 확인 전) |
 
 > 아래 "구현됨(검증 대기)" 표시는 2026-12-22 통합 테스트 이전에 적은 것이다. 실제 공급자 호출, CEO 화면, §3에 남은 항목을 빼고는 통합 테스트 또는 합성 데이터 E2E로 확인됐다.
@@ -65,7 +65,7 @@
 ### 기능 상태
 | 기능 | 상태 |
 |---|---|
-| 통합 Compose(10 서비스) / DB 초기화 / 백업 스크립트 / migrate 작업 | 구현됨(검증 대기) |
+| 통합 Compose(11 서비스) / DB 초기화 / 백업 스크립트 / migrate 작업 | Windows Docker에서 T1~T5 확인. Mac에서 앱 4개 ARM64 빌드 확인 |
 | 공통: JSON 로그, 요청 ID, `/metrics` | 구현됨(단위 테스트 통과) |
 | 공통: 내부 토큰 인증 (`/api/`, Bearer, 미설정 시 503) + 클라이언트·outbox 토큰 전송, bootstrap 토큰 생성 | 구현됨(단위 테스트 통과, 통합 검증 대기) |
 | core: 학습 루프 1단계 — 성공 업무 결과 → memory 기억 후보(episodic, mock은 mode=dev) outbox 전달 | 구현됨(검증 대기) |
@@ -76,7 +76,7 @@
 | analytics: replay 실행 — 과거 이벤트를 시점 순으로 새 event_id·mode=replay·as_of로 재발행 | 구현됨(검증 대기) |
 | 운영: 백업(worker 일시 정지, 역할·DB 덤프, manifest) / 복원(체크섬·RESTORE 확인·행 수 대조), `make restore` | 구현됨(복원 체크섬 검증만 로컬 확인) |
 | memory: 기억 후보·조회·상태 전이·하이브리드 검색(as_of) | 구현됨(검증 대기) |
-| memory: multilingual-e5-small ONNX 임베딩·다운로드·재임베딩 | 구현됨(모델 실검증 대기, 기본값은 hash) |
+| memory: multilingual-e5-small ONNX 임베딩·다운로드·재임베딩 | Docker 테스트 DB의 문서·기억 재임베딩 및 ARM64 컨테이너 추론 확인. 모델이 준비되면 기본 `auto`가 ONNX 선택 |
 | core: 직원 5명, 대화(MockProvider), memory 컨텍스트 | 구현됨(검증 대기) |
 | core: 업무 큐(SKIP LOCKED 임대·재시도·취소·깊이·토큰 한도), worker, 정기 일정 | 구현됨(검증 대기) |
 | core: 이벤트 수신(중복 제거) → 시장 분석가 업무 | 구현됨(검증 대기) |
@@ -92,9 +92,10 @@
 | core: 제한된 직원 회의(2~5명, 최대 3라운드, 토큰 예산, CIO 요약) | 구현됨(검증 대기) |
 | core: CEO 승인 정책(버전, 활성 1개), `risk.paper` 1회 매수 금액 한도 — 활성 정책이 없으면 검사 안 함 | 구현됨(검증 대기, 한도 값은 U6) |
 | memory: 지식 그래프(개체·관계, 확인/추론·유효기간·근거, 이웃 탐색 깊이 2) | 구현됨(검증 대기) |
-| 실제 데이터 공급자·실제 AI 공급자·Telegram | 미착수 (사용자 확인·승인 필요) |
+| 실제 AI 공급자·Telegram | 미착수 (사용자 확인·승인 필요) |
 | analytics: 정기 작업 일정(기본 비활성)·일일 파이프라인(수집 → 전략 계좌 → 평가액 기록) | 구현됨(검증 대기) |
 | analytics: 모의 계좌 평가액 시계열·최대 낙폭·동일 비중 벤치마크 대비 초과수익 | 구현됨(검증 대기) |
+| analytics: 모의 계좌 KODEX 200·SPY 수익률 및 초과수익 | Mac Docker 테스트 DB에서 검증. 실데이터 ETF 수집은 T35·T40에서 확인 대기 |
 | core: 업무 실행 시 관련 문서·지식 그래프 관계를 참고 자료로 첨부(외부 데이터 구역 분리, replay는 as_of까지) | 구현됨(검증 대기) |
 | core: 투자 판단 사후 평가(7일·30일)와 직원·검토자별 집계 | 구현됨(검증 대기) |
 | analytics: 뉴스·공시 수집(제목·링크), 종목 연결, 중복 제거·사건 묶음, 관심 종목 이벤트 → core 업무 | 구현됨(검증 대기) |
@@ -103,9 +104,15 @@
 | analytics: 액면분할·병합·권리락 비율 추출, 읽을 때 적용(이벤트·Market Context·백테스트·전략·벤치마크), 모의 계좌 수량 조정 | 구현됨(검증 대기) |
 | analytics: 워크포워드 디플레이티드 샤프·확률적 샤프 | 구현됨(단위 테스트 통과) |
 | 모니터링: 대기열·수집 지표, VictoriaMetrics·vmalert·Grafana 오버레이 | 구현됨(검증 대기) |
-| analytics: KIS 미국 종목·일봉, SEC EDGAR 공시(관심 종목) | 구현됨(검증 대기) |
+| analytics: KIS 미국 종목·일봉, SEC EDGAR 공시(관심 종목) | SEC Apple 실제 공시·접수 시각 확인. KIS 실검증 대기 |
 | core: 판단의 시장 대비 초과 수익률(KODEX 200·SPY 기준) | 구현됨(검증 대기) |
-| analytics: 재무 주요 계정(OpenDART·SEC), Market Context에 포함 | 구현됨(검증 대기) |
+| analytics: 재무 주요 계정(OpenDART·SEC), Market Context에 포함 | SEC Apple 실제 재무 수집·중복 방지 확인. OpenDART 실검증 대기 |
+| analytics·core: 유통 주식 수·시가총액·TTM PER·PBR 및 업무 참고자료 | Docker 통합·계약 검증. SEC Apple 실제 유통 주식 수와 자본 확인, OpenDART 실검증 대기 |
+| analytics: 현금배당 API·백테스트·모의 계좌 | Docker 통합 확인. 실제 공시를 통한 배당 자료 등록 검증 대기 |
+| 운영: Restic 보관 | 임시 로컬 저장소에 보관·복원·체크섬·재실행 검증. 운영 목적지 U8 대기 |
+| 운영: 서비스 토큰 교체·자동 복구 | 별도 Compose에서 토큰 3개, 이전 토큰 거부, 중지 컨테이너 상태 보존 및 테스트 오류 복구 확인 |
+| 운영: PostgreSQL 초기화·준비 검사 | 초기화 파일 내장 이미지로 빈 볼륨의 DB 3개·vector 및 앱 기동 확인 |
+| Telegram: 봇 연결 준비 | 실제 봇 토큰을 확인했다. 개인 대화 `/start`, 허용 사용자 ID와 runtime worker 구현이 남아 있다 |
 | analytics: 경제지표 8종(ECOS·FRED) | 구현됨(검증 대기, ECOS 응답은 공개 시험 키로 확인) |
 | core: 업무 프롬프트에 언급 종목의 시세·재무, 시장 담당 직원에게 경제지표 첨부 | 구현됨(검증 대기) |
 | core·web: CEO 조회 전용 로그인과 화면 5개 | 구현됨(빌드·단위 테스트만, 브라우저 확인 대기) |
@@ -114,9 +121,9 @@
 ### 개발 환경 현황
 | 도구 | Windows PC (2026-12-22) | Mac |
 |---|---|---|
-| Docker | 설치됨, **데몬 미실행** | 미확인 |
-| Python | 3.12.10 | 미확인 |
-| uv | 미설치 (임시로 venv 안 `uv==0.7.8` 사용) | 미확인 |
+| Docker | 직전 세션에서 통합 기동 확인 | Docker 27.5.1, Compose 2.32.4. analytics 전용 테스트 DB 확인 |
+| Python | 3.12.10 | 3.12.4 |
+| uv | 미설치 (임시로 venv 안 `uv==0.7.8` 사용) | 0.14.0 |
 | make | 미설치 → README의 Windows 명령 사용 | 기본 제공 |
 | git | `core.autocrlf=true` → `.gitattributes`로 LF 강제 | |
 | Git 저장소 | 단일 저장소 `mind0ry/frontier-stock` (main) 연결됨 | 같은 원격에서 clone |
@@ -128,13 +135,13 @@
 ### Phase 0 — 통합 환경 및 기반
 - [x] 저장소 골격, Compose, DB init, 지침·인수인계 문서, LF 강제, 한국어 주석, 구조 문서, 기술 스택
 - [x] 세 앱 공통 기반: config·db·Alembic·migrate·uv 잠금·JSON 로그·요청 ID·`/metrics`·계약 파일
-- [ ] Docker 실제 기동·DB 격리·영속성·백업 → T1~T5
+- [x] Docker 실제 기동·DB 격리·영속성·백업 — Windows에서 T1~T5 확인 (2026-12-22)
 - [x] Git: 단일 저장소(monorepo) 연결 (2026-12-22, 사용자)
 - [x] 서비스 간 내부 인증 (R8) — 통합 확인 2026-12-22
 
 ### Phase 1 — MEMORY 및 CORE 기본
-- [x] 1-A~C memory 계약·저장소·하이브리드 검색 — 기본 동작 확인, 남은 확인 T8
-- [x] 1-D 임베딩 코드(ONNX e5-small, 다운로드, 재임베딩) — 기본 동작 확인, 남은 확인 T14
+- [x] 1-A~C memory 계약·저장소·하이브리드 검색 — 한국어 문서 24개 평가(T8)
+- [x] 1-D ONNX e5-small 다운로드·자동 선택·재임베딩 — Mac 테스트 DB 재임베딩과 ARM64 컨테이너 추론 확인(T14)
 - [x] 1-E core 직원·대화·MockProvider — 통합 확인 2026-12-22
 - [x] 1-F core 업무 큐·worker·일정 (자체 SKIP LOCKED 큐) — 통합 확인 2026-12-22
 - [x] 1-G core→memory 연동 — 통합 확인 2026-12-22
@@ -153,6 +160,8 @@
 - [x] 워크포워드·미사용 구간 검증 — 통합 확인 2026-12-22
 - [x] replay: 과거 이벤트 재생 → core 가상 시각 업무 — 통합 확인 2026-12-22
 - [x] 다종목 백테스트·전략별 다계좌 비교·성과 지표 — 통합 확인 2026-12-22
+- [x] 모의 계좌의 시장 ETF 비교 — Mac Docker analytics 테스트 DB 확인 2026-12-22
+- [x] 시점 기준 유통 주식 수와 가치평가, 현금배당 — Mac Docker 통합 테스트 확인 2026-12-22
 - [x] 장기 작업 큐 (`POST /api/v1/jobs` 202 + worker) — 기본 동작 확인, 남은 확인 T29
 
 ### Phase 4 — AI 연동 및 학습
@@ -171,9 +180,6 @@
 
 | ID | 대상 | 실행 명령 | 기대 결과 |
 |---|---|---|---|
-| T7 | 이미지 ARM64 빌드 (x86_64는 확인함) | 각 앱에서 `docker build .` | uv sync 성공 (onnxruntime·tokenizers·numpy ARM64 휠 포함) |
-| T8 | 한국어 검색 품질 | 실제 한국어 문장 20~50건 등록 후 검색 (hash와 onnx 각각) | 관찰 기록, 임계값 보정 판단 |
-| T14 | ONNX로 기본값 전환 (모델 다운로드·추론은 확인함) | `docker compose exec memory python -m frontier_memory.embeddings.download` → `EMBEDDING_BACKEND=onnx`로 재기동 → `docker compose exec memory python -m frontier_memory.reembed` → 의미 유사 문장 검색 | 다운로드·로딩 성공(파일 경로 `onnx/model.onnx`가 출처에 없으면 base URL·파일명 수정), 384차원, 메모리 사용량·지연 기록 |
 | T18 | worker 강제 종료 (남은 업무 재개는 확인함. 실행 중이던 업무의 임대 만료 후 재실행은 미확인) | 업무 실행 중 `docker compose kill core-worker` → 재기동 | 임대 만료 후 재실행, 최대 시도 초과 시 failed |
 | T25 | 학습 승격 중 general 후보 승인 (dev 차단·거절은 확인함) | worker 실행 후 `GET :8001/api/v1/learning/candidates` → dev 후보 approve 시 409, 거절 가능 / mode=general 후보(실제 AI 도입 후 또는 memory에 직접 등록)를 risk-manager로 approve | verified 전환, memory 상태 이력 기록, 검증 업무 생성 |
 | T27 | 실제 PDF 수집 (HTML은 확인함) | 실제 PDF(텍스트 PDF)·뉴스 HTML 1건씩 base64로 `POST :8003/api/v1/documents` → 청크 수·검색 결과 확인 | 추출 성공(스캔 PDF는 400), 한국어 검색 결과 관찰 기록 |
@@ -184,10 +190,12 @@
 | T37 | 실제 일봉 이력 | `ingest_daily_bars`(provider=kis)로 1년치 수집 → `GET /ingestion/runs/{id}` | 기간 누락 없음(130일 단위 분할 확인), 거래정지일은 rows_rejected로 기록 |
 | T38 | 실제 액면분할 | KIS로 분할 이력이 있는 종목을 분할일 전후로 수집(예: 삼성전자 2018-05-04 전후, `ingest_daily_bars` 2018-04-01~2018-06-30) → `GET /instruments/{id}/context?as_of=2018-05-31T00:00:00Z` | price_adjustments에 2018-05-04, ratio 0.02. 그날 price_jump 이벤트 없음 |
 | T39 | 경고 발생·해소 (수집 대상 4개, 규칙 7개, 대시보드는 확인함) | `infra/monitoring/README.md`대로 실행 → Grafana 대시보드 확인 → `docker compose stop core-worker`로 대기 업무가 20분 이상 밀리게 한 뒤 경고 확인 | 서비스 3개 정상 표시, QueueStalled 경고 발생·해소 |
-| T40 | 미국 데이터 | `.env`에 `SEC_USER_AGENT`까지 입력 → `check_providers` → 미국 전략 계좌 등록 후 일일 작업, `provider=sec_edgar` 뉴스 수집 | 애플 일봉과 SPY 저장, 마지막 거래일이 미국 달력과 일치, 공시 시각이 EDGAR 화면의 접수 시각과 일치(시간대 확인) |
-| T41 | 실제 재무 데이터 (합성 데이터는 확인함) | 작업 `ingest_financials`(opendart, `XKRX:005930`) → `GET /instruments/XKRX:005930/financials` | 매출·영업이익·부채가 DART 화면의 연결재무제표 누적 금액과 일치. 분기 보고서의 누적값(`thstrm_add_amount`)이 채워져 있음. 미국은 sec_edgar로 `XNAS:AAPL`을 10-Q와 대조 |
+| T40 | KIS 미국 실제 일봉 (SEC 공시 시각은 확인함) | 키로 T35 연결 점검 → 미국 전략 계좌 등록 후 일일 작업 | Apple·SPY 저장, 마지막 거래일이 미국 시장과 일치 |
+| T41 | OpenDART 실제 재무·주식 수 (SEC는 확인함) | `ingest_financials`(opendart, 삼성전자와 보통주 단일 회사) → 재무와 Market Context 조회 | 주요 계정과 주식 수가 같은 접수번호의 공시와 일치. 복수 종류 회사는 보통주 시가총액만 표시 |
 | T42 | 실제 경제지표 (합성 데이터와 업무 첨부는 확인함) | `ingest_macro`(ecos, fred) → `GET /macro` → CEO 업무로 "XKRX:005930 분석" 등록 | 값이 한국은행·FRED 화면과 일치. 업무 결과 `result_meta`에 market_status·macro_status ok |
 | T43 | CEO 화면 (로그인·조회 전용 API는 확인함, 화면은 미확인) | `npm run mock` + `npm run dev`(비밀번호 mock)로 5개 화면·그래프·좁은 화면·로그아웃 확인 → 통합 실행 http://127.0.0.1:8080 에서 `CEO_PASSWORD`로 로그인 | 화면 깨짐·콘솔 오류 없음. 로그인 상태에서 POST 요청은 403 |
+| T44 | 실제 배당 자료 | 배당락일·지급일·주당 현금액이 모두 공식 확인된 종목을 선택해 `PUT /api/v1/instruments/{id}/dividends/{ex_date}` → 테스트 백테스트·모의 계좌 실행 | 공시와 지급액·시점이 일치하고, 배당락 전 보유분에 한 번 지급 |
+| T45 | 운영 Restic 목적지 | U8 이후 `make backup-archive BACKUP=<검증된 백업>` → 대상 저장소에서 새 디렉터리에 `restic restore --verify` → `make restore-verify` | 세 덤프·역할 파일이 원본과 일치 |
 
 ---
 
@@ -199,9 +207,9 @@
 | R2 | init 스크립트는 빈 볼륨 최초 기동 시에만 실행 | 재초기화는 사용자 승인 후 (`down -v` 무단 금지) |
 | R4 | alembic.ini를 OS 기본 인코딩으로 읽음 (Windows cp949) | 설정은 `pyproject.toml [tool.alembic]` |
 | R5 | kiwipiepy에 Linux ARM64 휠 없음 | 한글 bigram |
-| R6 | HashEmbedder는 의미 품질 없음 | ONNX 추론은 확인됨. 기본값 전환 검토(T14) |
+| R6 | 모델 파일이 준비되기 전에는 `auto`가 hash를 사용하므로 의미 검색 품질이 낮음 | 준비한 뒤 ONNX 재임베딩·재시작 절차는 memory README 참조 |
 | R7 | memory `as_of` 검색의 status는 현재 값 | 시점 상태 조회는 후속 |
-| R8 | CEO 화면은 별도 비밀번호와 조회 전용 쿠키를 쓴다(서비스 토큰과 분리). 비밀번호·토큰을 바꾸면 기존 로그인은 무효. 서비스 토큰 교체 절차는 아직 없음 | 쓰기 기능을 넣기 전 추가 인증 설계 |
+| R8 | CEO 화면은 조회 전용 쿠키를 쓴다. CEO 비밀번호·core 서비스 토큰을 바꾸면 기존 로그인은 무효 | 서비스 토큰 교체·복구 검증 완료. 화면 쓰기 기능 도입 전 추가 인증 설계 |
 | R23 | 검증 업무 결과(AI 텍스트)는 자동으로 승인/거절되지 않는다 — 최종 결정은 API 호출(CEO 또는 risk-manager 이름으로) | 실제 AI 도입 후 구조화 출력으로 자동 권고 반영 검토 |
 | R25 | 백업 중에도 API 쓰기는 가능 (worker만 정지) → 서비스 간 완전한 일관 스냅샷은 아님 | 서버 이전 시 API도 정지하는 절차 추가 |
 | R26 | replay 이벤트는 한꺼번에 outbox에 들어가므로 core 업무가 대량 생성될 수 있음 (직원별 대기 상한 50에서 거절) | 소량 구간부터 실행, 필요 시 재생 속도 제어 추가 |
@@ -215,18 +223,18 @@
 | R14 | analytics 동기 API도 호환을 위해 남아 있음 | 오래 걸리는 작업은 `POST /api/v1/jobs` 사용 |
 | R28 | 장기 작업 worker는 한 번에 1건, 실행 중 취소·작업별 시간 제한 없음 | 부하 측정 후 worker 수·제한 추가 |
 | R29 | risk.paper 한도는 1회 매수 금액만 검사하고 판단 당시 종가 기준. 전략 계좌 주문(analytics)에는 적용되지 않음 | 일일 손실·종목 비중 한도는 U6 결정 후 설계 |
-| R31 | 판단 평가의 적중 여부는 가격 방향만 본다(배당 미반영). 시장 대비 값은 기준 ETF의 거래일·출처가 정확히 같을 때만 계산하며, 평가 시점에 ETF 일봉이 없으면 나중에 채우지 않음 | 일일 작업이 기준 ETF를 함께 수집. 모의 계좌의 지수 비교는 후속 |
+| R31 | 판단 평가와 모의 계좌 시장 비교는 같은 거래일·출처의 ETF 일봉을 사용한다. 각 평가 시점에 ETF 일봉이 없으면 비교값은 비어 있다. 두 비교 모두 배당 미반영 | 일일 작업이 기준 ETF를 함께 수집. 배당 총수익률은 R38 |
 | R32 | 정기 일정은 요일만 보고 거래소 휴일을 모름 (휴일에도 실행되지만 새 일봉이 없으면 같은 기준일이라 주문 없음) | 거래소 달력 도입 시 반영 |
 | R33 | 참고 자료 구역 분리는 지시 주입 위험을 줄일 뿐 막지 못함 | AI 직원에게 주문 권한을 주지 않는 원칙 유지 |
 | R34 | KIS·OpenDART·RSS의 저장·이용 조건과 KIS 호출 한도를 공식 약관으로 확인하지 못함 (`verified=false`) | 키 발급 시 약관 확인 후 ProviderInfo 갱신. 재배포 금지 |
 | R35 | 가격 조정은 KIS 수정주가 종가로 역산한 값이라 반올림 오차 이내의 작은 조정은 놓칠 수 있음. 공급자가 나중에 정정한 조정을 지우지는 않음 | T38로 실제 분할 검증 |
 | R36 | KIS 토큰을 프로세스별로 보관(API·worker 각각 발급)해 재시작을 반복하면 발급 제한에 걸릴 수 있음 | 작업 재시도로 회복. 잦으면 공유 보관 방식 검토 |
 | R37 | 뉴스의 종목 연결은 제목 속 이름 일치라 세 글자 미만 종목명은 놓치고, 일반 단어와 같은 이름은 잘못 연결될 수 있음 | 실제 기사로 정확도 측정 후 별칭·제외어 추가 |
-| R38 | 권리락도 분할처럼 수량을 늘려 가치를 보존하는 근사. 현금배당은 가격·계좌 어디에도 반영하지 않음 | 배당 데이터 도입 시 총수익 기준 추가 |
+| R38 | 등록된 현금배당은 백테스트·모의 계좌의 지급 현금에 반영한다. 미수배당·세금·시장 ETF 벤치마크 배당과 같은 날 복수 지급은 미반영 | T44 실자료 확인 후 자동 수집 및 벤치마크 총수익 범위 정의 |
 | R39 | 경고가 Grafana 화면에만 표시되고 전송되지 않음 | Telegram(U5) 연동 후 알림 전송 |
-| R40 | SEC 접수 시각의 시간대 표기를 확인하지 못해 이용 가능 시각을 최대 5시간 늦춰 저장 | T40에서 확인 후 조정 |
+| R40 | SEC 제출 목록 UTC 시각과 공시 페이지 미국 동부 시각은 일치했다. 실제 공개 시각은 접수 후 약 3분으로 추정 | 관측 시각보다 늦게 기록하지 않는다. 기존에 저장한 공시는 재작성하지 않는다 |
 | R41 | KIS의 "아멕스" ETF를 모두 ARCX로 표기해 실제 상장 거래소와 다를 수 있음(시세 조회에는 영향 없음). 미국 일봉의 원주가·수정주가 구분과 응답 건수는 공식 예제만 보고 구현 | T40 |
-| R42 | 재무: 12월 결산이 아닌 회사는 일부 보고서가 늦게 수집될 수 있음. 은행 등 매출 항목이 없는 업종은 비어 있음. 주식 수를 받지 않아 PER·PBR은 계산하지 않음. 미국은 us-gaap·USD 보고 회사만 | T41, 주식 수 수집은 후속 |
+| R42 | 결산기가 12월이 아닌 국내 회사와 일부 계정·주식 수의 자료가 비어 있을 수 있다. SEC 다중 티커의 회사 주식 수는 종목별로 배분하지 않는다. TTM 필수 기간과 양의 분모가 빠지면 비율은 null | OpenDART 실검증 T41 |
 | R43 | 경제지표 발표 시각을 주지 않는 ECOS는 일별 다음 날, 월별은 다음 달 11일부터 알 수 있었던 것으로 근사. 과거분은 개정 전 값이 아닐 수 있음 | 과거 재현 해석 시 유의 |
 | R30 | 정책 활성화의 `ceo`는 요청 본문 이름으로만 확인 (서비스 토큰 보유자면 가능) | R8과 함께 CEO 인증 설계 |
 | R15 | fixture 휴일은 주말만 | 실제 공급자·거래소 달력 도입 시 반영 |
@@ -251,6 +259,30 @@
 - 미실행/실패와 사유 (→ 테스트 대기 ID):
 - 남은 일 / 다음 세션에게:
 ```
+
+### 2026-12-22 — Codex (Mac) — 토큰 교체·첫 기동 복구·사용자 설정 인수인계
+- 서비스 토큰 교체 스크립트 및 `make rotate-token`을 추가했다. Compose에서 수신자와 호출자를 찾아 관련 컨테이너만 갱신하고, 중지 상태 유지·새 토큰 인증·이전 토큰 거부·실패 시 이전 환경 파일 복구를 검증한다. 격리 프로젝트의 테스트 토큰 3개로 확인했다.
+- 첫 격리 프로젝트에서는 Mac 바인드 초기화 파일 권한 문제로 세 DB가 빠졌는데 PostgreSQL 준비 검사가 통과하는 문제가 재현됐다. `infra/database/Dockerfile`로 초기화 파일을 이미지에 포함하고 TCP로 세 DB·vector 확장 준비를 확인하도록 바꿨다. 새 빈 볼륨에서 마이그레이션 3개, 앱·worker 기동, DB 3개·vector·계정별 접근 분리와 실제 CLI 토큰 교체를 확인했다. 테스트 프로젝트 컨테이너는 중지하고 볼륨은 보존했다.
+- 외부 키 신청 링크와 `.env` 입력 위치, Telegram BotFather와 개인 사용자 ID 확인 절차를 `docs/USER_ACTIONS.md`에 정리했다. Mac의 기본 DB 볼륨이 없는 것을 확인한 뒤 내부 DB·서비스용 예시 값·빈값 9개만 무작위값으로 채웠다. SEC 연락처와 Telegram 토큰은 보존했다.
+- `python3 infra/scripts/check_telegram.py`로 사용자가 넣은 토큰의 `getMe` 연결을 확인했다. 개인 `/start`와 허용 사용자 ID를 확인한 뒤 Telegram 알림·응답 연동을 진행한다. KIS·OpenDART·ECOS·FRED는 사용자가 키 입력을 알린 뒤 공급자별로 검증한다.
+- `python3 -m unittest discover -s infra/tests` 7건, infra ruff·셸 문법·`git diff --check` 통과. 임시 Compose 테스트에서는 세 토큰의 교체·중지 서비스 유지·이전 토큰 401과 고의 검증 실패 뒤 인증 복구를 확인했다. 다음 작업과 남은 검증의 위치는 NEXT_TASK 및 HANDOFF에 정리했다.
+
+### 2026-12-22 — Codex (Mac) — 가치평가·현금배당·ONNX 검색·Restic 및 SEC 실검증
+- 유통 주식 수와 최근 12개월 순이익을 사용해 Market Context에 시가총액·PER·PBR을 추가했다. core 업무 참고자료와 OpenAPI v1을 갱신했다. 마이그레이션 `0013`은 기존 보고서 계정을 보존하며 같은 공시의 주식 수를 보강할 수 있다. 마이그레이션 `0014`는 확인된 현금배당과 모의 계좌 지급 이력을 저장한다. 단일·다종목·워크포워드 백테스트 및 모의 계좌에서 배당금을 지급일 이후 반영한다.
+- SEC 사용자가 제공한 연락처로 Apple 최근 100일 공시 44건과 Apple·Berkshire 재무를 읽었다. Apple 10-K `0000320193-26-000026`의 2026-09-26 유통 주식 수 14,532,259,000주와 자기자본 USD 112,093,000,000이 공식 공시와 일치했다. `ingest_financials`를 전용 Docker DB에서 실행하면 8건 저장, 같은 범위 재수집은 0건 저장이었다. Berkshire 복수 티커는 회사 전체 주식 수를 특정 티커로 배분하지 않는다.
+- SEC Apple 10-K 접수 API `13:05:15Z`와 공시 페이지 `08:05:15 EST`, 10-Q API `10:01:02Z`와 페이지 `06:01:02 EDT`가 동일했다. 임시 5시간 여유를 제거하고 공개 지연을 3분으로 조정했다. `PYTHONPATH=src python -m frontier_analytics.check_providers --env-file ../.env --provider sec_edgar`는 정상, 최근 400일 Apple 보고서 4건 모두 주식 수 포함.
+- memory 한국어 문서 24개를 각 2가지 표현으로 검색하고, 문서 24청크·기억 1건을 재임베딩했다. 바꿔 쓴 질의 top-3는 hash 14/24, ONNX 18/24, MRR@5는 0.470 → 0.680이었다. 같은 실행의 바꿔 쓴 질의 API p50은 6.3ms → 15.3ms, ONNX 로딩·첫 질의 1.09초, 프로세스 최고 RSS 약 1,150MiB였다. 소규모 수작업 평가로 운영 품질을 추정할 수 없다. model 파일이 준비된 `auto`에서 Mac과 ARM64 컨테이너 모두 384차원 추론을 확인했다.
+- 최종 테스트: 전용 Docker DB를 연결한 `.venv/bin/python -m pytest -q --tb=short -x`에서 analytics 144건, core 93건 통과. memory는 `MEMORY_TEST_MODEL_DIR`를 더해 54건 통과. ruff·Alembic `upgrade head --sql`·Compose 설정 검증·`bash -n`·`git diff --check` 통과. `docker compose --env-file .env.example -f compose.yaml build core analytics memory web` 및 `docker image inspect`로 4개 모두 `linux/arm64` 확인(T7).
+- Restic 0.20.0 임시 로컬 저장소에서 합성 백업 5개 파일 보관·재실행 스냅샷 생략·`restore --verify`·`check --read-data`·매니페스트 검증을 확인했다. `.env` 제외 및 변조된 역할 파일 거부도 확인했다. 운영 DB 복원과 원격 전송은 수행하지 않았다.
+- memory 기존 55432 포트가 사용 중이어서 별도 Compose 프로젝트의 56432에 전용 DB를 생성했다. 이번에 사용한 세 전용 테스트 DB는 중지했다. Python 테스트의 기존 의존성 경고는 기능 검증을 막지 않았다.
+- 다음은 `NEXT_TASK.md`의 서비스 토큰 교체 절차다. KIS·OpenDART·경제지표 키가 추가되면 해당 연결 점검을 우선한다. 실제 배당 수집과 운영 백업 위치는 T44·T45에 남겼다.
+
+### 2026-12-22 — Codex (Mac) — 인수인계 및 모의 계좌 시장 ETF 비교
+- 목표: 문서·Git·코드를 대조하고 사용자 지시에 따라 키 없이 진행할 모의 계좌 시장 비교를 구현한다. 작업 시작 시 `main`과 로컬 `origin/main`은 `f0cabf7`이었고 작업 트리는 깨끗했다. 설계 문서에 남은 독립 Git·submodule은 DECISIONS의 monorepo 결정으로 대체됐다.
+- 변경: analytics `paper_trading/{service,snapshots}.py`, `pipelines/daily.py`, 응답 스키마·OpenAPI v1, nullable 마이그레이션 `0012`, 시장 비교 통합 테스트. 한국·미국 ETF 비교, 늦게 이용 가능한 일봉, 거래일·출처 불일치, 분할, 기존 평가액·동일 비중 비교, 현금 보유 및 동일 날짜 재실행을 확인했다.
+- 결과: Mac analytics `uv --no-cache run --locked pytest -q` 변경 전 116 passed / 24 skipped. 변경 후 `docker compose --profile test up -d --wait test-db` 및 `ANALYTICS_TEST_DATABASE_URL`을 설정한 `.venv/bin/python -m pytest -q --tb=short -x` 142 passed. `.venv/bin/ruff check .`, `.venv/bin/alembic upgrade head --sql`, core `uv --no-cache run --locked pytest -q tests/contract --tb=short` 4 passed. 로컬·운영 Compose 설정 검증은 `.env.example`을 명시해 통과했다.
+- 테스트 중 샌드박스에서 PyPI 다운로드 및 로컬 Docker DB 접속이 제한됐다. 승인된 재실행에서 의존성 설치와 통합 테스트가 성공했다. analytics 전용 테스트 DB는 검증 후 중지했다.
+- 남은 일: Mac에 최상위 `.env`가 없어 실제 공급자 검증(T35~T38, T40~T42)은 키 입력 후 진행한다. 키 입력 전에는 상장 주식 수 및 가치평가 지표(NEXT_TASK 1순위)를 이어간다. T7·T43과 나머지 운영 항목은 §3 참조. 코드는 작업 트리에 있다.
 
 ### 2026-12-22 — Claude Code (Windows) — 테스트 대기 목록 실행
 - 목표: Docker로 통합 테스트와 서비스 간 E2E 확인 (검증 기준 약 2% → 36%).

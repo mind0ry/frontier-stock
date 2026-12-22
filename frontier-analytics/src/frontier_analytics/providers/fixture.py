@@ -102,7 +102,8 @@ class FixtureProvider:
                         values={**income, "assets": Decimal(3_000_000_000), "liabilities": Decimal(1_000_000_000),
                                 "equity": Decimal(2_000_000_000)},
                         prior={k: v * (90 + 10 * (year - 2020)) / (100 + 10 * (year - 2020)) for k, v in income.items()},
-                        available_at=available_at, observed_at=now))
+                        available_at=available_at, observed_at=now,
+                        shares_outstanding=100_000_000, shares_cover_company=True))
         return reports
 
     def fetch_macro(self, start: date, end: date) -> Sequence[MacroPoint]:

@@ -206,7 +206,7 @@ def test_sec_filings_for_watched_us_instruments():
             return httpx.Response(200, json={"fields": ["cik", "name", "ticker", "exchange"], "data": [[1067983, "B", "BRK-B", "NYSE"]]})
         return httpx.Response(200, json={"name": "BERKSHIRE", "filings": {"recent": {
             "accessionNumber": ["0001-26-000002", "0001-26-000001", "0001-25-000009"], "form": ["8-K", "4", "10-K"],
-            "acceptanceDateTime": ["2026-12-21T21:30:00.000Z", "2026-12-21T20:00:00.000Z", "2025-02-01T00:00:00.000Z"],
+            "acceptanceDateTime": ["2026-12-21T21:30:00.000Z", "2026-12-21T15:00:00", "2025-02-01T00:00:00.000Z"],
             "items": ["2.02,9.01", "", ""], "primaryDocDescription": ["8-K", "FORM 4", "10-K"]}}})
 
     provider = SecEdgarProvider("Test test@example.com", httpx.MockTransport(handler), FAST, lambda _: None, lambda: NOW)
@@ -214,7 +214,9 @@ def test_sec_filings_for_watched_us_instruments():
     assert [(r.category, r.title) for r in records] == [
         ("earnings", "BERKSHIRE 8-K (항목 2.02,9.01)"), (None, "BERKSHIRE 4 FORM 4")]
     assert records[0].listing == ("XNYS", "BRK.B") and records[0].url.endswith("/1067983/000126000002/0001-26-000002-index.htm")
-    assert records[0].published_at < records[0].available_at <= NOW
+    assert records[0].published_at == datetime(2026, 12, 21, 21, 30, tzinfo=timezone.utc)
+    assert records[0].available_at == datetime(2026, 12, 21, 21, 33, tzinfo=timezone.utc)
+    assert records[1].published_at == datetime(2026, 12, 21, 20, tzinfo=timezone.utc)
     assert provider.warnings == ["sec_edgar: no CIK for ARCX:SPY"]
     assert str(seen[1].url) == "https://data.sec.gov/submissions/CIK0001067983.json"
     assert seen[0].headers["user-agent"] == "Test test@example.com"

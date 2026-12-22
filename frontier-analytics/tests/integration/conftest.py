@@ -46,7 +46,7 @@ def client(migrated_db):
     with migrated_db.begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE macro_observations, financial_reports, price_adjustments, paper_corporate_actions, news_item_instruments, news_items, job_schedules, paper_equity_snapshots, analytics_jobs, replay_runs, paper_orders, paper_positions, paper_accounts, backtest_runs, outbox_messages, "
+                "TRUNCATE paper_dividend_payments, cash_dividends, macro_observations, financial_reports, price_adjustments, paper_corporate_actions, news_item_instruments, news_items, job_schedules, paper_equity_snapshots, analytics_jobs, replay_runs, paper_orders, paper_positions, paper_accounts, backtest_runs, outbox_messages, "
                 "market_events, daily_bars, ingestion_runs, instruments"
             )
         )

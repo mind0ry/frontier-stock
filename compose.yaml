@@ -2,7 +2,8 @@
 name: frontier-stock
 services:
   postgres:
-    image: pgvector/pgvector:pg17
+    build: ./infra/database
+    image: frontier-stock/postgres:local
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run bootstrap}
       CORE_DB_PASSWORD: ${CORE_DB_PASSWORD:?run bootstrap}
@@ -10,9 +11,14 @@ services:
       MEMORY_DB_PASSWORD: ${MEMORY_DB_PASSWORD:?run bootstrap}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./infra/database/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: [CMD, pg_isready, -U, postgres]
+      # 서버가 연결을 받아도 앱 DB 또는 vector 확장이 빠졌으면 준비되지 않았다.
+      test:
+        - CMD-SHELL
+        - >-
+          test "$$(PGPASSWORD="$$POSTGRES_PASSWORD" psql -X -h 127.0.0.1 -U postgres -d frontier_memory -Atc
+          "SELECT (SELECT count(*) = 3 FROM pg_database WHERE datname IN ('frontier_core','frontier_analytics','frontier_memory'))
+          AND EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector')")" = t
       interval: 5s
       timeout: 3s
       retries: 30
@@ -182,8 +188,8 @@ services:
     environment:
       DATABASE_URL: postgresql://frontier_memory:${MEMORY_DB_PASSWORD:?run bootstrap}@postgres:5432/frontier_memory
       LIVE_TRADING_ENABLED: "false"
-      # 실제 모델 사용 시 onnx로 바꾸고 모델 다운로드·재임베딩을 먼저 한다 (docs/PROGRESS.md 테스트 대기 T14)
-      EMBEDDING_BACKEND: hash
+      # 기본값 auto는 모델 다운로드가 완료된 볼륨에서 ONNX를 선택한다.
+      EMBEDDING_BACKEND: ${MEMORY_EMBEDDING_BACKEND:-auto}
       API_TOKEN: ${MEMORY_API_TOKEN:?run bootstrap}
     volumes:
       - memory-models:/data/models

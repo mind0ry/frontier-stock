@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
 # Decimal 금액을 JSON에서 문자열로 내보낸다 (예: "70000", "190.25").
 DecimalStr = Annotated[Decimal, PlainSerializer(lambda v: format(v.normalize(), "f"), return_type=str, when_used="json")]
@@ -327,6 +327,45 @@ class FinancialsOut(BaseModel):
     debt_ratio: DecimalStr | None
 
 
+class CashDividendPut(BaseModel):
+    """배당락일에 귀속되는 주당 세전 현금배당 합계와 확인한 출처."""
+
+    pay_date: date
+    amount_per_share: Decimal = Field(gt=0, max_digits=20, decimal_places=6)
+    source: str = Field(min_length=1, max_length=50)
+    source_ref: str = Field(min_length=1, max_length=500)
+    available_at: AwareDatetime
+    synthetic: bool = False
+
+
+class CashDividendOut(CashDividendPut):
+    model_config = ConfigDict(from_attributes=True)
+
+    instrument_id: str
+    ex_date: date
+    currency: str
+    amount_per_share: DecimalStr
+    observed_at: datetime
+
+
+class ValuationOut(BaseModel):
+    """공시 유통 주식 수에 가격 기준일까지의 분할을 반영한 시가총액 및 가치평가 비율."""
+
+    shares_outstanding: int
+    reported_shares: int
+    shares_period_end: date
+    shares_source: str
+    shares_report_id: str
+    shares_available_at: datetime
+    shares_observed_at: datetime
+    company_wide: bool
+    market_cap: DecimalStr
+    financial_period_end: date | None
+    net_income_ttm: DecimalStr | None
+    per: DecimalStr | None
+    pbr: DecimalStr | None
+
+
 class MarketContextOut(BaseModel):
     instrument_id: str
     name: str
@@ -343,6 +382,7 @@ class MarketContextOut(BaseModel):
     price_adjustments: list[PriceAdjustmentOut]
     # 가장 최근 보고서와 가장 최근 연간 보고서 (같으면 1건)
     financials: list[FinancialsOut] = []
+    valuation: ValuationOut | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -469,6 +509,10 @@ class EquityPointOut(BaseModel):
     cash: DecimalStr
     market_value: DecimalStr
     benchmark_equity: DecimalStr | None
+    market_trade_date: date | None = None
+    market_source: str | None = None
+    market_return: DecimalStr | None = None
+    market_excess_return: DecimalStr | None = None
 
 
 class EquityHistoryOut(BaseModel):
@@ -476,6 +520,7 @@ class EquityHistoryOut(BaseModel):
     points: list[EquityPointOut]
     # 첫 스냅샷 이후 수익률·최대 낙폭, 동일 비중 보유(비용 미반영) 대비 초과수익
     metrics: dict[str, Any]
+    market_benchmark_id: str | None = None
 
 
 class JobOut(BaseModel):

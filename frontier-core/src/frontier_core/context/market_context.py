@@ -65,6 +65,18 @@ def financial_line(context: dict[str, Any], report: dict[str, Any]) -> str:
     )
 
 
+def valuation_line(context: dict[str, Any], row: dict[str, Any]) -> str:
+    per, pbr = _number(row.get("per")), _number(row.get("pbr"))
+    scope = "시가총액" if row["company_wide"] else "보통주 시가총액"
+    return (
+        f"[가치평가] {context['name']}({context['instrument_id']}) {context['last_trade_date']} 종가 기준 "
+        f"{scope} {_money(row['market_cap'], context['currency'])}, 유통 주식 {row['shares_outstanding']:,}주, "
+        f"PER(최근 12개월) {'자료 없음' if per is None else f'{per:.2f}배'}, "
+        f"PBR {'자료 없음' if pbr is None else f'{pbr:.2f}배'} "
+        f"(주식 수 기준일: {row['shares_period_end']}, 출처: {row['shares_source']}, 공개: {row['shares_available_at']})"
+    )
+
+
 async def fetch_market_lines(
     client: AnalyticsClient, text: str, limit: int, include_synthetic: bool, request_id: str | None = None,
     as_of: str | None = None,
@@ -78,6 +90,8 @@ async def fetch_market_lines(
             context = await client.market_context(instrument_id, as_of, include_synthetic, request_id)
             price = price_line(context)
             found = ([price] if price else []) + [financial_line(context, r) for r in context.get("financials") or []]
+            if valuation := context.get("valuation"):
+                found.append(valuation_line(context, valuation))
         except AnalyticsClientError as exc:
             if exc.status_code == 404:  # 모르는 종목
                 continue

@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
+from frontier_analytics.backtest.dividends import Dividend, DividendLedger
 from frontier_analytics.backtest.engine import CostModel, _metrics
 from frontier_analytics.evaluation.performance import Fill, relative_metrics, trade_metrics
 from frontier_analytics.strategy_engine.base import Bar, BuyAndHold, Strategy
@@ -21,6 +22,7 @@ def run_portfolio_backtest(
     initial_cash: Decimal,
     costs: CostModel = CostModel(),
     rebalance_every: int = 1,
+    dividends: Mapping[str, Sequence[Dividend]] | None = None,
 ) -> dict[str, Any]:
     if not bars_by_instrument:
         raise ValueError("at least one instrument is required")
@@ -29,6 +31,7 @@ def run_portfolio_backtest(
     series = {k: sorted(v, key=lambda b: b.trade_date) for k, v in bars_by_instrument.items()}
     index = {k: {b.trade_date: i for i, b in enumerate(v)} for k, v in series.items()}
     calendar = sorted({b.trade_date for v in series.values() for b in v})
+    ledger = DividendLedger(calendar, dividends)
     n = len(series)
     fee_rate, slip_rate, tax_rate = (CostModel.rate(costs.commission_bps), CostModel.rate(costs.slippage_bps),
                                      CostModel.rate(costs.sell_tax_bps))
@@ -44,6 +47,7 @@ def run_portfolio_backtest(
     total_traded = Decimal(0)
 
     for day_no, day in enumerate(calendar):
+        cash += ledger.release(day, shares)
         today = {k: series[k][index[k][day]] for k in series if day in index[k]}
         # 1) 전날 신호로 오늘 시가 체결 (매도 먼저 해서 현금 확보)
         ready = [k for k in pending if k in today]
@@ -93,6 +97,8 @@ def run_portfolio_backtest(
             due.discard(k)
 
     metrics = _metrics([v for _, v in equity], initial_cash, len(trades), total_traded)
+    if dividends:
+        metrics["cash_dividends"] = format(ledger.total.normalize(), "f")
     final_positions = {k: v for k, v in shares.items() if v}
     return {"equity": equity, "trades": trades, "metrics": metrics, "final_positions": final_positions}
 
@@ -103,10 +109,11 @@ def portfolio_with_benchmark(
     initial_cash: Decimal,
     costs: CostModel = CostModel(),
     rebalance_every: int = 1,
+    dividends: Mapping[str, Sequence[Dividend]] | None = None,
 ) -> dict[str, Any]:
-    result = run_portfolio_backtest(bars_by_instrument, strategy, initial_cash, costs, rebalance_every)
+    result = run_portfolio_backtest(bars_by_instrument, strategy, initial_cash, costs, rebalance_every, dividends)
     # 벤치마크: 동일 비중 매수 후 보유 (리밸런싱 주기를 매우 길게 해서 첫날 한 번만 맞춘다)
-    bench = run_portfolio_backtest(bars_by_instrument, BuyAndHold(), initial_cash, costs, rebalance_every=10**9)
+    bench = run_portfolio_backtest(bars_by_instrument, BuyAndHold(), initial_cash, costs, rebalance_every=10**9, dividends=dividends)
     result["benchmark_metrics"] = bench["metrics"]
     fills = [Fill(t["instrument_id"], t["side"], t["quantity"], Decimal(t["price"]), Decimal(t["fee"]), Decimal(t["tax"]))
              for t in result["trades"]]

@@ -6,6 +6,7 @@
 
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from datetime import time as clock
 from zoneinfo import ZoneInfo
@@ -16,7 +17,7 @@ from frontier_analytics.fundamentals.models import FinancialReport
 from frontier_analytics.normalization.news import NewsRecord, clean_title
 from frontier_analytics.providers.base import ProviderError, ProviderInfo
 from frontier_analytics.providers.http import RateLimiter, json_object, request
-from frontier_analytics.providers.opendart_financials import REPORTS, parse_accounts, parse_corp_codes
+from frontier_analytics.providers.opendart_financials import REPORTS, parse_accounts, parse_corp_codes, parse_share_count
 
 SOURCE = "opendart"
 KST = ZoneInfo("Asia/Seoul")
@@ -25,6 +26,7 @@ VIEWER_URL = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo={}"
 MARKETS = {"Y": "XKRX", "K": "XKOS"}
 CORP_CODE_URL = "https://opendart.fss.or.kr/api/corpCode.xml"
 ACCOUNTS_URL = "https://opendart.fss.or.kr/api/fnlttMultiAcnt.json"
+SHARES_URL = "https://opendart.fss.or.kr/api/stockTotqySttus.json"
 MAX_PAGES = 100
 # 주요계정 한 번에 조회할 수 있는 회사 수 (공식 한도)
 ACCOUNTS_BATCH = 100
@@ -119,15 +121,26 @@ class OpenDartProvider:
                     continue
                 for i in range(0, len(targets), ACCOUNTS_BATCH):
                     rows = self._accounts(targets[i:i + ACCOUNTS_BATCH], year, code)
-                    reports += parse_accounts(rows, instruments, now)
-        return [r for r in reports if r.period_end >= since]
+                    for report in parse_accounts(rows, instruments, now):
+                        if report.period_end < since:
+                            continue
+                        corp = codes[report.instrument_id.partition(":")[2]]
+                        shares = parse_share_count(self._report_rows(SHARES_URL, corp, year, code), report)
+                        if shares is not None:
+                            report = replace(report, shares_outstanding=shares[0], shares_cover_company=shares[1])
+                        reports.append(report)
+        return reports
 
     def _accounts(self, corp_codes: Sequence[str], year: int, report: str) -> list[dict]:
-        data = json_object(request(self._client, "opendart", self._limiter, "GET", ACCOUNTS_URL, sleep=self._sleep, params={
-            "crtfc_key": self._key, "corp_code": ",".join(corp_codes), "bsns_year": str(year), "reprt_code": report}), "opendart")
+        return self._report_rows(ACCOUNTS_URL, ",".join(corp_codes), year, report)
+
+    def _report_rows(self, url: str, corp_codes: str, year: int, report: str) -> list[dict]:
+        data = json_object(request(self._client, "opendart", self._limiter, "GET", url, sleep=self._sleep, params={
+            "crtfc_key": self._key, "corp_code": corp_codes, "bsns_year": str(year), "reprt_code": report}), "opendart")
         status = str(data.get("status"))
         if status == "013":
             return []
         if status != "000":
-            raise ProviderError(f"opendart: accounts failed (status {status})")
+            endpoint = "accounts" if url == ACCOUNTS_URL else "share count"
+            raise ProviderError(f"opendart: {endpoint} failed (status {status})")
         return data.get("list") or []

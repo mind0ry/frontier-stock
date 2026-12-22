@@ -159,8 +159,8 @@ _REAP_SQL = text(
     UPDATE tasks
     SET status = CASE WHEN cancel_requested THEN 'cancelled' ELSE 'failed' END,
         error = CASE WHEN cancel_requested THEN error ELSE 'lease expired after max attempts' END,
-        lease_owner = NULL, lease_expires_at = NULL, finished_at = now(), updated_at = now()
-    WHERE status = 'running' AND lease_expires_at < now()
+        lease_owner = NULL, lease_expires_at = NULL, finished_at = clock_timestamp(), updated_at = clock_timestamp()
+    WHERE status = 'running' AND lease_expires_at <= clock_timestamp()
       AND (attempts >= max_attempts OR cancel_requested)
     """
 )
@@ -169,13 +169,13 @@ _CLAIM_SQL = text(
     """
     UPDATE tasks
     SET status = 'running', attempts = attempts + 1, lease_owner = :owner,
-        lease_expires_at = now() + make_interval(secs => timeout_seconds + :grace),
-        started_at = COALESCE(started_at, now()), updated_at = now()
+        lease_expires_at = clock_timestamp() + make_interval(secs => timeout_seconds + :grace),
+        started_at = COALESCE(started_at, clock_timestamp()), updated_at = clock_timestamp()
     WHERE id = (
         SELECT id FROM tasks
-        WHERE NOT cancel_requested
-          AND ((status = 'queued' AND run_after <= now())
-               OR (status = 'running' AND lease_expires_at < now()))
+        WHERE NOT cancel_requested AND attempts < max_attempts
+          AND ((status = 'queued' AND run_after <= clock_timestamp())
+               OR (status = 'running' AND lease_expires_at <= clock_timestamp()))
         ORDER BY priority DESC, created_at
         FOR UPDATE SKIP LOCKED
         LIMIT 1
@@ -200,6 +200,18 @@ def _release(task: Task) -> None:
     task.lease_expires_at = None
 
 
+async def _lock_owned_task(session: AsyncSession, task: Task) -> Task | None:
+    """같은 worker가 다시 임대했더라도 이전 시도는 현재 업무를 바꿀 수 없다."""
+    owner, attempt = task.lease_owner, task.attempts
+    current = await session.get(Task, task.id, with_for_update=True, populate_existing=True)
+    if (current is not None and current.status == "running" and owner is not None and current.lease_owner == owner
+            and current.attempts == attempt and current.lease_expires_at is not None
+            and current.lease_expires_at > await session.scalar(select(func.clock_timestamp()))):
+        return current
+    await session.rollback()
+    return None
+
+
 async def complete_task(
     session: AsyncSession,
     task: Task,
@@ -207,9 +219,11 @@ async def complete_task(
     meta: dict,
     tokens: int,
     on_success: Callable[[Task], None] | None = None,
-) -> Task:
-    """결과 저장. on_success는 성공 시 같은 트랜잭션 안에서 호출된다 (예: 학습 outbox 기록)."""
-    await session.refresh(task)
+) -> Task | None:
+    """임대가 유효하면 결과를 저장한다. on_success는 같은 트랜잭션에서 호출한다."""
+    task = await _lock_owned_task(session, task)
+    if task is None:
+        return None
     task.tokens_used += tokens
     task.result_meta = {**task.result_meta, **meta}
     _release(task)
@@ -231,9 +245,11 @@ async def complete_task(
     return task
 
 
-async def fail_or_retry(session: AsyncSession, task: Task, error: str, final: bool = False) -> Task:
+async def fail_or_retry(session: AsyncSession, task: Task, error: str, final: bool = False) -> Task | None:
     """final=True면 재시도 없이 바로 실패 처리한다 (재시도해도 소용없는 오류)."""
-    await session.refresh(task)
+    task = await _lock_owned_task(session, task)
+    if task is None:
+        return None
     _release(task)
     task.error = error
     if task.cancel_requested:

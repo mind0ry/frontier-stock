@@ -26,18 +26,26 @@ def _text(values: Mapping[str, Decimal]) -> dict[str, str]:
 
 
 def store(session: Session, reports: Sequence[FinancialReport]) -> int:
-    """새 보고서만 저장한다. 이미 저장한 접수번호의 값은 바꾸지 않는다. 반환: 새로 저장한 건수."""
+    """새 보고서 또는 기존 보고서의 미수집 주식 수를 저장한다. 반환: 저장한 건수."""
     stored = 0
     for r in reports:
+        stmt = insert(FinancialReportRecord).values(
+            instrument_id=r.instrument_id, source=r.source, report_id=r.report_id, period_end=r.period_end,
+            months=r.months, basis=r.basis, currency=r.currency, values=_text(r.values), prior=_text(r.prior),
+            available_at=r.available_at, observed_at=r.observed_at, shares_outstanding=r.shares_outstanding,
+            shares_cover_company=r.shares_cover_company if r.shares_outstanding is not None else None,
+            shares_observed_at=r.observed_at if r.shares_outstanding is not None else None,
+        )
+        # 이 기능 전에 저장된 보고서에는 같은 공시의 주식 수만 채운다. 기존 재무 수치는 그대로 보존한다.
+        stmt = stmt.on_conflict_do_update(
+            constraint="uq_financial_reports_report",
+            set_={"shares_outstanding": stmt.excluded.shares_outstanding,
+                  "shares_cover_company": stmt.excluded.shares_cover_company,
+                  "shares_observed_at": stmt.excluded.shares_observed_at},
+            where=FinancialReportRecord.shares_outstanding.is_(None) & stmt.excluded.shares_outstanding.is_not(None),
+        )
         # INSERT의 rowcount는 드라이버에 따라 -1이 될 수 있어 RETURNING으로 센다
-        inserted = session.execute(
-            insert(FinancialReportRecord)
-            .values(instrument_id=r.instrument_id, source=r.source, report_id=r.report_id, period_end=r.period_end,
-                    months=r.months, basis=r.basis, currency=r.currency, values=_text(r.values), prior=_text(r.prior),
-                    available_at=r.available_at, observed_at=r.observed_at)
-            .on_conflict_do_nothing(constraint="uq_financial_reports_report")
-            .returning(FinancialReportRecord.id)
-        ).all()
+        inserted = session.execute(stmt.returning(FinancialReportRecord.id)).all()
         stored += len(inserted)
     return stored
 

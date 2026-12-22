@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
 
+from frontier_analytics.backtest.dividends import Dividend
 from frontier_analytics.backtest.engine import CostModel, run_backtest
 from frontier_analytics.evaluation.significance import daily_sharpe, expected_max_sharpe, probabilistic_sharpe, returns
 from frontier_analytics.strategy_engine.base import Bar, BuyAndHold, build_strategy
@@ -48,6 +49,7 @@ def walk_forward(
     initial_cash: Decimal,
     costs: CostModel = CostModel(),
     objective: str = "sharpe",
+    dividends: Sequence[Dividend] = (),
 ) -> dict[str, Any]:
     if objective not in OBJECTIVES:
         raise ValueError(f"objective must be one of {OBJECTIVES}")
@@ -67,7 +69,7 @@ def walk_forward(
         best_returns: list[float] = []
         trial_sharpes = []
         for params in combos:
-            trial = run_backtest(train, build_strategy(strategy_name, params), initial_cash, costs)
+            trial = run_backtest(train, build_strategy(strategy_name, params), initial_cash, costs, dividends=dividends)
             daily = returns([float(v) for _, v in trial.equity])
             trial_sharpes.append(daily_sharpe(daily))
             score = _score(trial.metrics, objective)
@@ -76,8 +78,8 @@ def walk_forward(
         # 검증: 학습 구간 전체를 워밍업으로 붙이고 검증 시작일부터 매매
         segment = bars[start : start + train_bars + test_bars]
         test = run_backtest(segment, build_strategy(strategy_name, best_params), initial_cash, costs,
-                            start_index=train_bars)
-        bench = run_backtest(segment, BuyAndHold(), initial_cash, costs, start_index=train_bars)
+                            start_index=train_bars, dividends=dividends)
+        bench = run_backtest(segment, BuyAndHold(), initial_cash, costs, start_index=train_bars, dividends=dividends)
         oos_returns += returns([float(initial_cash), *(float(v) for _, v in test.equity)])
         windows.append({
             "train_start": train[0].trade_date,

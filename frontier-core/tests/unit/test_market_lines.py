@@ -60,6 +60,19 @@ def test_unknown_instrument_is_skipped_and_outage_is_recorded():
     assert _fetch(lambda r: httpx.Response(200, json={"indicators": {"close": "1"}}))[1]["market_status"] == "unavailable"
 
 
+def test_market_lines_include_valuation_if_available():
+    valuation = {"company_wide": True, "market_cap": "5000000", "per": None, "pbr": "1.75",
+                 "shares_outstanding": 1000, "shares_period_end": "2026-09-30", "shares_source": "opendart",
+                 "shares_available_at": "2026-11-15T00:00:00+09:00"}
+    lines, _ = _fetch(lambda _: httpx.Response(200, json={**CONTEXT, "valuation": valuation}))
+    assert "시가총액 5,000,000 KRW, 유통 주식 1,000주" in lines[-1]
+    assert "PER(최근 12개월) 자료 없음, PBR 1.75배" in lines[-1]
+    assert "주식 수 기준일: 2026-09-30, 출처: opendart" in lines[-1]
+    partial = {**valuation, "company_wide": False, "pbr": None}
+    lines, _ = _fetch(lambda _: httpx.Response(200, json={**CONTEXT, "valuation": partial}))
+    assert "보통주 시가총액" in lines[-1] and "PBR 자료 없음" in lines[-1]
+
+
 def test_macro_lines():
     def fetch(response):
         client = AnalyticsClient("http://a", transport=httpx.MockTransport(lambda r: response))

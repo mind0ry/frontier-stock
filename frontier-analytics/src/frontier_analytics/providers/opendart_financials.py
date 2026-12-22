@@ -53,6 +53,24 @@ def _amount(value: object) -> Decimal | None:
         raise ProviderError("opendart: unexpected amount format") from None
 
 
+def parse_share_count(rows: Iterable[dict], report: FinancialReport) -> tuple[int, bool] | None:
+    """같은 접수번호·결산일의 보통주 유통 수량과 보통주가 전체 유통 주식인지 반환한다."""
+    ordinary, total = set(), set()
+    for row in rows:
+        if row.get("rcept_no") != report.report_id or row.get("stlm_dt") != report.period_end.isoformat():
+            continue
+        kind = re.sub(r"\s", "", row.get("se") or "")
+        if kind not in ("보통주", "보통주식", "합계"):
+            continue
+        count = _amount(row.get("distb_stock_co"))
+        if count is not None and count.is_finite() and 0 < count < 2**63 and count == count.to_integral_value():
+            (total if kind == "합계" else ordinary).add(int(count))
+    if len(ordinary) != 1:
+        return None
+    shares = ordinary.pop()
+    return shares, total == {shares}
+
+
 def parse_accounts(rows: Iterable[dict], instruments: Mapping[str, str], now: datetime) -> list[FinancialReport]:
     """instruments: 종목코드 → 종목 ID. 연결재무제표가 있으면 연결, 없으면 별도를 쓴다."""
     groups: dict[tuple[str, str], dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))

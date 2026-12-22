@@ -71,6 +71,11 @@ def test_analytics_client_matches_analytics_contract():
     context = spec["components"]["schemas"]["MarketContextOut"]["properties"]
     assert {"indicators", "last_trade_date", "staleness_days", "data_source", "synthetic", "currency", "price_adjustments"} <= set(context)
     assert {"ex_date", "ratio"} <= set(spec["components"]["schemas"]["PriceAdjustmentOut"]["properties"])
+    market = spec["components"]["schemas"]["MarketContextOut"]
+    assert "valuation" in market["properties"] and "valuation" not in market["required"]
+    valuation = spec["components"]["schemas"]["ValuationOut"]["properties"]
+    assert {"company_wide", "shares_outstanding", "shares_period_end", "shares_source", "shares_available_at",
+            "market_cap", "per", "pbr"} <= set(valuation)
     order_schema = spec["components"]["schemas"]["PaperOrderCreate"]
     assert {"account_id", "instrument_id", "side", "quantity", "client_ref"} <= set(order_schema["properties"])
     out = spec["components"]["schemas"]["PaperOrderOut"]["properties"]

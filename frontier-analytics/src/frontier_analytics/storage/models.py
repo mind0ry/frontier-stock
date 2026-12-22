@@ -3,6 +3,7 @@
 from frontier_analytics.backtest.models import BacktestRun
 from frontier_analytics.collectors.models import IngestionRun
 from frontier_analytics.events.models import MarketEvent, OutboxMessage
+from frontier_analytics.fundamentals.dividends import CashDividend
 from frontier_analytics.fundamentals.models import FinancialReportRecord
 from frontier_analytics.instruments.models import Instrument
 from frontier_analytics.jobs.models import AnalyticsJob
@@ -10,6 +11,7 @@ from frontier_analytics.jobs.schedules import JobSchedule
 from frontier_analytics.macro.models import MacroObservation
 from frontier_analytics.news_intelligence.models import NewsItem, NewsItemInstrument
 from frontier_analytics.paper_trading.corporate_actions import PaperCorporateAction
+from frontier_analytics.paper_trading.dividends import PaperDividendPayment
 from frontier_analytics.paper_trading.models import PaperAccount, PaperOrder, PaperPosition
 from frontier_analytics.paper_trading.snapshots import PaperEquitySnapshot
 from frontier_analytics.replay.models import ReplayRun
@@ -21,6 +23,7 @@ __all__ = [
     "AnalyticsJob",
     "BacktestRun",
     "Base",
+    "CashDividend",
     "DailyBarRecord",
     "FinancialReportRecord",
     "IngestionRun",
@@ -33,6 +36,7 @@ __all__ = [
     "OutboxMessage",
     "PaperAccount",
     "PaperCorporateAction",
+    "PaperDividendPayment",
     "PaperEquitySnapshot",
     "PaperOrder",
     "PaperPosition",

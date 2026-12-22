@@ -39,8 +39,9 @@ async def run_once(worker_id: str, memory_client: MemoryClient | None = None, an
         task = await service.claim_next(session, worker_id)
         if task is None:
             return False
-        logger.info("task claimed: %s (%s, attempt %d)", task.id, task.employee_id, task.attempts)
-        task = await execute_task(
+        task_id = task.id
+        logger.info("task claimed: %s (%s, attempt %d)", task_id, task.employee_id, task.attempts)
+        result = await execute_task(
             session,
             get_provider(settings),
             task,
@@ -53,7 +54,10 @@ async def run_once(worker_id: str, memory_client: MemoryClient | None = None, an
             market_limit=settings.task_market_context_limit,
             include_synthetic=settings.allow_synthetic_market_data,
         )
-        logger.info("task finished: %s -> %s", task.id, task.status)
+        if result is None:
+            logger.warning("task %s result discarded: lease was lost", task_id)
+        else:
+            logger.info("task finished: %s -> %s", task_id, result.status)
         return True
 
 

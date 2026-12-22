@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from decimal import ROUND_DOWN, Decimal
 
+from frontier_analytics.backtest.dividends import Dividend, DividendLedger
 from frontier_analytics.strategy_engine.base import Bar, Strategy
 
 TRADING_DAYS = 252
@@ -81,9 +82,11 @@ def run_backtest(
     initial_cash: Decimal,
     costs: CostModel = CostModel(),
     start_index: int = 0,
+    dividends: Sequence[Dividend] = (),
 ) -> BacktestResult:
     """start_index 이전 일봉은 지표 계산(워밍업)에만 쓰고 매매·평가는 start_index부터 한다."""
     bars = sorted(bars, key=lambda b: b.trade_date)
+    ledger = DividendLedger([b.trade_date for b in bars], {"": dividends})
     result = BacktestResult()
     cash, shares = initial_cash, 0
     pending_weight: Decimal | None = None
@@ -100,6 +103,7 @@ def run_backtest(
             if i == start_index - 1:
                 pending_weight = min(max(strategy.target_weight(bars[: i + 1]), Decimal(0)), Decimal(1))
             continue
+        cash += ledger.release(bar.trade_date, {"": shares})
         # 1) 전날 신호를 오늘 시가에 체결
         if pending_weight is not None and bar.open > 0:
             equity_at_open = cash + shares * bar.open
@@ -133,4 +137,6 @@ def run_backtest(
         pending_weight = min(max(weight, Decimal(0)), Decimal(1))
 
     result.metrics = _metrics([v for _, v in result.equity], initial_cash, len(result.trades), total_traded)
+    if dividends:
+        result.metrics["cash_dividends"] = format(ledger.total.normalize(), "f")
     return result

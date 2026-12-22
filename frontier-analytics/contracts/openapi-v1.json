@@ -501,6 +501,141 @@
         }
       }
     },
+    "/api/v1/instruments/{instrument_id}/dividends/{ex_date}": {
+      "put": {
+        "tags": [
+          "instruments"
+        ],
+        "summary": "Put Dividend",
+        "operationId": "put_dividend_api_v1_instruments__instrument_id__dividends__ex_date__put",
+        "parameters": [
+          {
+            "name": "instrument_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Instrument Id"
+            }
+          },
+          {
+            "name": "ex_date",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Ex Date"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CashDividendPut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashDividendOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/instruments/{instrument_id}/dividends": {
+      "get": {
+        "tags": [
+          "instruments"
+        ],
+        "summary": "Dividends",
+        "operationId": "dividends_api_v1_instruments__instrument_id__dividends_get",
+        "parameters": [
+          {
+            "name": "instrument_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Instrument Id"
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          },
+          {
+            "name": "include_synthetic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Synthetic"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CashDividendOut"
+                  },
+                  "title": "Response Dividends Api V1 Instruments  Instrument Id  Dividends Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/providers": {
       "get": {
         "tags": [
@@ -2090,6 +2225,125 @@
         ],
         "title": "BacktestRequest"
       },
+      "CashDividendOut": {
+        "properties": {
+          "pay_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Pay Date"
+          },
+          "amount_per_share": {
+            "type": "string",
+            "title": "Amount Per Share"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Source"
+          },
+          "source_ref": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Source Ref"
+          },
+          "available_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Available At"
+          },
+          "synthetic": {
+            "type": "boolean",
+            "title": "Synthetic",
+            "default": false
+          },
+          "instrument_id": {
+            "type": "string",
+            "title": "Instrument Id"
+          },
+          "ex_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Ex Date"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Observed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pay_date",
+          "amount_per_share",
+          "source",
+          "source_ref",
+          "available_at",
+          "instrument_id",
+          "ex_date",
+          "currency",
+          "observed_at"
+        ],
+        "title": "CashDividendOut"
+      },
+      "CashDividendPut": {
+        "properties": {
+          "pay_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Pay Date"
+          },
+          "amount_per_share": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount Per Share"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Source"
+          },
+          "source_ref": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Source Ref"
+          },
+          "available_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Available At"
+          },
+          "synthetic": {
+            "type": "boolean",
+            "title": "Synthetic",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "pay_date",
+          "amount_per_share",
+          "source",
+          "source_ref",
+          "available_at"
+        ],
+        "title": "CashDividendPut",
+        "description": "배당락일에 귀속되는 주당 세전 현금배당 합계와 확인한 출처."
+      },
       "CostsIn": {
         "properties": {
           "commission_bps": {
@@ -2303,6 +2557,17 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Metrics"
+          },
+          "market_benchmark_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Benchmark Id"
           }
         },
         "type": "object",
@@ -2342,6 +2607,51 @@
               }
             ],
             "title": "Benchmark Equity"
+          },
+          "market_trade_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Trade Date"
+          },
+          "market_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Source"
+          },
+          "market_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Return"
+          },
+          "market_excess_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Return"
           }
         },
         "type": "object",
@@ -3318,6 +3628,16 @@
             "type": "array",
             "title": "Financials",
             "default": []
+          },
+          "valuation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValuationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -4258,6 +4578,112 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "ValuationOut": {
+        "properties": {
+          "shares_outstanding": {
+            "type": "integer",
+            "title": "Shares Outstanding"
+          },
+          "reported_shares": {
+            "type": "integer",
+            "title": "Reported Shares"
+          },
+          "shares_period_end": {
+            "type": "string",
+            "format": "date",
+            "title": "Shares Period End"
+          },
+          "shares_source": {
+            "type": "string",
+            "title": "Shares Source"
+          },
+          "shares_report_id": {
+            "type": "string",
+            "title": "Shares Report Id"
+          },
+          "shares_available_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Shares Available At"
+          },
+          "shares_observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Shares Observed At"
+          },
+          "company_wide": {
+            "type": "boolean",
+            "title": "Company Wide"
+          },
+          "market_cap": {
+            "type": "string",
+            "title": "Market Cap"
+          },
+          "financial_period_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Financial Period End"
+          },
+          "net_income_ttm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Income Ttm"
+          },
+          "per": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per"
+          },
+          "pbr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pbr"
+          }
+        },
+        "type": "object",
+        "required": [
+          "shares_outstanding",
+          "reported_shares",
+          "shares_period_end",
+          "shares_source",
+          "shares_report_id",
+          "shares_available_at",
+          "shares_observed_at",
+          "company_wide",
+          "market_cap",
+          "financial_period_end",
+          "net_income_ttm",
+          "per",
+          "pbr"
+        ],
+        "title": "ValuationOut",
+        "description": "공시 유통 주식 수에 가격 기준일까지의 분할을 반영한 시가총액 및 가치평가 비율."
       },
       "WalkForwardRequest": {
         "properties": {

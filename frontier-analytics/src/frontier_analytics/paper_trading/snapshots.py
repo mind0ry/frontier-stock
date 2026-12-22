@@ -1,7 +1,7 @@
-"""모의 계좌 일일 평가액 기록과 시계열 성과: 날짜별 스냅샷 저장(같은 날은 갱신), 최대 낙폭·동일 비중 벤치마크 대비 초과수익.
+"""모의 계좌 일일 평가액과 같은 거래일의 시장 ETF 종가를 기록하고, 동일 비중 및 시장 대비 성과를 조회한다.
 
-벤치마크는 첫 스냅샷 시점에 계좌 대상 종목을 동일 비중으로 사서 보유한 경우다(비용 미반영). 각 스냅샷 시각까지
-알 수 있었던 종가만 쓴다. 날짜는 한국 시간 기준이다.
+동일 비중 벤치마크는 첫 스냅샷에 대상 종목을 같은 비중으로 사서 보유한 경우다. 시장 비교는 첫 ETF 비교 가능
+스냅샷부터 계산한다. 스냅샷 날짜는 한국 시간 기준이고, 시장 ETF 대조는 거래소 거래일 기준이다.
 """
 
 import uuid
@@ -9,21 +9,30 @@ from bisect import bisect_right
 from collections.abc import Sequence
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from math import prod
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Date, DateTime, ForeignKey, Numeric, select
+from sqlalchemy import Date, DateTime, ForeignKey, Numeric, String, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from frontier_analytics.evaluation.performance import max_drawdown, relative_metrics
 from frontier_analytics.paper_trading.models import PaperAccount
-from frontier_analytics.paper_trading.service import apply_corporate_actions, get_account, list_accounts, valuation
-from frontier_analytics.storage.adjustments import adjusted_bars
+from frontier_analytics.paper_trading.service import (
+    apply_corporate_actions,
+    get_account,
+    latest_price,
+    list_accounts,
+    valuation,
+)
+from frontier_analytics.storage.adjustments import adjusted_bars, load
 from frontier_analytics.storage.base import Base
-from frontier_analytics.storage.market_data import query_bars
+from frontier_analytics.storage.market_data import DailyBarRecord, query_bars
 
 LOCAL_TZ = ZoneInfo("Asia/Seoul")
+# core 투자 판단 평가와 같은 기준 ETF: KODEX 200, SPDR S&P 500.
+MARKET_BENCHMARKS = {"KRW": "XKRX:069500", "USD": "ARCX:SPY"}
 
 
 class PaperEquitySnapshot(Base):
@@ -35,6 +44,28 @@ class PaperEquitySnapshot(Base):
     equity: Mapped[Decimal] = mapped_column(Numeric(20, 6))
     cash: Mapped[Decimal] = mapped_column(Numeric(20, 6))
     market_value: Mapped[Decimal] = mapped_column(Numeric(20, 6))
+    market_trade_date: Mapped[date | None] = mapped_column(Date)
+    market_source: Mapped[str | None] = mapped_column(String(50))
+    market_close: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))
+
+
+def _market_bar(
+    session: Session, account: PaperAccount, positions: list[dict], now: datetime, synthetic_sources: tuple[str, ...],
+) -> DailyBarRecord | None:
+    # 현금만 보유한 전략 계좌는 대상 종목의 일봉으로 기준 거래일을 정한다.
+    dates_and_sources = {(p["price_date"], p["price_source"]) for p in positions}
+    if not positions:
+        bars = [latest_price(session, instrument, now, synthetic_sources, account.allow_synthetic, account.data_source)
+                for instrument in account.instrument_ids]
+        dates_and_sources = {(bar.trade_date, bar.source) if bar else (None, None) for bar in bars}
+    if len(dates_and_sources) != 1:
+        return None
+    day, source = dates_and_sources.pop()
+    instrument_id = MARKET_BENCHMARKS.get(account.currency)
+    if day is None or source is None or instrument_id is None:
+        return None
+    rows = query_bars(session, instrument_id, start=day, end=day, as_of=now, sources=[source], limit=1)
+    return rows[0] if rows and rows[0].close > 0 else None
 
 
 def take_snapshots(session: Session, synthetic_sources: tuple[str, ...], now: datetime | None = None) -> int:
@@ -43,13 +74,21 @@ def take_snapshots(session: Session, synthetic_sources: tuple[str, ...], now: da
     accounts = list_accounts(session)
     for account in accounts:
         apply_corporate_actions(session, account, synthetic_sources, now)
-        value = valuation(session, account, synthetic_sources)
-        values = {"taken_at": now, "equity": value["equity"], "cash": account.cash, "market_value": value["market_value"]}
-        session.execute(
-            insert(PaperEquitySnapshot)
-            .values(account_id=account.id, snapshot_date=now.astimezone(LOCAL_TZ).date(), **values)
-            .on_conflict_do_update(index_elements=["account_id", "snapshot_date"], set_=values)
+        value = valuation(session, account, synthetic_sources, now)
+        market = _market_bar(session, account, value["positions"], now, synthetic_sources)
+        values = {
+            "taken_at": now, "equity": value["equity"], "cash": account.cash, "market_value": value["market_value"],
+            "market_trade_date": market.trade_date if market else None,
+            "market_source": market.source if market else None,
+            "market_close": market.close if market else None,
+        }
+        stmt = insert(PaperEquitySnapshot).values(
+            account_id=account.id, snapshot_date=now.astimezone(LOCAL_TZ).date(), **values,
         )
+        session.execute(stmt.on_conflict_do_update(
+            index_elements=["account_id", "snapshot_date"], set_=values,
+            where=PaperEquitySnapshot.taken_at <= stmt.excluded.taken_at,
+        ))
     session.commit()
     return len(accounts)
 
@@ -88,6 +127,26 @@ def _closes(
     return sorted((r.available_at, r.close) for r in adjusted_bars(session, rows))
 
 
+def _market_comparison(
+    session: Session, instrument_id: str | None, rows: Sequence[PaperEquitySnapshot],
+) -> dict[date, tuple[Decimal, Decimal]]:
+    """첫 비교 가능 스냅샷의 ETF·계좌를 공통 기준으로 사용한다."""
+    base = next((r for r in rows if r.market_trade_date and r.market_source and r.market_close and r.equity > 0), None)
+    if not instrument_id or base is None:
+        return {}
+    adjustments = load(session, instrument_id, base.market_source)
+    result = {}
+    for row in rows:
+        if (row.market_source != base.market_source or not row.market_close or not row.market_trade_date
+                or row.market_trade_date < base.market_trade_date):
+            continue
+        factor = prod(a.ratio for a in adjustments if base.market_trade_date < a.ex_date <= row.market_trade_date)
+        market_return = row.market_close / (base.market_close * factor) - 1
+        excess = row.equity / base.equity - 1 - market_return
+        result[row.snapshot_date] = (round(market_return, 6), round(excess, 6))
+    return result
+
+
 def equity_history(session: Session, account_id: uuid.UUID, synthetic_sources: tuple[str, ...]) -> dict[str, Any]:
     account = get_account(session, account_id)
     rows = session.scalars(
@@ -99,11 +158,17 @@ def equity_history(session: Session, account_id: uuid.UUID, synthetic_sources: t
     if rows:
         closes = {i: _closes(session, account, i, rows[-1].taken_at, synthetic_sources) for i in account.instrument_ids}
         benchmark = benchmark_curve([r.taken_at for r in rows], closes, rows[0].equity)
-    points = [
-        {"date": r.snapshot_date, "equity": r.equity, "cash": r.cash, "market_value": r.market_value,
-         "benchmark_equity": benchmark[i] if benchmark else None}
-        for i, r in enumerate(rows)
-    ]
+    market_benchmark_id = MARKET_BENCHMARKS.get(account.currency)
+    market = _market_comparison(session, market_benchmark_id, rows)
+    points = []
+    for i, row in enumerate(rows):
+        market_return, excess = market.get(row.snapshot_date, (None, None))
+        points.append({
+            "date": row.snapshot_date, "equity": row.equity, "cash": row.cash, "market_value": row.market_value,
+            "benchmark_equity": benchmark[i] if benchmark else None,
+            "market_trade_date": row.market_trade_date, "market_source": row.market_source,
+            "market_return": market_return, "market_excess_return": excess,
+        })
     metrics: dict[str, Any] = {"days": len(rows)}
     if rows and rows[0].equity > 0:
         curve = [(r.snapshot_date.isoformat(), r.equity) for r in rows]
@@ -111,4 +176,4 @@ def equity_history(session: Session, account_id: uuid.UUID, synthetic_sources: t
         metrics["max_drawdown"] = max_drawdown([r.equity for r in rows])
         if benchmark:
             metrics |= relative_metrics(curve, [(d, b) for (d, _), b in zip(curve, benchmark)], rows[0].equity)
-    return {"account_id": account.id, "points": points, "metrics": metrics}
+    return {"account_id": account.id, "points": points, "metrics": metrics, "market_benchmark_id": market_benchmark_id}

@@ -69,7 +69,7 @@
 | 영역 | 선택 | 비고 |
 |---|---|---|
 | 오케스트레이션 | Docker Compose (local/prod 오버레이) | |
-| DB 이미지 | `pgvector/pgvector:pg17` → 운영 전 **버전 태그 고정**(예: `0.8.x-pg17`) | |
+| DB 이미지 | `pgvector/pgvector:pg17` 기반으로 초기화 파일을 포함해 빌드 → 운영 전 **버전 태그 고정**(예: `0.8.x-pg17`) | Compose healthcheck는 TCP 접속과 세 DB·vector 확장 존재를 확인 |
 | 외부 접속 | **Tailscale** (사설망) | 공개 포트 없음. 리버스 프록시가 필요해지면 Caddy(설정 단순, TLS 자동) |
 | 백업 | pg_dump + **Restic** (외장 디스크 / 무료 원격 저장소) | 무료 한도 확인 필요 |
 | 모니터링 | VictoriaMetrics single + vmalert + Grafana + node-exporter (`compose.monitoring.yaml`), cAdvisor는 필요 시 | 로그는 Docker json-file 순환 |

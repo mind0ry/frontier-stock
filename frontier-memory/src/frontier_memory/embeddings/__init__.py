@@ -8,6 +8,7 @@ import hashlib
 import math
 import unicodedata
 from functools import lru_cache
+from pathlib import Path
 from typing import Protocol
 
 from frontier_memory.config import EMBEDDING_DIM, Settings
@@ -51,6 +52,11 @@ class HashEmbedder:
 
 @lru_cache
 def _build(backend: str, model_dir: str, threads: int) -> Embedder | None:
+    if backend == "auto":
+        # 첫 사용 시 한 번 정한다. 모델을 받은 뒤에는 재시작으로 전환 시점을 제어한다.
+        root = Path(model_dir)
+        ready = all((root / name).is_file() for name in ("manifest.json", "model.onnx", "tokenizer.json"))
+        backend = "onnx" if ready else "hash"
     if backend == "hash":
         return HashEmbedder()
     if backend == "onnx":

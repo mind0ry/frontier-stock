@@ -15,6 +15,7 @@ from frontier_analytics.providers.base import ProviderError
 
 US_TZ = ZoneInfo("America/New_York")
 FORMS = ("10-Q", "10-K", "10-Q/A", "10-K/A")
+SHARES_CONCEPT = "CommonStockSharesOutstanding"
 # 회사마다 쓰는 이름이 달라 앞에 있는 것부터 찾는다
 INCOME_CONCEPTS = {
     "revenue": ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax",
@@ -37,9 +38,10 @@ def _by_report(data: dict[str, Any]) -> tuple[dict[str, Facts], dict[str, date]]
     gaap = data["facts"].get("us-gaap", {})
     reports: dict[str, Facts] = defaultdict(lambda: defaultdict(dict))
     filed: dict[str, date] = {}
-    for concepts in (*INCOME_CONCEPTS.values(), *BALANCE_CONCEPTS.values()):
+    for concepts in (*INCOME_CONCEPTS.values(), *BALANCE_CONCEPTS.values(), (SHARES_CONCEPT,)):
         for concept in concepts:
-            for fact in gaap.get(concept, {}).get("units", {}).get("USD", []):
+            unit = "shares" if concept == SHARES_CONCEPT else "USD"
+            for fact in gaap.get(concept, {}).get("units", {}).get(unit, []):
                 if fact["form"] not in FORMS:
                     continue
                 start = date.fromisoformat(fact["start"]) if fact.get("start") else None
@@ -61,7 +63,9 @@ def _prior(values: dict[tuple[date | None, date], Decimal], end: date, days: int
     return None
 
 
-def _report(instrument_id: str, number: str, facts: Facts, filed: date, now: datetime) -> FinancialReport | None:
+def _report(
+    instrument_id: str, number: str, facts: Facts, filed: date, now: datetime, single_class: bool,
+) -> FinancialReport | None:
     ends = [e for c in INCOME_CONCEPTS["net_income"] for (_, e) in facts.get(c, {})]
     if not ends:
         return None
@@ -90,16 +94,22 @@ def _report(instrument_id: str, number: str, facts: Facts, filed: date, now: dat
     if "net_income" not in values or "assets" not in values or months not in (3, 6, 9, 12):
         return None
     received = datetime(filed.year, filed.month, filed.day, tzinfo=US_TZ)
+    shares = facts.get(SHARES_CONCEPT, {}).get((None, end)) if single_class else None
+    valid_shares = (shares is not None and shares.is_finite() and 0 < shares < 2**63
+                    and shares == shares.to_integral_value())
     return FinancialReport(
         instrument_id=instrument_id, source="sec_edgar", report_id=number, period_end=end, months=months,
         basis="consolidated", currency="USD", values=values, prior=prior,
-        available_at=max(received, min(now, received + timedelta(days=1))), observed_at=now)
+        available_at=max(received, min(now, received + timedelta(days=1))), observed_at=now,
+        shares_outstanding=int(shares) if valid_shares else None, shares_cover_company=valid_shares)
 
 
-def parse_company_facts(data: dict[str, Any], instrument_id: str, since: date, now: datetime) -> list[FinancialReport]:
+def parse_company_facts(
+    data: dict[str, Any], instrument_id: str, since: date, now: datetime, single_class: bool = True,
+) -> list[FinancialReport]:
     try:
         reports, filed = _by_report(data)
-        found = [_report(instrument_id, number, facts, filed[number], now) for number, facts in reports.items()]
+        found = [_report(instrument_id, number, facts, filed[number], now, single_class) for number, facts in reports.items()]
     except (KeyError, TypeError, ValueError, AttributeError, ArithmeticError) as exc:
         raise ProviderError(f"sec_edgar: unexpected company facts ({type(exc).__name__})") from None
     return sorted((r for r in found if r is not None and r.period_end >= since), key=lambda r: (r.period_end, r.available_at))

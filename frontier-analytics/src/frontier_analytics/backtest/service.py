@@ -3,18 +3,22 @@
 현재는 API 요청 안에서 동기 실행한다(일봉 단일 종목이라 수 초 이내 예상). 장기·다종목은 비동기 작업으로 전환한다.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from math import prod
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from frontier_analytics.backtest.dividends import Dividend
 from frontier_analytics.backtest.engine import BacktestResult, CostModel, run_backtest
 from frontier_analytics.backtest.models import BacktestRun
 from frontier_analytics.backtest.portfolio import portfolio_with_benchmark
 from frontier_analytics.backtest.walk_forward import walk_forward
 from frontier_analytics.errors import DomainError, NotFound
 from frontier_analytics.evaluation.performance import Fill, relative_metrics, trade_metrics
+from frontier_analytics.fundamentals.dividends import CashDividend, market_day
 from frontier_analytics.instruments.service import get_instrument
 from frontier_analytics.storage.adjustments import apply, load
 from frontier_analytics.storage.market_data import query_bars
@@ -39,14 +43,27 @@ def _trades(result: BacktestResult) -> list[dict[str, str | int]]:
     ]
 
 
-def _load_bars(session: Session, instrument_id: str, start: date, end: date, source: str) -> tuple[list[Bar], int]:
-    """분할 등을 반영한 일봉과 적용한 조정 수. 가격은 구간 마지막 날 기준이다."""
+def _load_bars(
+    session: Session, instrument_id: str, start: date, end: date, source: str, synthetic: bool,
+) -> tuple[list[Bar], int, list[Dividend]]:
+    """분할을 반영한 일봉과 배당. 가격과 주당 배당금을 구간 마지막 날 단위로 맞춘다."""
     rows = query_bars(session, instrument_id, start=start, end=end, sources=[source], limit=100_000)
     if not rows:
-        return [], 0
+        return [], 0, []
     adjustments = [a for a in load(session, instrument_id, source) if rows[0].trade_date < a.ex_date <= rows[-1].trade_date]
     bars = [Bar(r.trade_date.isoformat(), r.open, r.high, r.low, r.close, r.volume) for r in apply(rows, adjustments)]
-    return bars, len(adjustments)
+    recorded = session.scalars(select(CashDividend).where(
+        CashDividend.instrument_id == instrument_id, CashDividend.synthetic == synthetic,
+        CashDividend.currency == rows[-1].currency, CashDividend.ex_date >= rows[0].trade_date,
+        CashDividend.pay_date <= rows[-1].trade_date,
+    ))
+    dividends = [
+        Dividend(item.ex_date.isoformat(),
+                 max(item.pay_date, market_day(item.available_at, item.currency) + timedelta(days=1)).isoformat(),
+                 item.amount_per_share * prod(a.ratio for a in adjustments if a.ex_date > item.ex_date))
+        for item in recorded
+    ]
+    return bars, len(adjustments), dividends
 
 
 def run_and_store(
@@ -66,12 +83,12 @@ def run_and_store(
         strategy = build_strategy(strategy_name, params)
     except (ValueError, TypeError) as exc:
         raise DomainError(f"invalid strategy: {exc}") from exc
-    bars, adjusted = _load_bars(session, instrument_id, start, end, data_source)
+    bars, adjusted, dividends = _load_bars(session, instrument_id, start, end, data_source, data_source in synthetic_sources)
     if len(bars) < 2:
         raise NotFound(f"not enough bars for {instrument_id} from {data_source} in {start}..{end}")
 
-    result = run_backtest(bars, strategy, initial_cash, costs)
-    benchmark = run_backtest(bars, BuyAndHold(), initial_cash, costs)
+    result = run_backtest(bars, strategy, initial_cash, costs, dividends=dividends)
+    benchmark = run_backtest(bars, BuyAndHold(), initial_cash, costs, dividends=dividends)
     fills = [Fill(instrument_id, t.side, t.quantity, t.price, t.fee, t.tax) for t in result.trades]
     result.metrics["price_adjustments"] = adjusted
     result.metrics |= trade_metrics(fills) | relative_metrics(result.equity, benchmark.equity, initial_cash)
@@ -124,9 +141,9 @@ def run_walk_forward_and_store(
 ) -> BacktestRun:
     """워크포워드 검증 실행·저장. metrics에 요약과 창별 결과를 담는다."""
     get_instrument(session, instrument_id)
-    bars, adjusted = _load_bars(session, instrument_id, start, end, data_source)
+    bars, adjusted, dividends = _load_bars(session, instrument_id, start, end, data_source, data_source in synthetic_sources)
     try:
-        result = walk_forward(bars, strategy_name, grid, train_bars, test_bars, initial_cash, costs, objective)
+        result = walk_forward(bars, strategy_name, grid, train_bars, test_bars, initial_cash, costs, objective, dividends)
     except ValueError as exc:
         raise DomainError(str(exc)) from exc
     strategy = build_strategy(strategy_name, result["windows"][0]["best_params"])
@@ -173,15 +190,17 @@ def run_portfolio_and_store(
         strategy = build_strategy(strategy_name, params)
     except (ValueError, TypeError) as exc:
         raise DomainError(f"invalid strategy: {exc}") from exc
-    bars_by_instrument, adjustments = {}, 0
+    bars_by_instrument, dividends_by_instrument, adjustments = {}, {}, 0
     for instrument_id in instrument_ids:
         get_instrument(session, instrument_id)
-        bars, adjusted = _load_bars(session, instrument_id, start, end, data_source)
+        bars, adjusted, dividends = _load_bars(session, instrument_id, start, end, data_source, data_source in synthetic_sources)
         if len(bars) < 2:
             raise NotFound(f"not enough bars for {instrument_id} from {data_source}")
         bars_by_instrument[instrument_id] = bars
+        if dividends:
+            dividends_by_instrument[instrument_id] = dividends
         adjustments += adjusted
-    result = portfolio_with_benchmark(bars_by_instrument, strategy, initial_cash, costs, rebalance_every)
+    result = portfolio_with_benchmark(bars_by_instrument, strategy, initial_cash, costs, rebalance_every, dividends_by_instrument)
     run = BacktestRun(
         kind="portfolio",
         strategy=strategy.name,

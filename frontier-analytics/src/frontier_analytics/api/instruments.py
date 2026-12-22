@@ -1,14 +1,17 @@
 """종목·시세 API: 종목 검색·조회·등록(PUT), 일봉 조회(as_of 시점 필터, 합성 데이터 기본 제외), 시점 기준 Market Context, 재무 보고서."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response, status
+from pydantic import AwareDatetime
 from sqlalchemy.orm import Session
 
-from frontier_analytics.api.schemas import DailyBarOut, DailyBarsResponse, FinancialsOut, MarketContextOut
+from frontier_analytics.api.schemas import CashDividendOut, CashDividendPut, DailyBarOut, DailyBarsResponse, FinancialsOut, MarketContextOut
+from frontier_analytics.config import get_settings
 from frontier_analytics.db import get_session
 from frontier_analytics.errors import DomainError, to_http
+from frontier_analytics.fundamentals.dividends import list_dividends, register
 from frontier_analytics.fundamentals.service import list_financials
 from frontier_analytics.instruments import service
 from frontier_analytics.instruments.schemas import Exchange, InstrumentOut, InstrumentUpsert
@@ -109,3 +112,25 @@ def financials(
     if as_of is not None and as_of.tzinfo is None:
         raise to_http(DomainError("as_of must include timezone"))
     return list_financials(session, instrument_id, as_of, SYNTHETIC_SOURCES, include_synthetic, limit)
+
+
+@router.put("/{instrument_id}/dividends/{ex_date}", response_model=CashDividendOut)
+def put_dividend(instrument_id: str, ex_date: date, body: CashDividendPut, session: SessionDep):
+    try:
+        instrument = service.get_instrument(session, instrument_id)
+        if body.pay_date < ex_date:
+            raise DomainError("pay_date must be on or after ex_date")
+        if body.synthetic and not get_settings().allow_synthetic_providers:
+            raise DomainError("synthetic dividends are disabled")
+        return register(session, instrument_id, ex_date, instrument.currency, body.model_dump())
+    except DomainError as exc:
+        raise to_http(exc)
+
+
+@router.get("/{instrument_id}/dividends", response_model=list[CashDividendOut])
+def dividends(instrument_id: str, session: SessionDep, as_of: AwareDatetime | None = None, include_synthetic: bool = False):
+    try:
+        service.get_instrument(session, instrument_id)
+    except DomainError as exc:
+        raise to_http(exc)
+    return list_dividends(session, instrument_id, as_of or datetime.now(timezone.utc), include_synthetic)

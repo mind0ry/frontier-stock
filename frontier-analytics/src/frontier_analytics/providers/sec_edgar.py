@@ -5,6 +5,7 @@
 """
 
 import time
+from collections import Counter
 from collections.abc import Callable, Sequence
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -20,13 +21,14 @@ from frontier_analytics.providers.sec_financials import parse_company_facts
 
 SOURCE = "sec_edgar"
 KST = ZoneInfo("Asia/Seoul")
+US_TZ = ZoneInfo("America/New_York")
 TICKERS_URL = "https://www.sec.gov/files/company_tickers_exchange.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{:010d}.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{:010d}.json"
 FILING_URL = "https://www.sec.gov/Archives/edgar/data/{}/{}/{}-index.htm"
 US_EXCHANGES = ("XNAS", "XNYS", "XASE", "ARCX")
-# 접수 시각의 시간대 표기를 확인하지 못했다. 미국 동부 시각일 가능성을 고려해 알 수 있었던 시각을 늦춰 잡는다.
-TIME_MARGIN = timedelta(hours=5)
+# 제출 목록의 UTC 접수 시각은 공시 페이지의 미국 동부 시각과 일치한다. EDGAR 공개 지연을 반영한다.
+PUBLICATION_DELAY = timedelta(minutes=3)
 _LIMITER = RateLimiter(0.2)  # 공식 한도: 초당 10회
 
 # 8-K 항목 번호 → 분류. 앞에 있는 것이 우선한다.
@@ -109,6 +111,7 @@ class SecEdgarProvider:
         self.warnings = []
         targets = [i for i in instrument_ids if i.split(":", 1)[0] in US_EXCHANGES]
         ciks = self._ciks() if targets else {}
+        ticker_counts = Counter(ciks.values())
         reports: list[FinancialReport] = []
         for instrument_id in targets:
             cik = ciks.get(instrument_id.split(":", 1)[1].replace(".", "-"))
@@ -121,7 +124,9 @@ class SecEdgarProvider:
                 continue
             if response.status_code != 200:
                 raise ProviderError(f"sec_edgar: HTTP {response.status_code}")
-            found = parse_company_facts(json_object(response, "sec_edgar"), instrument_id, since, self._now())
+            # companyfacts는 회사 전체 값이라 여러 티커의 주식 수를 구분할 수 없다.
+            found = parse_company_facts(json_object(response, "sec_edgar"), instrument_id, since, self._now(),
+                                        single_class=ticker_counts[cik] == 1)
             if not found:
                 self.warnings.append(f"sec_edgar: no 10-Q/10-K financials for {instrument_id}")
             reports += found
@@ -138,15 +143,15 @@ class SecEdgarProvider:
             for number, form, accepted, items, description in rows:
                 published = datetime.fromisoformat(accepted)
                 if published.tzinfo is None:
-                    published = published.replace(tzinfo=timezone.utc)
-                published = min(published, now)
+                    published = published.replace(tzinfo=US_TZ)
+                published = min(published.astimezone(timezone.utc), now)
                 if not start <= published.astimezone(KST).date() <= end:
                     continue
                 detail = f" (항목 {items})" if items else f" {description}" if description and description != form else ""
                 result.append(NewsRecord(
                     kind="disclosure", source=SOURCE, external_id=number, title=clean_title(f"{name} {form}{detail}"),
                     url=FILING_URL.format(cik, number.replace("-", ""), number), publisher="SEC EDGAR",
-                    published_at=published, available_at=min(now, published + TIME_MARGIN), observed_at=now,
+                    published_at=published, available_at=min(now, published + PUBLICATION_DELAY), observed_at=now,
                     listing=listing, category=category(form, items or ""),
                 ))
         except (KeyError, TypeError, ValueError, AttributeError) as exc:

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from frontier_analytics.events.models import MarketEvent
 from frontier_analytics.fundamentals.service import list_financials
+from frontier_analytics.fundamentals.valuation import build_valuation
 from frontier_analytics.indicators.daily import pct_change, prior_mean, sma
 from frontier_analytics.instruments.service import get_instrument
 from frontier_analytics.storage.adjustments import apply, load
@@ -73,8 +74,10 @@ def build_context(
     context["financials"] = recent + [a for a in annual if a not in recent]
     if rows:
         # 분할 등이 있었으면 이전 가격을 마지막 날 기준으로 맞춘다 (마지막 종가는 원주가 그대로)
-        adjustments = [a for a in load(session, instrument_id, rows[-1].source)
-                       if rows[0].trade_date < a.ex_date <= rows[-1].trade_date]
+        all_adjustments = load(session, instrument_id, rows[-1].source)
+        if instrument.asset_type == "stock":
+            context["valuation"] = build_valuation(session, rows[-1], as_of, synthetic_sources, all_adjustments)
+        adjustments = [a for a in all_adjustments if rows[0].trade_date < a.ex_date <= rows[-1].trade_date]
         context["price_adjustments"] = [{"ex_date": a.ex_date, "ratio": a.ratio} for a in adjustments]
         rows = apply(rows, adjustments)
         closes = [r.close for r in rows]

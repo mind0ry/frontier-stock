@@ -1,6 +1,6 @@
 #!/bin/bash
 # 통합 환경 백업: 쓰기 worker 일시 정지 → 세 서비스 DB pg_dump(custom) + DB 역할(비밀번호 제외) → manifest.json(스키마 버전·행 수·체크섬·git 커밋·모델 정보) → worker 재개.
-# 사용: bash infra/scripts/backup.sh [--no-pause]   결과: backups/<UTC시각>/   (파일 백업·Restic 원격 전송은 후속)
+# 사용: bash infra/scripts/backup.sh [--no-pause]   결과: backups/<UTC시각>/   (Restic 보관은 archive_backup.sh)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 umask 077
@@ -12,7 +12,8 @@ PAUSE=1
 
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 out="backups/${stamp}"
-mkdir -p "$out"
+mkdir -p backups
+mkdir "$out"
 
 psql_q() {  # psql_q <db> <sql> : 결과를 따옴표 없는 한 줄씩 출력
   docker compose exec -T postgres psql -U postgres -d "$1" -Atc "$2"

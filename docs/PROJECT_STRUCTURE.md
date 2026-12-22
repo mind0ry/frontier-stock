@@ -25,7 +25,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `AGENTS.md` | Codex/Claude Code 공통 개발 지침 원본 |
 | `CLAUDE.md` | Claude Code용 진입 파일. `@AGENTS.md`를 import만 한다 |
 | `README.md` | 시작 방법(Mac/Windows), Git 구성 절차, 교대 개발 안내 |
-| `Makefile` | 통합 운영 명령 (bootstrap/up/down/status/logs/backup/restore/restore-verify/prod) |
+| `Makefile` | 통합 운영 명령 (기동·백업·복원·서비스 토큰 교체) |
 | `compose.yaml` | 통합 기본 Compose: postgres, core/analytics/memory API, 각 `*-migrate`, `core-worker`(업무 큐), `analytics-outbox`(이벤트 전달), `analytics-worker`(장기 작업), `memory-models` 볼륨 |
 | `compose.monitoring.yaml` | 모니터링 오버레이(선택): VictoriaMetrics, vmalert, node-exporter, Grafana |
 | `infra/monitoring/` | 수집 대상(`scrape.yaml`), 경고 규칙(`alerts.yaml`), Grafana 자동 설정·대시보드, 사용법(README) |
@@ -33,10 +33,15 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `compose.prod.yaml` | 서버 오버레이: `APP_ENV=server`, 합성 공급자·합성 이벤트·합성 시장 자료 비활성 |
 | `.env.example` | DB 비밀번호 키 예시 (실제 `.env`는 bootstrap이 생성) |
 | `.gitattributes` / `.gitignore` | LF 강제 / Git 제외 목록 |
+| `infra/database/Dockerfile` | pgvector 이미지에 DB 초기화 파일을 담아 통합 Compose에서 빌드 |
 | `infra/database/init/01-init.sh` | 빈 볼륨 최초 기동 시 서비스별 DB·계정 생성, PUBLIC 접속 차단, memory DB에 vector 확장 |
 | `infra/scripts/bootstrap.sh` | `.env`가 없으면 무작위 DB 비밀번호 생성 |
 | `infra/scripts/backup.sh` | worker 일시 정지 후 역할·세 DB 덤프 + manifest.json(alembic 버전·행 수·sha256·git 커밋) → `backups/<UTC시각>/` |
+| `infra/scripts/archive_backup.sh` | 체크섬과 파일 구성을 확인한 DB 백업을 기존 Restic 저장소에 보관 |
 | `infra/scripts/restore.sh` | 백업 체크섬 검증 → `RESTORE` 확인 → 앱 중지 → pg_restore → 행 수 대조 → 재시작 (`--verify-only`, `--yes`) |
+| `infra/scripts/rotate_service_token.py` | Compose 내부 API 토큰 교체, 관련 컨테이너 인증 검증 및 실패 시 복구 |
+| `infra/scripts/check_telegram.py` | 최상위 `.env`로 Telegram 봇과 개인 대화 `/start` 발신자 ID 조회 |
+| `infra/tests/test_operational_scripts.py` | 토큰 교체 범위·복구·충돌 방지 및 Telegram 준비 점검의 단위 테스트 |
 | `infra/monitoring/README.md`, `infra/nginx/README.md` | 후속 구현 자리 표시 |
 | `backups/.gitkeep` | 백업 디렉터리 유지용 |
 
@@ -104,7 +109,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `memories/schemas.py` | 구현 | 요청/응답 스키마, 허용 값(kind/status/mode) |
 | `memories/service.py` | 구현 | 후보 등록·멱등, 상태 전이 규칙, 하이브리드 검색(FTS+trigram+벡터 → RRF) |
 | `indexing/tokenizer.py` | 구현 | 한글 bigram + 영문/숫자 단어 토큰화 |
-| `embeddings/__init__.py` | 구현 | 임베더 인터페이스(embed_query/embed_passages), HashEmbedder, 설정별 임베더 캐시 |
+| `embeddings/__init__.py` | 구현 | 임베더 인터페이스, 모델 준비 여부에 따른 자동 선택과 프로세스별 초기화 캐시 |
 | `embeddings/onnx.py` | 구현(모델 검증 대기) | multilingual-e5-small ONNX: 접두어·토큰화·추론·평균 풀링·정규화, 모델 해시 기반 model_name |
 | `embeddings/download.py` | 구현(검증 대기) | 모델 파일 다운로드 + manifest(sha256·출처) |
 | `reembed.py` | 구현(검증 대기) | 현재 모델과 다른 임베딩(기억·문서 청크)을 일괄 재임베딩 |
@@ -124,6 +129,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `contract/test_openapi_contract.py` | OpenAPI ↔ 계약 파일 | 항상 |
 | `integration/conftest.py`, `test_memories_api.py` | 등록·멱등·전이·검색 필터·as_of·한국어 검색·목록 | `MEMORY_TEST_DATABASE_URL` 필요 |
 | `integration/test_documents_api.py` | 문서 등록·중복·HTML·청크 검색·as_of·거부 | 〃 |
+| `integration/test_korean_search_quality.py` | 한국어 문서 24건의 검색 품질과 ONNX 재임베딩·시점 제한 | `MEMORY_TEST_DATABASE_URL`, `MEMORY_TEST_MODEL_DIR` |
 | `unit/test_knowledge_graph.py`, `integration/test_graph_api.py` | 그래프 규칙·탐색 / 등록·검색·이웃·충돌 | 항상 / `MEMORY_TEST_DATABASE_URL` |
 | `unit/test_consolidation.py`, `integration/test_consolidation_api.py` | 유사 묶음 계산 / 제안·병합·언급 개체 조회 | 항상 / `MEMORY_TEST_DATABASE_URL` |
 
@@ -218,6 +224,9 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `migrations/versions/0008_news.py` | 구현 | news_items·news_item_instruments, market_events.dedupe_key |
 | `migrations/versions/0009_price_adjustments.py` | 구현 | price_adjustments·paper_corporate_actions |
 | `migrations/versions/0010_financials.py`, `0011_macro.py` | 구현 | financial_reports / macro_observations |
+| `migrations/versions/0012_equity_market_benchmark.py` | 구현 | 평가액 스냅샷에 시장 ETF 거래일·출처·원종가 추가 |
+| `migrations/versions/0013_financial_shares.py` | 구현 | 재무 보고서 유통 주식 수·관측 시각·회사 범위 추가 |
+| `migrations/versions/0014_cash_dividends.py` | 구현 | 현금배당 공시와 모의 계좌 지급 이력 |
 
 ### src/frontier_analytics/
 | 파일 | 상태 | 역할 |
@@ -240,6 +249,10 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `news_intelligence/rules.py`, `models.py`, `service.py`, `api/news.py` | 구현 | 유사도·종목 연결·공시 분류, 저장·사건 묶음·이벤트, `GET /api/v1/news` |
 | `storage/adjustments.py` | 구현 | 액면분할 등 조정 비율 추출·저장·적용 |
 | `paper_trading/corporate_actions.py` | 구현 | 모의 계좌 보유 수량·평균단가 조정 기록 |
+| `paper_trading/dividends.py` | 구현 | 배당락 전 모의 보유량 복원과 현금 지급·멱등 이력 |
+| `fundamentals/dividends.py` | 구현 | 현금배당 배당락일·지급일·주당 금액 및 공개·관측 시각 저장·조회 |
+| `fundamentals/valuation.py` | 구현 | 분할 보정 유통 주식 수, 시가총액, TTM PER·PBR 계산 |
+| `backtest/dividends.py` | 구현 | 백테스트 달력의 배당 자격 및 지급일 현금 반영 |
 | `evaluation/significance.py` | 구현 | 확률적 샤프·디플레이티드 샤프 |
 | `queue_metrics.py` | 구현 | 작업 큐·outbox·수집 상태 지표 |
 | `collectors/models.py`, `batch.py` | 구현 | 수집 실행 기록, 배치 수집(저장 후 이벤트 감지·outbox까지) |
@@ -269,7 +282,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `api/jobs.py` | 구현 | `POST/GET /api/v1/jobs`, `GET /{id}`, `POST /{id}/cancel` |
 | `jobs/schedules.py`, `api/job_schedules.py` | 구현 | 정기 작업 일정: 다음 회차 계산·작업 등록 / `GET /api/v1/job-schedules`, `PUT /{id}` |
 | `pipelines/daily.py` | 구현 | 일일 파이프라인: 수집 → 전략 계좌 실행 → 평가액 기록 |
-| `paper_trading/snapshots.py` | 구현 | 모의 계좌 일일 평가액 저장, 벤치마크 비교 (`GET /paper/accounts/{id}/equity`) |
+| `paper_trading/snapshots.py` | 구현 | 모의 계좌 일일 평가액·거래일 일치 ETF 종가 저장, 동일 비중·시장 벤치마크 비교 (`GET /paper/accounts/{id}/equity`) |
 | `expectations/`, `financials/`, `market_regime/`, `portfolio/`, `risk/`, `screening/`, `valuation/` | 미구현 | 각 `__init__.py`에 예정 역할 기재 |
 
 ### tests/
@@ -293,6 +306,8 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `unit/test_jobs.py`, `integration/test_jobs_api.py` | 작업 입력 검증·worker 분류·임대 연장 / 등록·실행·재시도·임대 인계 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
 | `contract/test_openapi_contract.py` | 계약 스냅샷 | 항상 |
 | `integration/test_ingestion_api.py` | 종목·일봉 수집, as_of, 합성 제외, 부분 실패 | `ANALYTICS_TEST_DATABASE_URL` |
+| `integration/test_cash_dividends_api.py` | 배당 등록·시점 조회, 모의 계좌 지급·멱등, 단일·다종목 배당 반영 | 〃 |
+| `integration/test_market_benchmark_api.py` | 한·미 시장 ETF 거래일·출처·시점 일치, 분할, 기존 평가액 API 호환 | 〃 |
 | `integration/test_research_api.py` | 이벤트·outbox·publisher, 백테스트, 모의 계좌·주문, Market Context | 〃 |
 
 ## 7. frontier-web

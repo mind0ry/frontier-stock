@@ -2,8 +2,8 @@
 
 import math
 
-from frontier_memory.config import EMBEDDING_DIM
-from frontier_memory.embeddings import HashEmbedder
+from frontier_memory.config import EMBEDDING_DIM, Settings
+from frontier_memory.embeddings import HashEmbedder, get_embedder
 from frontier_memory.indexing.tokenizer import to_websearch_query, tokenize
 
 
@@ -48,6 +48,21 @@ def test_onnx_embedder_reports_missing_files(tmp_path):
 
     with pytest.raises(FileNotFoundError):
         OnnxE5Embedder(tmp_path)
+
+
+def test_auto_backend_uses_hash_until_model_is_prepared(tmp_path, monkeypatch):
+    from frontier_memory.embeddings import onnx
+
+    model = object()
+    monkeypatch.setattr(onnx, "OnnxE5Embedder", lambda path, threads: model)
+    unprepared = Settings(embedding_backend="auto", embedding_model_dir=str(tmp_path))
+    for name in ("model.onnx", "tokenizer.json"):
+        (tmp_path / name).touch()
+    assert isinstance(get_embedder(unprepared), HashEmbedder)
+    (tmp_path / "manifest.json").touch()
+    assert isinstance(get_embedder(unprepared), HashEmbedder)
+    # 별도 임베더 초기화는 지연된 모델 준비를 인식한다.
+    assert get_embedder(Settings(embedding_backend="auto", embedding_model_dir=str(tmp_path), embedding_threads=3)) is model
 
 
 def test_tokenizer_truncates_and_pads(tmp_path):

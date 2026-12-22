@@ -1,6 +1,6 @@
 """공급자 연결 점검 명령: 설정된 실제 공급자를 한 번씩 호출해 결과를 출력한다. DB에 쓰지 않고 키 값도 출력하지 않는다.
 
-실행: python -m frontier_analytics.check_providers [--env-file ../.env]   (실패가 있으면 종료 코드 1)
+실행: python -m frontier_analytics.check_providers [--env-file ../.env] [--provider sec_edgar] (실패가 있으면 종료 코드 1)
 """
 
 import argparse
@@ -53,17 +53,24 @@ def check(name: str, settings: Settings) -> str:
         if not reports:
             raise ProviderError(f"{name}: no financial reports returned for {target}")
         summary += f", {target} 재무 보고서 {len(reports)}건 (최근 결산 {max(r.period_end for r in reports)})"
+        shares = sum(r.shares_outstanding is not None for r in reports)
+        summary += f", 유통 주식 수 포함 {shares}건"
     return summary
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="실제 데이터 공급자 연결 점검")
     parser.add_argument("--env-file", help="키를 읽을 .env 경로 (생략하면 환경변수)")
+    parser.add_argument("--provider", choices=REAL_PROVIDERS, help="지정한 공급자 한 곳만 점검")
     args = parser.parse_args()
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = Settings(**(read_env(args.env_file) if args.env_file else {}))
+    if args.provider and not is_configured(args.provider, settings):
+        print(f"[실패] {args.provider}: 설정 없음")
+        return 1
+    names = (args.provider,) if args.provider else REAL_PROVIDERS
     failed = False
-    for name in REAL_PROVIDERS:
+    for name in names:
         if not is_configured(name, settings):
             print(f"[건너뜀] {name}: 설정 없음")
             continue

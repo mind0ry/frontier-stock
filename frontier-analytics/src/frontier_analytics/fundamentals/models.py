@@ -10,7 +10,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, UniqueConstraint, Uuid, func
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, String, UniqueConstraint, Uuid, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -36,6 +36,8 @@ class FinancialReport:
     prior: dict[str, Decimal]
     available_at: datetime
     observed_at: datetime = field(compare=False)
+    shares_outstanding: int | None = None
+    shares_cover_company: bool = False
 
 
 class FinancialReportRecord(Base):
@@ -57,4 +59,7 @@ class FinancialReportRecord(Base):
     prior: Mapped[dict[str, Any]] = mapped_column(JSONB)
     available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    shares_outstanding: Mapped[int | None] = mapped_column(BigInteger)
+    shares_cover_company: Mapped[bool | None] = mapped_column(Boolean)
+    shares_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

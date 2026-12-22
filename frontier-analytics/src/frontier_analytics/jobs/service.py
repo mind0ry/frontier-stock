@@ -111,7 +111,7 @@ def cancel(session: Session, job_id: uuid.UUID) -> AnalyticsJob:
 
 def claim(session: Session, lease_seconds: int) -> AnalyticsJob | None:
     """실행할 작업 하나를 임대한다. 임대가 만료된 작업도 시도 횟수가 남았으면 이어받는다."""
-    expired = and_(AnalyticsJob.status == "running", AnalyticsJob.lease_expires_at < func.now())
+    expired = and_(AnalyticsJob.status == "running", AnalyticsJob.lease_expires_at <= func.clock_timestamp())
     session.execute(
         update(AnalyticsJob)
         .where(expired, AnalyticsJob.attempts >= AnalyticsJob.max_attempts)
@@ -121,7 +121,8 @@ def claim(session: Session, lease_seconds: int) -> AnalyticsJob | None:
     )
     job = session.scalar(
         select(AnalyticsJob)
-        .where(or_(and_(AnalyticsJob.status == "queued", AnalyticsJob.run_after <= func.now()), expired))
+        .where(AnalyticsJob.attempts < AnalyticsJob.max_attempts,
+               or_(and_(AnalyticsJob.status == "queued", AnalyticsJob.run_after <= func.clock_timestamp()), expired))
         .order_by(AnalyticsJob.created_at)
         .limit(1)
         .with_for_update(skip_locked=True)
@@ -129,7 +130,7 @@ def claim(session: Session, lease_seconds: int) -> AnalyticsJob | None:
     if job is not None:
         job.status, job.lease_token = "running", uuid.uuid4()
         job.attempts += 1
-        job.lease_expires_at = func.now() + timedelta(seconds=lease_seconds)
+        job.lease_expires_at = func.clock_timestamp() + timedelta(seconds=lease_seconds)
         job.started_at = func.now()
     session.commit()
     if job is not None:
@@ -138,14 +139,16 @@ def claim(session: Session, lease_seconds: int) -> AnalyticsJob | None:
 
 
 def extend_lease(session: Session, job_id: uuid.UUID, token: uuid.UUID, lease_seconds: int) -> bool:
-    updated = session.execute(
+    updated = session.scalar(
         update(AnalyticsJob)
-        .where(AnalyticsJob.id == job_id, AnalyticsJob.lease_token == token, AnalyticsJob.status == "running")
-        .values(lease_expires_at=func.now() + timedelta(seconds=lease_seconds))
+        .where(AnalyticsJob.id == job_id, AnalyticsJob.lease_token == token, AnalyticsJob.status == "running",
+               AnalyticsJob.lease_expires_at > func.clock_timestamp())
+        .values(lease_expires_at=func.clock_timestamp() + timedelta(seconds=lease_seconds))
+        .returning(AnalyticsJob.id)
         .execution_options(synchronize_session=False)
-    ).rowcount
+    )
     session.commit()
-    return updated == 1
+    return updated is not None
 
 
 def finish(
@@ -157,8 +160,9 @@ def finish(
         select(AnalyticsJob)
         .where(AnalyticsJob.id == job_id, AnalyticsJob.lease_token == token, AnalyticsJob.status == "running")
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
-    if job is None:
+    if job is None or job.lease_expires_at is None or job.lease_expires_at <= session.scalar(select(func.clock_timestamp())):
         session.rollback()
         return None
     now = datetime.now(timezone.utc)

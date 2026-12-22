@@ -33,7 +33,7 @@ async def execute_task(
     analytics_client: AnalyticsClient | None = None,
     market_limit: int = 0,
     include_synthetic: bool = False,
-) -> Task:
+) -> Task | None:
     """learning=True면 성공 결과를 memory 기억 후보로 outbox에 함께 기록한다.
     memory_client가 있으면 관련 기억(replay면 as_of까지)을 프롬프트에 넣는다. 기억 서비스 장애는 무시하고 진행한다.
     document_limit·relation_limit이 0보다 크면 관련 문서와 지식 그래프 관계를 참고 자료로 붙인다.

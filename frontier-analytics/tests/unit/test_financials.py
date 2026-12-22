@@ -14,7 +14,7 @@ from frontier_analytics.providers.base import ProviderError
 from frontier_analytics.providers.fixture import FixtureProvider
 from frontier_analytics.providers.http import RateLimiter
 from frontier_analytics.providers.opendart import OpenDartProvider
-from frontier_analytics.providers.opendart_financials import parse_accounts, parse_corp_codes
+from frontier_analytics.providers.opendart_financials import parse_accounts, parse_corp_codes, parse_share_count
 from frontier_analytics.providers.sec_edgar import SecEdgarProvider
 from frontier_analytics.providers.sec_financials import parse_company_facts
 
@@ -75,15 +75,23 @@ def test_opendart_fetch_requests_and_errors():
         calls.append(dict(request.url.params))
         if request.url.params["reprt_code"] != "11014" or request.url.params["bsns_year"] != "2026":
             return httpx.Response(200, json={"status": "013"})
-        return httpx.Response(200, json={"status": "000", "list": [_row("매출액", "1", add="3"), _row("자산총계", "5", sj="BS")]})
+        if request.url.path.endswith("stockTotqySttus.json"):
+            rows = [{"se": kind, "rcept_no": "20261114000123", "stlm_dt": "2026-09-30", "distb_stock_co": count}
+                    for kind, count in [("보통주", "2,000"), ("우선주", "100"), ("합계", "2,100")]]
+        else:
+            rows = [_row("매출액", "1", add="3"), _row("자산총계", "5", sj="BS")]
+        return httpx.Response(200, json={"status": "000", "list": rows})
 
     provider = OpenDartProvider("DARTKEY", httpx.MockTransport(handler), FAST, lambda _: None, lambda: NOW)
     reports = provider.fetch_financials(["XKRX:005930", "XKRX:999999", "XNAS:AAPL"], date(2025, 12, 22))
     assert [r.values["revenue"] for r in reports] == [D(3)]
+    assert (reports[0].shares_outstanding, reports[0].shares_cover_company) == (2000, False)
+    assert parse_share_count([{"se": "보통주", "rcept_no": "old", "stlm_dt": "2026-09-30", "distb_stock_co": "3"}],
+                             reports[0]) is None
     assert provider.warnings == ["opendart: no corp code for XKRX:999999"]
     assert {c["corp_code"] for c in calls} == {"00126380"}
     # 2026년 사업보고서는 아직 나올 수 없으므로 묻지 않는다
-    assert len(calls) == 7 and ("2026", "11011") not in {(c["bsns_year"], c["reprt_code"]) for c in calls}
+    assert len(calls) == 8 and ("2026", "11011") not in {(c["bsns_year"], c["reprt_code"]) for c in calls}
     with pytest.raises(ProviderError, match="status 010"):
         parse_corp_codes(b"<result><status>010</status></result>")
 
@@ -108,10 +116,14 @@ def test_sec_report_uses_year_to_date_and_prior_year():
         OperatingIncomeLoss=[_fact("2026-06-27", 5, "a", "2026-03-29")],  # 3개월 값만 있으면 누적값과 섞지 않는다
         Assets=[_fact("2026-06-27", 900, "a"), _fact("2025-09-27", 800, "a")], Liabilities=[_fact("2026-06-27", 600, "a")],
         StockholdersEquity=[_fact("2026-06-27", 300, "a")])
+    data["facts"]["us-gaap"]["CommonStockSharesOutstanding"] = {"units": {"shares": [_fact("2026-06-27", 800, "a")]}}
     (r,) = parse_company_facts(data, "XNAS:AAPL", date(2025, 1, 1), NOW)
     assert (r.period_end, r.months, r.currency) == (date(2026, 6, 27), 6, "USD")
     assert r.values == {"revenue": D(700), "net_income": D(70), "assets": D(900), "liabilities": D(600), "equity": D(300)}
     assert r.prior == {"revenue": D(560), "net_income": D(56)}
+    assert r.shares_outstanding == 800 and r.shares_cover_company
+    (ambiguous,) = parse_company_facts(data, "XNAS:AAPL", date(2025, 1, 1), NOW, single_class=False)
+    assert ambiguous.shares_outstanding is None
     assert r.available_at == datetime(2026, 8, 2, 4, tzinfo=timezone.utc)  # 뉴욕 시간으로 제출일이 끝난 시각
     assert parse_company_facts(data, "XNAS:AAPL", date(2026, 7, 1), NOW) == []
 

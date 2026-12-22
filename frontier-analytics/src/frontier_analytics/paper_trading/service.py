@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -21,6 +21,7 @@ from frontier_analytics.errors import Conflict, DomainError, NotFound
 from frontier_analytics.evaluation.performance import Fill, trade_metrics
 from frontier_analytics.instruments.service import get_instrument
 from frontier_analytics.paper_trading.corporate_actions import PaperCorporateAction, apply_to_position
+from frontier_analytics.paper_trading.dividends import PaperDividendPayment, apply_paper_dividends
 from frontier_analytics.paper_trading.models import PaperAccount, PaperOrder, PaperPosition
 from frontier_analytics.storage.market_data import DailyBarRecord
 
@@ -85,7 +86,8 @@ def get_account(session: Session, account_id: uuid.UUID) -> PaperAccount:
 
 
 def latest_price(
-    session: Session, instrument_id: str, now: datetime, synthetic_sources: tuple[str, ...], allow_synthetic: bool
+    session: Session, instrument_id: str, now: datetime, synthetic_sources: tuple[str, ...], allow_synthetic: bool,
+    source: str | None = None,
 ) -> DailyBarRecord | None:
     query = (
         select(DailyBarRecord)
@@ -99,19 +101,23 @@ def latest_price(
     )
     if not allow_synthetic:
         query = query.where(DailyBarRecord.source.not_in(synthetic_sources))
+    if source is not None:
+        query = query.where(DailyBarRecord.source == source)
     return session.scalar(query)
 
 
 def apply_corporate_actions(
-    session: Session, account: PaperAccount, synthetic_sources: tuple[str, ...], now: datetime
+    session: Session, account: PaperAccount, synthetic_sources: tuple[str, ...], now: datetime, *, commit: bool = True,
 ) -> int:
-    """보유 종목의 액면분할 등을 수량에 반영하고 커밋한다. 반환: 적용 건수."""
+    """분할과 지급 가능 배당을 반영한다. 반환: 분할 적용 건수."""
     count = 0
     for position in positions(session, account.id):
         bar = latest_price(session, position.instrument_id, now, synthetic_sources, account.allow_synthetic)
         if bar is not None:
             count += apply_to_position(session, account, position.instrument_id, bar)
-    session.commit()
+    apply_paper_dividends(session, account, synthetic_sources, now)
+    if commit:
+        session.commit()
     return count
 
 
@@ -125,9 +131,11 @@ def positions(session: Session, account_id: uuid.UUID) -> list[PaperPosition]:
     )
 
 
-def valuation(session: Session, account: PaperAccount, synthetic_sources: tuple[str, ...]) -> dict:
+def valuation(
+    session: Session, account: PaperAccount, synthetic_sources: tuple[str, ...], now: datetime | None = None,
+) -> dict:
     """계좌 평가: 현금 + 보유 종목 × 최근 종가. 가격이 없으면 평균단가로 평가하고 표시한다."""
-    now = datetime.now(timezone.utc)
+    now = now or datetime.now(timezone.utc)
     items, market_value = [], Decimal(0)
     for pos in positions(session, account.id):
         bar = latest_price(session, pos.instrument_id, now, synthetic_sources, account.allow_synthetic)
@@ -140,6 +148,7 @@ def valuation(session: Session, account: PaperAccount, synthetic_sources: tuple[
             "avg_price": pos.avg_price,
             "last_price": price,
             "price_date": bar.trade_date if bar else None,
+            "price_source": bar.source if bar else None,
             "market_value": value,
             "unrealized_pnl": (price - pos.avg_price) * pos.quantity,
         })
@@ -180,7 +189,7 @@ def place_order(
     order = PaperOrder(
         id=uuid.uuid4(), account_id=account.id, instrument_id=req.instrument_id, side=req.side,
         quantity=req.quantity, status="rejected", fee=Decimal(0), tax=Decimal(0),
-        idempotency_key=idempotency_key, request_hash=fingerprint, client_ref=req.client_ref,
+        idempotency_key=idempotency_key, request_hash=fingerprint, client_ref=req.client_ref, created_at=now,
     )
 
     def reject(reason: str) -> tuple[PaperOrder, bool]:
@@ -197,7 +206,7 @@ def place_order(
     if now - bar.available_at > timedelta(days=STALE_DAYS):
         return reject(f"stale price: {bar.trade_date}")
 
-    apply_to_position(session, account, req.instrument_id, bar)
+    apply_corporate_actions(session, account, synthetic_sources, now, commit=False)
     slip = CostModel.rate(costs.slippage_bps)
     price = bar.close * (1 + slip) if req.side == "buy" else bar.close * (1 - slip)
     gross = price * req.quantity
@@ -253,7 +262,11 @@ def performance(session: Session, account_id: uuid.UUID) -> dict:
     ]
     # 같은 시각이면(주문 직전에 적용한 조정) 조정을 먼저 반영한다
     fills.sort(key=lambda item: (item[0], item[1].side != "split"))
-    return trade_metrics(fill for _, fill in fills)
+    metrics = trade_metrics(fill for _, fill in fills)
+    dividends = session.scalar(select(func.sum(PaperDividendPayment.amount)).where(PaperDividendPayment.account_id == account_id))
+    if dividends is not None:
+        metrics["cash_dividends"] = format(dividends.normalize(), "f")
+    return metrics
 
 
 def list_accounts(session: Session) -> list[PaperAccount]:

@@ -46,6 +46,10 @@ for db in "${DBS[@]}"; do
   [ "$expected" = "$actual" ] || { echo "checksum mismatch: $db" >&2; exit 1; }
   echo "  $db OK (alembic $(json_get "m['databases']['$db']['alembic_version']"))"
 done
+expected="$(json_get "m['roles_sha256']")"
+actual="$(sha256sum "$dir/roles.sql" | cut -d' ' -f1)"
+[ "$expected" = "$actual" ] || { echo "checksum mismatch: roles.sql" >&2; exit 1; }
+echo "  roles.sql OK"
 echo "  백업 시각: $(json_get "m['created_at']"), git: $(json_get "m['git_commit']")"
 [ "$VERIFY_ONLY" = 1 ] && { echo "verify-only: 복원하지 않음"; exit 0; }
 

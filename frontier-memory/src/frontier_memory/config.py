@@ -17,8 +17,8 @@ class Settings(BaseSettings):
     # 내부 API 인증: 이 서비스가 받는 토큰. AUTH_DISABLED=true는 단독 개발·테스트 전용.
     api_token: str = ""
     auth_disabled: bool = False
-    # hash: 개발용 결정론적 임베더(의미 검색 품질 없음), onnx: multilingual-e5-small(모델 파일 필요), none: 벡터 검색 끔
-    embedding_backend: Literal["hash", "onnx", "none"] = "hash"
+    # auto는 모델 준비가 끝나면 ONNX, 준비 전에는 개발용 hash를 선택한다.
+    embedding_backend: Literal["auto", "hash", "onnx", "none"] = "auto"
     embedding_model_dir: str = "/data/models/multilingual-e5-small"
     embedding_model_base_url: str = "https://huggingface.co/Xenova/multilingual-e5-small/resolve/main"
     embedding_threads: int = 2
