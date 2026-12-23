@@ -1,6 +1,6 @@
 // 화면 5개: 개요, 투자 판단, 직원 업무, 모의 계좌, 뉴스·공시. 모두 조회 전용이다.
 import { useState } from 'react'
-import type { Account, Decision, Employee, EmployeeScore, EquityPoint, Evaluation, Job, News, Order, System, Task } from './api'
+import type { Account, Decision, Employee, EmployeeScore, EquityPoint, Evaluation, ExecutionOverview, Job, News, Order, System, Task } from './api'
 import { EquityChart } from './EquityChart'
 import { label, money, percent, safeUrl, time } from './format'
 import { Card, Load, Status, Synthetic, useGet } from './ui'
@@ -73,7 +73,7 @@ function Decisions({ limit }: { limit: number }) {
                 <span>{label(d.action)}{d.quantity ? ` ${d.quantity.toLocaleString('ko-KR')}주` : ''}</span>
                 <Status code={d.status} />
                 {d.context_snapshot?.data?.synthetic && <Synthetic />}
-                <span className="muted end">{time(d.created_at)}</span>
+                <span className="muted end">{d.as_of ? `과거 재생 · ${time(d.as_of)}` : time(d.created_at)}</span>
               </div>
               <p>{d.rationale}</p>
               <p className="muted">
@@ -232,12 +232,12 @@ export function AccountsPage() {
                 {(orders) => (
                   <div className="scroll">
                     <table>
-                      <thead><tr><th>시각</th><th>종목</th><th>구분</th><th className="num">수량</th><th className="num">체결가</th><th>상태</th><th>거절 이유</th></tr></thead>
+                      <thead><tr><th>시각</th><th>종목</th><th>구분</th><th className="num">체결/주문</th><th className="num">체결가</th><th>상태</th><th>거절 이유</th></tr></thead>
                       <tbody>
                         {orders.map((o) => (
                           <tr key={o.id}>
                             <td>{time(o.created_at)}</td><td>{o.instrument_id}</td><td>{label(o.side)}</td>
-                            <td className="num">{o.quantity.toLocaleString('ko-KR')}</td><td className="num">{money(o.fill_price, account.currency)}</td>
+                            <td className="num">{o.filled_quantity.toLocaleString('ko-KR')}/{o.quantity.toLocaleString('ko-KR')}</td><td className="num">{money(o.fill_price, account.currency)}</td>
                             <td><Status code={o.status} /></td><td className="wrap">{o.reject_reason ?? ''}</td>
                           </tr>
                         ))}
@@ -276,5 +276,63 @@ export function NewsPage() {
         )}
       </Load>
     </Card>
+  )
+}
+
+export function ExecutionPage() {
+  return (
+    <Load<ExecutionOverview> path="/market/execution">
+      {({ available, kill_switch, accounts, orders }) => {
+        if (!available) return <Card title="모의 주문"><p className="muted">모의 주문 서비스가 꺼져 있거나 응답하지 않습니다.</p></Card>
+        const account = (id: string) => accounts.find((a) => a.id === id)
+        return (
+          <>
+            {kill_switch?.engaged && (
+              <p className="notice" role="alert"><b>! 긴급 정지 중입니다.</b> 새 주문을 받지 않습니다. {time(kill_switch.updated_at)} · {kill_switch.reason}</p>
+            )}
+            <Card title="계좌" note="실제 돈이 아닌 모의 주문입니다. 증권사로 주문을 보내지 않습니다.">
+              {accounts.length === 0 ? <p className="muted">등록된 계좌가 없습니다.</p> : (
+                <ul className="list">
+                  {accounts.map((a) => (
+                    <li key={a.id}>
+                      <div className="row">
+                        <b>{a.name}</b><span>{label(a.mode)}</span>
+                        <Status code={a.blocked_reason ? 'blocked' : 'open'} />
+                        {a.allow_synthetic && <Synthetic />}
+                      </div>
+                      <p>현금 {money(a.cash, a.currency)} <span className="muted">/ 시작 {money(a.initial_cash, a.currency)}</span></p>
+                      {a.positions.map((p) => (
+                        <p key={p.instrument_id}>{p.instrument_id} {p.quantity.toLocaleString('ko-KR')}주 <span className="muted">· 평균 단가 {money(p.avg_price, a.currency)}</span></p>
+                      ))}
+                      {a.blocked_reason && <p className="error">✕ {a.blocked_reason}</p>}
+                      {a.reconciled_at && <p className="muted">마지막으로 장부가 일치한 시각 {time(a.reconciled_at)}</p>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+            <Card title="최근 주문">
+              {orders.length === 0 ? <p className="muted">주문이 없습니다.</p> : (
+                <div className="scroll">
+                  <table>
+                    <thead><tr><th>시각</th><th>계좌</th><th>종목</th><th>구분</th><th className="num">체결/주문</th><th className="num">평균 체결가</th><th>상태</th><th>이유</th></tr></thead>
+                    <tbody>
+                      {orders.map((o) => (
+                        <tr key={o.id}>
+                          <td>{time(o.created_at)}</td><td>{account(o.account_id)?.name ?? '–'}</td><td>{o.instrument_id}</td><td>{label(o.side)}</td>
+                          <td className="num">{o.filled_quantity.toLocaleString('ko-KR')}/{o.quantity.toLocaleString('ko-KR')}</td>
+                          <td className="num">{o.avg_fill_price === null ? '–' : money(o.avg_fill_price, account(o.account_id)?.currency ?? 'KRW')}</td>
+                          <td><Status code={o.status} /></td><td>{o.error ?? o.violations.map((v) => v.message).join(', ')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          </>
+        )
+      }}
+    </Load>
   )
 }

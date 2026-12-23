@@ -1,7 +1,8 @@
-// 화면 개발용 가짜 core 서버 (127.0.0.1:8001). DB·Docker 없이 화면을 확인할 때만 쓴다. 모든 값은 지어낸 것이다.
+// 화면 개발용 가짜 core 서버 (127.0.0.1:8001, MOCK_PORT로 변경). DB·Docker 없이 화면을 확인할 때만 쓴다. 모든 값은 지어낸 것이다.
 // 실행: npm run mock (비밀번호 mock). BROKEN=1이면 분석 서비스 장애를 흉내 낸다.
 import { createServer } from 'node:http'
 
+const port = Number(process.env.MOCK_PORT ?? 8001)
 const now = Date.now()
 const ago = (hours) => new Date(now - hours * 3600_000).toISOString()
 const account = (id, name, extra) => ({
@@ -26,13 +27,26 @@ const routes = {
     { id: 't1', employee_id: 'market-analyst', title: '장 마감 시황 정리', status: 'succeeded', origin: 'schedule', run_mode: 'normal', result: '[가짜] 지수는 보합.\n반도체 업종이 강세였다.', error: null, created_at: ago(2) },
     { id: 't2', employee_id: 'risk-manager', title: '기억 후보 검증', status: 'failed', origin: 'employee', run_mode: 'replay', result: null, error: 'provider timeout', created_at: ago(3) },
   ],
-  '/decisions': [decision('d1', 'BUY', 'executed'), decision('d2', 'SELL', 'proposed', { reviewer_id: null, review_note: null }), decision('d3', 'WAIT', 'recorded', { quantity: null })],
+  '/decisions': [decision('d1', 'BUY', 'executed'), decision('d2', 'SELL', 'proposed', { reviewer_id: null, review_note: null }), decision('d3', 'WAIT', 'recorded', { quantity: null }),
+    decision('d4', 'ADD', 'submitted', { mode: 'execution' }), decision('d5', 'BUY', 'shadowed', { mode: 'execution' })],
   '/evaluations': [{ decision_id: 'd1', horizon_days: 7, status: 'evaluated', price_return: '0.031', market_return: '0.012', hit: true }],
   '/evaluations/summary': { employees: [{ employee_id: 'cio', horizon_days: 7, evaluated: 12, directional: 9, hit_rate: 0.5556, avg_directional_return: 0.0121, market_compared: 8, avg_directional_excess_return: -0.0034 }], reviewers: [] },
   '/market/paper-accounts': [account('a1', '모멘텀 전략'), account('a2', '새 계좌', { equity: '10000000', cash: '10000000', return: '0', positions: [], performance: {}, allow_synthetic: false })],
   '/market/paper-accounts/a1/equity': { points }, '/market/paper-accounts/a2/equity': { points: [] },
-  '/market/paper-accounts/a1/orders': [{ id: 'o1', instrument_id: 'XKRX:005930', side: 'buy', quantity: 120, status: 'filled', fill_price: '66500', reject_reason: null, created_at: ago(30) }, { id: 'o2', instrument_id: 'XKRX:000660', side: 'buy', quantity: 900, status: 'rejected', fill_price: null, reject_reason: 'insufficient cash', created_at: ago(31) }],
+  '/market/paper-accounts/a1/orders': [{ id: 'o1', instrument_id: 'XKRX:005930', side: 'buy', quantity: 120, filled_quantity: 120, status: 'filled', fill_price: '66500', reject_reason: null, created_at: ago(30) }, { id: 'o2', instrument_id: 'XKRX:000660', side: 'buy', quantity: 900, filled_quantity: 0, status: 'rejected', fill_price: null, reject_reason: 'insufficient cash', created_at: ago(31) }],
   '/market/paper-accounts/a2/orders': [],
+  '/market/execution': {
+    available: true, kill_switch: { engaged: true, actor: 'ceo', reason: '[가짜] 점검', updated_at: ago(1) },
+    accounts: [
+      { id: 'e1', name: '모의 계좌 1', mode: 'broker_mock', currency: 'KRW', initial_cash: '10000000', cash: '8999349.925', allow_synthetic: true, blocked_reason: null, reconciled_at: ago(0.1), positions: [{ instrument_id: 'XKRX:005930', quantity: 15, avg_price: '66533.25' }] },
+      { id: 'e2', name: '검증 계좌', mode: 'shadow', currency: 'USD', initial_cash: '5000', cash: '5000', allow_synthetic: false, blocked_reason: 'reconciliation mismatch: XNAS:AAPL: ledger 0, broker 1', reconciled_at: null, positions: [] },
+    ],
+    orders: [
+      { id: 'i1', account_id: 'e1', instrument_id: 'XKRX:005930', side: 'buy', quantity: 15, filled_quantity: 15, avg_fill_price: '66533.25', status: 'filled', violations: [], error: null, created_at: ago(2) },
+      { id: 'i2', account_id: 'e1', instrument_id: 'XKRX:000660', side: 'buy', quantity: 9000, filled_quantity: 0, avg_fill_price: null, status: 'rejected', violations: [{ code: 'max_order_amount', message: '1809000.00 exceeds 1000000.00' }], error: null, created_at: ago(3) },
+      { id: 'i3', account_id: 'e1', instrument_id: 'XKRX:000660', side: 'buy', quantity: 5, filled_quantity: 0, avg_fill_price: null, status: 'not_at_broker', violations: [], error: 'submission not confirmed; not resent', created_at: ago(4) },
+    ],
+  },
   '/market/news': [{ id: 'n1', kind: 'disclosure', title: '[가짜] 단일판매·공급계약 체결', url: 'https://example.com/1', publisher: 'DART', category: 'contract', instrument_ids: ['XKRX:005930'], published_at: ago(20), date_only: true, synthetic: true }, { id: 'n2', kind: 'news', title: '[가짜] 위험한 링크 확인용', url: 'javascript:alert(1)', publisher: '예시 언론', category: null, instrument_ids: ['XNAS:AAPL'], published_at: ago(4), date_only: false, synthetic: true }],
   '/market/jobs': [{ id: 'j1', kind: 'daily_pipeline', status: 'succeeded', error: null, created_at: ago(1), finished_at: ago(1) }, { id: 'j2', kind: 'ingest_news', status: 'failed', error: 'opendart: HTTP 500', created_at: ago(6), finished_at: ago(6) }],
 }
@@ -50,4 +64,4 @@ createServer(async (req, res) => {
   if (path === '/session') return send(200, { role: 'viewer' })
   if (process.env.BROKEN && path.startsWith('/market')) return send(502, { detail: { code: 'upstream_error' } })
   return routes[path] ? send(200, routes[path]) : send(404, { detail: { code: 'not_found' } })
-}).listen(8001, '127.0.0.1', () => console.log('mock core: http://127.0.0.1:8001 (password: mock)'))
+}).listen(port, '127.0.0.1', () => console.log(`mock core: http://127.0.0.1:${port} (password: mock)`))

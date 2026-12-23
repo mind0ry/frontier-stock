@@ -62,6 +62,7 @@ export interface Decision {
   context_snapshot: { data?: { synthetic?: boolean } | null }
   reviewer_id: string | null
   review_note: string | null
+  as_of: string | null
   created_at: string
 }
 
@@ -118,6 +119,7 @@ export interface Order {
   instrument_id: string
   side: string
   quantity: number
+  filled_quantity: number
   status: string
   fill_price: string | null
   reject_reason: string | null
@@ -144,4 +146,38 @@ export interface Job {
   error: string | null
   created_at: string
   finished_at: string | null
+}
+
+export interface ExecutionAccount {
+  id: string
+  name: string
+  mode: string
+  currency: string
+  initial_cash: string
+  cash: string
+  allow_synthetic: boolean
+  blocked_reason: string | null
+  reconciled_at: string | null
+  positions: { instrument_id: string; quantity: number; avg_price: string }[]
+}
+
+export interface ExecutionOrder {
+  id: string
+  account_id: string
+  instrument_id: string
+  side: string
+  quantity: number
+  filled_quantity: number
+  avg_fill_price: string | null
+  status: string
+  violations: { code: string; message: string }[]
+  error: string | null
+  created_at: string
+}
+
+export interface ExecutionOverview {
+  available: boolean
+  kill_switch: { engaged: boolean; actor: string; reason: string; updated_at: string } | null
+  accounts: ExecutionAccount[]
+  orders: ExecutionOrder[]
 }

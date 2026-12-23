@@ -2,11 +2,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useState } from 'react'
 import { ApiError, get, login, logout } from './api'
-import { AccountsPage, DecisionsPage, NewsPage, Overview, TasksPage } from './pages'
+import { AccountsPage, DecisionsPage, ExecutionPage, NewsPage, Overview, TasksPage } from './pages'
 
 const PAGES = {
   overview: ['개요', Overview], decisions: ['투자 판단', DecisionsPage], tasks: ['직원 업무', TasksPage],
-  accounts: ['모의 계좌', AccountsPage], news: ['뉴스·공시', NewsPage],
+  accounts: ['모의 계좌', AccountsPage], execution: ['모의 주문', ExecutionPage], news: ['뉴스·공시', NewsPage],
 } as const
 type PageId = keyof typeof PAGES
 

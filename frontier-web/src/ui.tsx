@@ -22,8 +22,9 @@ export function Load<T>({ path, empty, children }: { path: string; empty?: strin
 
 const TONES: Record<string, [string, string]> = {
   succeeded: ['good', '✓'], executed: ['good', '✓'], approved: ['good', '✓'], filled: ['good', '✓'],
+  open: ['good', '✓'], blocked: ['bad', '✕'], broker_rejected: ['bad', '✕'], not_at_broker: ['bad', '✕'],
   failed: ['bad', '✕'], execution_failed: ['bad', '✕'], rejected: ['plain', '✕'],
-  running: ['plain', '▶'], proposed: ['warn', '!'],
+  running: ['plain', '▶'], submitted: ['plain', '▶'], proposed: ['warn', '!'],
 }
 
 export function Status({ code }: { code: string }) {

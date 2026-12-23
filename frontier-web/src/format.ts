@@ -29,8 +29,10 @@ export function safeUrl(url: string): string | undefined {
 
 const LABELS: Record<string, string> = {
   BUY: '매수', ADD: '추가 매수', HOLD: '보유', SELL: '매도', WAIT: '관망', buy: '매수', sell: '매도',
-  proposed: '검토 대기', approved: '승인', rejected: '거절', executed: '모의 체결', execution_failed: '체결 실패', recorded: '기록만',
-  queued: '대기', running: '진행 중', succeeded: '완료', failed: '실패', cancelled: '취소', filled: '체결',
+  proposed: '검토 대기', approved: '승인', rejected: '거절', submitted: '주문 진행 중', shadowed: '검증만 함', executed: '모의 체결', execution_failed: '체결 실패', recorded: '기록만',
+  accepted: '접수', submitting: '전송 중', partially_filled: '일부 체결', broker_rejected: '증권사 거절', not_at_broker: '전송 안 됨',
+  broker_mock: '모의 체결 계좌', shadow: '검증 전용 계좌', open: '정상', blocked: '매수 차단',
+  queued: '대기', pending: '다음 장 대기', running: '진행 중', succeeded: '완료', failed: '실패', cancelled: '취소', filled: '체결',
   ceo: 'CEO 지시', schedule: '정기', event: '시장 이벤트', employee: '직원 요청',
   disclosure: '공시', news: '뉴스',
   earnings: '실적', risk: '위험', capital: '자본', contract: '계약', structure: '지배구조', management: '경영진',
