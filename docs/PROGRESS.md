@@ -11,8 +11,8 @@
 | 항목 | 값 |
 |---|---|
 | 상태 | `IDLE` |
-| 작업자 | - |
-| 머신 | - |
+| 작업자 | - (마지막: Claude Code) |
+| 머신 | Mac |
 | 시작 시각 (KST) | - |
 | 작업 범위 (저장소/파일) | - |
 
@@ -25,17 +25,17 @@
 
 ## 1. 현재 스냅샷 (매 세션 종료 시 갱신)
 
-- **현재 단계**: Phase 1 거의 완료, Phase 2·3 기반 구현, Phase 4 일부, Phase 7 모의 주문 절반 (Windows Docker에서 통합 테스트·주요 E2E 통과)
-- **마지막 갱신**: 2026-12-23, Claude Code (Windows)
-- **한 줄 요약**: 이벤트 분석 → AI 판단 제안 → 결과 공개·복기 → 다른 기간에서 교훈 재확인까지 mock AI로 이어진다. 확인된 교훈만 기억 후보가 되고, 모델 학습 종료일 이전의 재생 판단은 참고용으로 따로 집계한다. 모니터링·화면 작업은 사용자 지시로 보류 중이다. KIS·OpenDART·경제지표 키와 Telegram 개인 사용자 ID는 확인 대기다.
-- **다음 작업**: `docs/NEXT_TASK.md` (방향: 실제 수집과 규칙 매매 먼저, AI 모델은 보류)
+- **현재 단계**: Phase 2 국내·미국 공시·재무 적재, Phase 3 CSV 일봉 적재와 AI 포함 재생 비교(지수·정량·AI·정량+AI), Phase 5 새 서버용 덤프 예행연습을 확인했다. 실제 시세 검증, 실제 AI, 서버 전환은 남아 있다.
+- **마지막 갱신**: 2026-12-23, Claude Code (Mac)
+- **한 줄 요약**: 요청 한 번으로 네 계좌를 같은 과거 구간에서 비교하는 기능을 추가하고 격리 Compose에서 worker 강제 종료까지 확인했다(합성 시세·mock AI라 성과 수치에는 의미가 없음). 코덱스 작업분과 이번 변경은 아직 커밋하지 않았다.
+- **다음 작업**: `docs/NEXT_TASK.md`에 따라 사용 권한이 있는 실제 일봉 CSV 또는 KIS 일봉으로 재생 비교를 검증한다.
 - **이어받을 때**: `docs/HANDOFF.md` 먼저 읽기
 - **Docker가 있으면 할 일**: §3에 남은 항목
 - **사용자 할 일**: `docs/USER_ACTIONS.md`
 
 ### 전체 진행률 (대략적 추정, 매 세션 갱신)
 
-**전체: 구현 기준 약 70% / 검증 기준 약 56%** (2026-12-23)
+**전체: 구현 기준 약 71% / 검증 기준 약 60%** (2026-12-23)
 
 - 단계 비중은 작업량 추정치다(실측 아님). 구현 = 코드 작성 완료(검증 대기 포함), 검증 = Docker/DB에서 실제 확인 완료.
 - 진행률 = Σ(단계 비중 × 단계 내 완료율). 단계 내 완료율은 ROADMAP 작업 단위 기준으로 어림한다.
@@ -44,20 +44,20 @@
 |---|---|---|---|---|
 | 0 통합 환경·기반 | 5% | 95% | 94% | Git·내부 인증 완료, Mac에서 빈 볼륨 첫 기동·DB 격리와 앱 ARM64 빌드 확인 |
 | 1 MEMORY·CORE 기본 | 15% | 98% | 85% | 1-A~G, 문서·지식 그래프·기억 통합·ONNX 자동 선택. 한국어 문서 평가·재임베딩·ARM64 추론 확인 |
-| 2 ANALYTICS 수집 | 15% | 92% | 51% | 시세·공시·뉴스·재무·경제지표·주식 수 어댑터. SEC 실제 확인, KIS·OpenDART·경제지표·배당 자동 수집·장중 시세 남음 |
-| 3 전략 연구·PAPER/REPLAY | 15% | 98% | 80% | 백테스트(시장 상태별 성과·부분 체결)·워크포워드·전략 4종·시장 상태·스크리닝·평가액·ETF 비교·가치평가·현금배당·replay. 실제 배당 자료·손실 한도(U6) 남음 |
+| 2 ANALYTICS 수집 | 15% | 94% | 64% | 실제 SEC·OpenDART 38종목과 대량 재무·공시 저장 옵션. 실제 시세·경제지표·배당 자동 수집·장중 시세 남음 |
+| 3 전략 연구·PAPER/REPLAY | 15% | 99% | 88% | 백테스트·워크포워드·공시 전략, 규칙 전략 비교, AI 포함 재생 비교와 CSV 일봉 적재 확인. 실제 시세·배당·손실 한도(U6) 남음 |
 | 4 AI 연동·학습·Telegram | 15% | 56% | 46% | AI 답변의 판단 제안 변환·사후 평가·복기·교훈 재확인(mock AI로 확인), 학습 루프, 기억(시점별 상태)·문서·관계·시장 자료 컨텍스트, 회의, 정책. 실제 공급자·Telegram 남음 |
-| 5 통합 운영·이전 | 10% | 29% | 22% | DB 백업·복원, Restic 보관, 서비스 토큰 교체·복구 검증. 운영 백업 저장 위치와 서버 이전 남음 |
+| 5 통합 운영·이전 | 10% | 35% | 30% | DB 백업·복원, 새 서버용 빈 DB 복원 예행연습, Restic 로컬 보관, 토큰 교체. 원격 백업·실서버 이전 남음 |
 | 6 WEB·모니터링 | 10% | 37% | 30% | 지표·경고 규칙·Grafana 대시보드, CEO 조회 화면(가짜 데이터로 브라우저 확인). 통합 실행 화면·알림 전송 남음 |
 | 7 EXECUTION mock/shadow | 10% | 71% | 68% | 위험 검증(거래량·총손실·호가 단위 포함)·부분 체결과 당일 만료·중복 차단·장애 복구·계좌 대조와 core 판단 연동을 시뮬레이션 증권사로 확인. 증권사 모의 API, 실제 계좌 읽기(SHADOW) 남음 |
 | 8 제한적 LIVE | 5% | 0% | 0% | 사용자 승인 전 착수 불가 |
 
 | 서비스 | 대략 진행 | 상태 |
 |---|---|---|
-| frontier-stock (운영) | 61% | 통합 Compose 11개 서비스, 모니터링 4개, 백업·복원·Restic, 신규 DB 준비 검사·토큰 교체 |
-| frontier-memory | 70% | 기억·문서·지식 그래프·기억 통합, ONNX 자동 선택·한국어 검색 평가 |
+| frontier-stock (운영) | 64% | 통합 Compose, DBeaver 로컬 조회, 새 서버용 덤프 복원, Restic, 신규 DB 준비 검사·토큰 교체 |
+| frontier-memory | 71% | 기억·문서·지식 그래프·기억 통합, ONNX 한국어 검색 및 실제 OpenDART 참고 문서 첨부 |
 | frontier-core | 74% | 직원·업무·이벤트·판단·학습·정책·시장 자료와 가치평가 첨부·CEO 로그인. Telegram·실제 AI 미구현 |
-| frontier-analytics | 89% | 데이터 수집·가격 조정·주식 수·가치평가·배당·시장 ETF·백테스트·모의투자·replay·작업 큐 |
+| frontier-analytics | 92% | 국내·미국 데이터 수집, CSV 일봉, 가격 조정·가치평가, 백테스트, 공시 전략과 규칙 전략 자체 모의 비교 |
 | frontier-web | 45% | CEO 조회 화면 6개. 가짜 데이터로 넓은 화면·휴대폰 폭·로그인·로그아웃 확인 |
 | frontier-execution | 65% | 모의 전용. 주문 의도·위험 정책·시뮬레이션 증권사·대조·긴급 정지·감사 기록, core 판단 연동과 결과 이벤트 |
 
@@ -100,7 +100,8 @@
 | core: 업무 실행 시 관련 문서·지식 그래프 관계를 참고 자료로 첨부(외부 데이터 구역 분리, replay는 as_of까지) | 구현됨(검증 대기) |
 | core: 투자 판단 사후 평가(7일·30일)와 직원·검토자별 집계 | 구현됨(검증 대기) |
 | analytics: 뉴스·공시 수집(제목·링크), 종목 연결, 중복 제거·사건 묶음, 관심 종목 이벤트 → core 업무 | 구현됨(검증 대기) |
-| analytics: 한국투자증권 일봉·종목 마스터, OpenDART 공시, RSS 어댑터와 연결 점검 명령 | 구현됨(키 검증 대기, 종목 마스터만 실제 파일로 확인) |
+| analytics: OpenDART 과거 날짜 구간과 공시 반응 전략 | Mac Docker DB에서 합성 시세 매매와 실제 OpenDART 두 종목의 원공시·정정·공개일 확인. 실제 일봉 매매 T48 대기 |
+| analytics: 한국투자증권 일봉·종목 마스터, OpenDART 공시, RSS 어댑터와 연결 점검 명령 | OpenDART 실제 읽기 점검 통과. KIS 종목 마스터 실제 파일 확인, 일봉은 키 대기 |
 | analytics: momentum v1, mean_reversion v1 전략 | 구현됨(단위 테스트 통과, 실제 데이터 검증 대기) |
 | analytics: 액면분할·병합·권리락 비율 추출, 읽을 때 적용(이벤트·Market Context·백테스트·전략·벤치마크), 모의 계좌 수량 조정 | 구현됨(검증 대기) |
 | analytics: 워크포워드 디플레이티드 샤프·확률적 샤프 | 구현됨(단위 테스트 통과) |
@@ -153,7 +154,7 @@
 - [x] 파이프라인 기반 (종목·정규화·품질·레지스트리·합성 공급자·배치 수집)
 - [x] 이벤트 감지 → outbox → core `POST /api/v1/events` → 업무 — 통합 확인 2026-12-22
 - [ ] 실제 공급자 (국내 1, 미국 1) — 국내(KIS) 어댑터 구현, 미국(KIS) 어댑터 구현, 키로 실검증 대기 T35·T40
-- [x] 뉴스·공시 수집, 중복 제거 — 기본 동작 확인, 남은 확인 T36
+- [x] 뉴스·공시 수집, 중복 제거 — 2026-12-23 실제 공시 중요 업무 3건 및 중복 수집 0건 확인(T36)
 - [x] 정기 수집 작업 (analytics 일정 → 작업 큐) — 통합 확인 2026-12-22
 
 ### Phase 3 — 전략 연구 및 PAPER/REPLAY
@@ -163,6 +164,7 @@
 - [x] 워크포워드·미사용 구간 검증 — 통합 확인 2026-12-22
 - [x] replay: 과거 이벤트 재생 → core 가상 시각 업무 — 통합 확인 2026-12-22
 - [x] 다종목 백테스트·전략별 다계좌 비교·성과 지표 — 통합 확인 2026-12-22
+- [x] 공시 반응 전략과 OpenDART 과거 날짜 구간 수집 — 2026-12-23 합성 시세 모의매매와 실제 공시 수집 확인. 실제 일봉 매매는 T48
 - [x] 모의 계좌의 시장 ETF 비교 — Mac Docker analytics 테스트 DB 확인 2026-12-22
 - [x] 시점 기준 유통 주식 수와 가치평가, 현금배당 — Mac Docker 통합 테스트 확인 2026-12-22
 - [x] 장기 작업 큐 (`POST /api/v1/jobs` 202 + worker) — 강제 종료 복구 확인 2026-12-23
@@ -184,18 +186,18 @@
 | ID | 대상 | 실행 명령 | 기대 결과 |
 |---|---|---|---|
 | T34 | 판단 평가 | 7일 이상 지난 판단이 있는 DB에서 `POST :8001/api/v1/evaluations/run` → `GET /summary?include_synthetic=true` | 평가 기록 생성, worker 로그에 1시간마다 실행. 합성 데이터는 기본 집계에서 제외 |
-| T35 | 실제 공급자 키 점검 | `.env`에 키 입력 후 `docker compose -f compose.yaml -f compose.local.yaml run --rm analytics python -m frontier_analytics.check_providers` (Docker 없이: `frontier-analytics`에서 `PYTHONPATH=src uv run python -m frontier_analytics.check_providers --env-file ../.env`) | kis·opendart `[정상]`, 키 값은 출력되지 않음. 삼성전자 최근 일봉을 증권사 화면과 대조 |
-| T36 | 공시 → 업무 | 종목 수집(provider=kis) → `POST :8002/api/v1/jobs` {"kind":"ingest_news","params":{"provider":"opendart","instrument_ids":["XKRX:005930"],"lookback_days":3}} → `GET :8002/api/v1/news` | 공시 목록 저장, 중요 공시가 있으면 company-analyst 업무 1건. 재실행해도 늘지 않음 |
+| T35 | KIS 키 점검 (OpenDART는 실제 연결 확인) | `.env`에 KIS 키 입력 후 `frontier-analytics`에서 `PYTHONPATH=src uv run --locked python -m frontier_analytics.check_providers --env-file ../.env --provider kis` | kis `[정상]`, 키 값은 출력되지 않음. 삼성전자 최근 일봉을 증권사 화면과 대조 |
 | T37 | 실제 일봉 이력 | `ingest_daily_bars`(provider=kis)로 1년치 수집 → `GET /ingestion/runs/{id}` | `issues`에 `missing_sessions` 경고 없음(130일 단위 분할 확인). 있으면 거래정지·임시 휴장인지 대조. 거래정지일은 rows_rejected로 기록 |
 | T38 | 실제 액면분할 | KIS로 분할 이력이 있는 종목을 분할일 전후로 수집(예: 삼성전자 2018-05-04 전후, `ingest_daily_bars` 2018-04-01~2018-06-30) → `GET /instruments/{id}/context?as_of=2018-05-31T00:00:00Z` | price_adjustments에 2018-05-04, ratio 0.02. 그날 price_jump 이벤트 없음 |
 | T40 | KIS 미국 실제 일봉 (SEC 공시 시각은 확인함) | 키로 T35 연결 점검 → 미국 전략 계좌 등록 후 일일 작업 | Apple·SPY 저장, 마지막 거래일이 미국 시장과 일치 |
-| T41 | OpenDART 실제 재무·주식 수 (SEC는 확인함) | `ingest_financials`(opendart, 삼성전자와 보통주 단일 회사) → 재무와 Market Context 조회 | 주요 계정과 주식 수가 같은 접수번호의 공시와 일치. 복수 종류 회사는 보통주 시가총액만 표시 |
+| T41 | 실제 OpenDART 재무와 시세 결합 | 삼성전자·SK하이닉스의 재무와 주식 수 값은 확인했다. KIS 일봉을 수집한 뒤 Market Context 조회 | 복수 종류 회사는 보통주 시가총액만 반환하고 보통주 단일 회사는 전체 시가총액을 반환 |
 | T42 | 실제 경제지표 (합성 데이터와 업무 첨부는 확인함) | `ingest_macro`(ecos, fred) → `GET /macro` → CEO 업무로 "XKRX:005930 분석" 등록 | 값이 한국은행·FRED 화면과 일치. 업무 결과 `result_meta`에 market_status·macro_status ok |
 | T43 | CEO 화면 통합 실행 (가짜 데이터로 6개 화면·휴대폰 폭·로그인·로그아웃은 확인함) | 통합 실행 http://127.0.0.1:8080 에서 `CEO_PASSWORD`로 로그인. 어두운 모드도 확인 | 화면 깨짐·콘솔 오류 없음. 로그인 상태에서 POST 요청은 403 |
 | T44 | 실제 배당 자료 | 배당락일·지급일·주당 현금액이 모두 공식 확인된 종목을 선택해 `PUT /api/v1/instruments/{id}/dividends/{ex_date}` → 테스트 백테스트·모의 계좌 실행 | 공시와 지급액·시점이 일치하고, 배당락 전 보유분에 한 번 지급 |
 | T45 | 운영 Restic 목적지 | U8 이후 `make backup-archive BACKUP=<검증된 백업>` → 대상 저장소에서 새 디렉터리에 `restic restore --verify` → `make restore-verify` | 세 덤프·역할 파일이 원본과 일치 |
 | T46 | 지연 임베딩을 실제 모델로 | ONNX 모델이 있는 통합 환경에서 172쪽 안팎 PDF를 `defer_embedding=true`로 등록 → 채워지는 동안 검색 요청 시간 측정 | 등록은 본문 추출 시간만 걸림, `pending_chunks`가 0이 됨, 검색이 눈에 띄게 느려지지 않음 |
 | T47 | 다음 장 시가 체결 전체 흐름 | 통합 환경에서 장 마감 뒤 판단 승인·실행(`submitted`) → 다음 거래일 `daily_pipeline` 실행 → 1시간 안에 `GET /api/v1/decisions/{id}` 확인 | 다음 거래일 시가에 슬리피지를 더한 값으로 체결되고 판단이 `executed`가 됨 |
+| T48 | 실제 공시·일봉 연결 전략 | 엑셀세라퓨틱스·지슨의 원공시·정정·공개일 수집은 확인했다. KIS 일봉 또는 사용 권한을 확인한 원주가 CSV를 확보한 뒤 `strategy=capital_raise_pause` 백테스트와 같은 기간 재생 모의 계좌를 검증한다 | 정정은 대기 기간을 연장하지 않음. 수집 범위와 누락 구간 경고 확인, 동일 일봉에서 백테스트·모의 계좌의 신호 일치 |
 
 ---
 
@@ -212,7 +214,7 @@
 | R8 | CEO 화면은 조회 전용 쿠키를 쓴다. CEO 비밀번호·core 서비스 토큰을 바꾸면 기존 로그인은 무효 | 서비스 토큰 교체·복구 검증 완료. 화면 쓰기 기능 도입 전 추가 인증 설계 |
 | R23 | 검증 업무 결과(AI 텍스트)는 자동으로 승인/거절되지 않는다 — 최종 결정은 API 호출(CEO 또는 risk-manager 이름으로) | 실제 AI 도입 후 구조화 출력으로 자동 권고 반영 검토 |
 | R25 | 백업 중에도 API 쓰기는 가능 (worker만 정지) → 서비스 간 완전한 일관 스냅샷은 아님 | 서버 이전 시 API도 정지하는 절차 추가 |
-| R26 | replay 이벤트는 한꺼번에 outbox에 들어가므로 core 업무가 대량 생성될 수 있음 (직원별 대기 상한 50에서 거절) | 소량 구간부터 실행, 필요 시 재생 속도 제어 추가 |
+| R26 | `/replay/runs`의 이벤트는 한꺼번에 outbox에 들어가므로 core 업무가 대량 생성될 수 있음 (직원별 대기 상한 50에서 거절) | 재생 비교(`/replay-comparisons`)는 하나씩 처리해 해당 없음(2026-12-23). `/replay/runs`는 소량 구간만 실행 |
 | R27 | 문서 수집은 OCR 미지원(스캔 PDF 거절), 원문 HTML 전체를 저장하지 않고 추출 텍스트만 저장 | 필요 시 원본 파일 저장소 추가 (라이선스 확인) |
 | R24 | 워크포워드는 단일 종목 대상. 시도 횟수 보정(디플레이티드 샤프)은 한 번의 실행 안에서 시도한 조합만 반영하고, 여러 번 나눠 실행한 시도는 모름 | 실행 이력 전체의 시도 수 집계는 후속 |
 | R9 | Windows 콘솔 한글 깨짐 | `PYTHONIOENCODING=utf-8` |
@@ -226,7 +228,7 @@
 | R31 | 판단 평가와 모의 계좌 시장 비교는 같은 거래일·출처의 ETF 일봉을 사용한다. 각 평가 시점에 ETF 일봉이 없으면 비교값은 비어 있다. 두 비교 모두 배당 미반영 | 일일 작업이 기준 ETF를 함께 수집. 배당 총수익률은 R38 |
 | R32 | 정기 일정은 `calendar`를 지정해야 휴장일을 건너뛴다(core `daily-market-review`는 XKRX 지정됨). 임시 휴장처럼 exchange_calendars에 아직 없는 휴일이나 core가 analytics에 연결하지 못한 때에는 그대로 실행된다 | 라이브러리를 주기적으로 갱신. 달력에 없는 휴장일은 `missing_sessions` 경고로 드러남 |
 | R33 | 참고 자료 구역 분리는 지시 주입 위험을 줄일 뿐 막지 못함 | AI 직원에게 주문 권한을 주지 않는 원칙 유지 |
-| R34 | KIS·OpenDART·RSS의 저장·이용 조건과 KIS 호출 한도를 공식 약관으로 확인하지 못함 (`verified=false`) | 키 발급 시 약관 확인 후 ProviderInfo 갱신. 재배포 금지 |
+| R34 | OpenDART 공식 약관·활용 안내를 확인했고 공개 제목·링크·주요 재무 값만 로컬 검색용으로 저장한다. 공급자별 재배포·실전 매매 이용과 KIS 호출 한도는 미확인 | 도입 범위를 넓히기 전에 이용 조건 확인. [OpenDART 이용약관](https://opendart.fss.or.kr/intro/terms.do) |
 | R35 | 가격 조정은 KIS 수정주가 종가로 역산한 값이라 반올림 오차 이내의 작은 조정은 놓칠 수 있음. 공급자가 나중에 정정한 조정을 지우지는 않음 | T38로 실제 분할 검증 |
 | R36 | KIS 토큰을 프로세스별로 보관(API·worker 각각 발급)해 재시작을 반복하면 발급 제한에 걸릴 수 있음 | 작업 재시도로 회복. 잦으면 공유 보관 방식 검토 |
 | R37 | 뉴스의 종목 연결은 제목 속 이름 일치라 세 글자 미만 종목명은 놓치고, 일반 단어와 같은 이름은 잘못 연결될 수 있음 | 실제 기사로 정확도 측정 후 별칭·제외어 추가 |
@@ -265,6 +267,46 @@
 - 미실행/실패와 사유 (→ 테스트 대기 ID):
 - 남은 일 / 다음 세션에게:
 ```
+
+### 2026-12-23 — Claude Code (Mac) — AI 포함 재생 비교 (지수·정량·AI·정량+AI)
+- 이어받음: Codex가 21:58에 "인수인계 정리 및 커밋·푸시"로 잠금을 건 뒤 중단했다. 코드 작업은 끝나 있었고 커밋은 없었다. 시작 시 core 131, analytics 189 통과(기록의 184와 다름, 189가 맞음).
+- 한 일(core): `POST/GET /api/v1/replay-comparisons`, `/{id}/cancel`. worker가 단계별로 진행한다. 판단 계좌 연결에 재생 실행 범위를 넣어 다른 재생과 섞이지 않는다. 마이그레이션 0013.
+- 한 일(analytics): `POST /api/v1/replay/decision-comparisons`(계좌·이벤트 준비), `GET /paper/accounts/{id}/signals/{종목}`(규칙 신호), 종목 context의 `data_source`. DB 변경 없음.
+- 검증: core 138, analytics 193 통과, ruff 통과. `replay_e2e.py`(40초, 이벤트 8건, 도중 core-worker 강제 종료 후 완료), `worker_recovery.py`(52초), `execution_e2e.py`(66초), 운영 스크립트 단위 테스트 8개 통과. 지수 계좌는 합성 공급자에 ETF가 없어 통합 테스트로만 확인했다.
+- Mac 로컬 스택에 core 0013을 적용했다. 적용 전후 업무 71건, 공시 7,776건, 재무 453건이 같다.
+- 하지 않은 일: 실제 시세·실제 AI로 비교, 커밋·푸시.
+
+### 2026-12-23 — Codex (Mac) — 38종목 자료 확대·자체 모의 비교·CSV 시세
+- 데이터: 국내 30종목의 OpenDART 공시 5,528건·재무 360건과 미국 8종목의 SEC 공시 2,248건·재무 93건을 저장했다. 국내 12개는 2026년 완료된 날짜의 공시를 채웠고 18개는 12월 공시 및 3년 범위 주요계정을 추가했다. Memory `shared`는 DART 814건과 SEC 1,978건 합계 2,792건이다. 하나금융지주·JP모건 재무에 대한 한국어 ONNX 검색과 출처 링크를 확인했다.
+- 자체 모의: `POST /api/v1/replay/strategy-comparisons`로 같은 자본과 기간에서 규칙 전략을 비교한다. 작업 중단 뒤 계좌를 재사용하며, 같은 시세 출처를 신호·체결·기업행동·평가에 적용한다. CSV 가져오기는 확인한 원주가와 분할 보정 종가를 연구용 출처에 적재한다. 테스트 가격과 시험 계좌는 운영 DB에 적재하지 않았다.
+- 수집 개발: OpenDART 대량 주요계정 수집은 `include_share_counts=false`로 회사별 주식 수 호출을 생략한다. `publish_events=false` 저장 전용 옵션과 공시 페이지 조회를 추가했다. 이번 SEC 첫 수집은 기존 기본값으로 분석 이벤트 159건을 발생시켰고 해당 업무는 MockProvider 흐름을 사용한다.
+- 검증: Analytics 실제 PostgreSQL에서 `pytest -q` 189개 통과(기존 Starlette 경고 1건). `ruff check .`, OpenAPI v1 내보내기, 운영 스크립트 단위 테스트 8개, `git diff --check` 통과. `python3 infra/tests/replay_e2e.py` 통과(31초, 세 규칙 전략 비교 포함), `python3 infra/tests/worker_recovery.py` 통과(50초). 처음 전체 시험에서 내부 `commit` 옵션에 맞지 않는 테스트 대역을 확인해 기존 일반 전략 동작을 단정하는 테스트로 갱신했다.
+- 백업: `backups/20261223T120321Z`를 새 임시 Compose에 실제 복원했고 세 DB의 행 수와 세 API의 `/ready`를 확인했다. 실제 시장 가격을 이용한 매매 성과 검증과 서버 이전은 남았다. 다음 작업은 `docs/NEXT_TASK.md`를 따른다.
+
+### 2026-12-23 — Codex (Mac) — 실자료 적재·자체 모의·DBeaver·덤프 복원
+- 범위: KIS 키 없이 사용자가 요청한 OpenDART 검증, 자체 모의투자, 검색용 Memory 적재와 서버 이전용 덤프를 먼저 진행했다. 검증 종목은 삼성전자·SK하이닉스·현대자동차·기아·NAVER·LG에너지솔루션과 유상증자 원공시·정정을 비교할 엑셀세라퓨틱스·지슨이다.
+- 실제 자료: `ingest_news`로 2026-09-01~12-23의 공시 378건, `ingest_financials` 2년 범위로 재무 64건(유통 주식 수 41건)을 저장했다. 최근 구간 첫 실행에서 공시 업무 3건, 재실행에서 신규 행·업무 0건. 엑셀세라퓨틱스·지슨의 원공시와 정정이 같은 사건이며 과거 공시는 접수 다음 날 0시부터 공개됨을 확인했다. 삼성전자 2025년 사업보고서와 SK하이닉스 2026년 3분기 재무·유통 주식 수를 각각 OpenDART 공식 단일회사·주식총수 API와 대조했다.
+- 메모리: `python3 infra/scripts/seed_dart_memory.py <종목ID...>`로 `shared` 문서 152건(재무 64건과 분류된 공시 88건)을 등록했다. 재실행에서 신규 0건. `multilingual-e5-small` ONNX로 한국어 검색과 과거 `as_of`의 미래 관측 문서 제외를 확인했다. 기업 분석 직원 업무가 문서 3건을 참조했다. 시험용 AI 응답은 dev 경로를 따르며 실전 교훈으로 승격하지 않았다.
+- DBeaver: `compose.local.yaml`의 `127.0.0.1:55430`, `setup_dbeaver.sh`의 읽기 계정으로 세 DB 조회와 쓰기 권한 거부를 검사했다. 사용자 요청에 따라 `frontier_memory`와 `frontier_analytics` 서비스 계정으로 실제 접속을 확인했다. 비밀값은 `.env`에 보관한다.
+- 이전: `backup.sh --quiescent`, `restore.sh --fresh`와 README 절차 추가. `backups/20261223T113853Z`를 새 임시 서버 Compose에 복원해 세 DB의 체크섬·전 테이블 행 수(공시 378·재무 64·문서 152 포함), `/ready` 200 세 건 및 자료 조회를 확인했다. 같은 대상에 `--fresh`를 다시 실행하면 테이블 유무 확인에서 중단했다. 실제 서버 이전은 아직이다.
+- 회귀: `python3 infra/tests/replay_e2e.py` 통과(28초, 합성 시세·가짜 AI로 체결·272일 계좌 비교·복기·교훈 재확인). `python3 infra/tests/execution_e2e.py` 통과(64초, 일반 백업·복원과 행 수 오류 보고 포함). Analytics 테스트 DB로 `.venv/bin/python -m pytest -q` 184개 통과(기존 Starlette 경고 1건), 앱·적재 스크립트 ruff와 운영 단위 테스트 7개, `bash -n`, `git diff --check` 통과.
+- 조치: 처음 기동에 쓴 캐시 이미지에 최신 마이그레이션이 빠져 수집이 대기했다. 최신 이미지로 빌드하고 기존 볼륨에 마이그레이션한 뒤 대기 업무가 완료됐다. 실제 공시에 있던 자회사·종속회사 증자는 모회사 주식의 증자 매매 신호에서 제외하도록 수정했다.
+- 다음: OpenDART 추가 적재 및 재생 실행 묶음. 정기 일정은 활성화하지 않았고 KIS 일봉과 결합하는 가치평가·모의매매(T41·T48)는 키 발급 이후로 남았다.
+
+### 2026-12-23 — Codex (Mac) — OpenDART 실제 연결 점검
+- 사용자 설정: OpenDART 키 입력 완료. KIS는 사용자가 알린 계좌 개설 제한으로 키 발급 대기다.
+- 검증: `frontier-analytics`에서 `PYTHONPATH=src .venv/bin/python -m frontier_analytics.check_providers --env-file ../.env --provider opendart` 실행. 샌드박스에서 `ConnectError`로 실패했고 공식 API 통신을 허용해 재실행하자 정상 종료했다. 유가증권·코스닥 공시 1,360건과 삼성전자 재무 보고서 4건(최근 결산 2026-09-30)을 받았으며, 2건에 유통 주식 수가 포함됐다.
+- 범위: 읽기 점검과 문서 갱신. DB 저장·원문 대조·공시 업무 생성은 T36·T41·T48의 공시 단계에 남았다. KIS 실제 일봉·시세 기반 모의 계좌 검증은 키 발급 후 진행한다. 이번 세션은 운영 환경 업데이트나 정기 일정 활성화를 요청받지 않았다.
+
+### 2026-12-23 — Codex (Mac) — 공시 반응 전략과 날짜 구간 수집
+- 목표: 공시 공개 시점까지의 유상증자 원결정으로 백테스트와 모의 계좌에서 같은 신호를 내고, OpenDART 공시를 과거 날짜 구간으로 채운다.
+- 변경: analytics `news_intelligence/{rules,service,strategy_data}.py`, `providers/opendart.py`, 전략·백테스트·모의 계좌·일일 작업·잡 처리기·OpenAPI v1, 단위·통합 회귀 테스트. 기본 5일은 연구 가정이고, 수집을 확인할 수 없는 구간은 경고한다. 세부 규칙은 DECISIONS 참조.
+- 시작 상태: 작업 트리가 깨끗했고 Mac `HEAD`, 원격 `main`이 모두 `d299b00`이었다. 인수인계의 이전 Windows 커밋 미푸시 표기는 오래되어 바로잡았다. 샌드박스에서 `git pull --ff-only`는 `.git/FETCH_HEAD` 쓰기가 막혔고, 읽기 전용 `git ls-remote origin refs/heads/main`으로 일치 여부를 확인했다.
+- 검증: `frontier-analytics`에서 `docker compose --profile test up -d --wait test-db` 후 전용 URL(`postgresql://test:test@127.0.0.1:55434/test`)을 `ANALYTICS_TEST_DATABASE_URL`로 설정했다. `uv run --locked pytest -q`는 수정 전 175개, 수정 후 **184개 통과**. `ruff check .`, `PYTHONPATH=src .venv/bin/python -m frontier_analytics.export_openapi`, `.venv/bin/alembic upgrade head --sql`, `git diff --check` 통과. pytest의 기존 Starlette `BlockingPortal` 폐기 예고 1건이 남았다. 테스트 뒤 전용 DB를 중지했다.
+- 통합 검증: 최상위에서 `python3 infra/tests/replay_e2e.py` **통과(29초)**, `python3 infra/tests/worker_recovery.py` **통과(50초)**. 각각 별도 Compose에서 임시 DB와 시험 자료를 사용했다. 공시 전략의 신호·첫 체결 일치, 정정·미래 공시·자료 누락·페이지 실패는 analytics PostgreSQL 통합 시험으로 확인했다.
+- 중간 실패와 조치: 샌드박스의 uv 캐시·PyPI·Docker 접근 제한은 승인된 실행으로 해소했다. 회귀 테스트에서 복합 증자의 특수문자, 수집 API의 기존 HTTP 200, 기존 일봉 전략의 테스트 대역이 제공하는 필드를 확인해 분류·검증 기대값·전략 입력을 바로잡았다.
+- 미실행: KIS·OpenDART 실자료(T35~T38, T40~T41, T48) 및 경제지표(T42)는 키 입력 대기다. 운영 스택이나 정기 일정은 건드리지 않았다. 사용자 요청에 따라 코드·문서만 마쳤고 커밋·푸시는 요청받지 않았다.
+- 다음: `docs/NEXT_TASK.md`의 재생 실행 묶음. 공급자 키가 준비되면 T35부터 확인한다.
 
 ### 2026-12-23 — Claude Code (Windows) — AI 답변의 판단 변환, 복기, 교훈 재확인
 - 목표: 사용자 승인 순서(AI 답변 자동 변환 → 결과 공개와 복기 → 교훈 재확인)를 mock AI로 구현.

@@ -104,6 +104,8 @@ frontier-analytics/
 
 Python 3.12, FastAPI, Polars, NumPy, SciPy, DuckDB, Parquet, HTTPX, websockets, feedparser, SQLAlchemy, Alembic. DB frontier_analytics. 시세/공시/뉴스/재무, 이벤트, 백테스트, 모의 계좌 및 체결, 성과의 원본 소유자다. AI 없이도 수집과 정량 분석이 가능해야 한다. 전략 코드 변경은 검토 및 버전 관리 후 적용한다. 실시간 데이터 공급자와 과거 replay 공급자는 동일한 정규화 계약을 구현한다. API, collector, 연구 worker를 필요에 따라 같은 이미지의 별도 프로세스로 실행한다. 전체 시장 일봉 및 중요 종목 분봉 중심으로 저장하고 실제 데이터 한도와 라이선스를 검증한다.
 
+공시 반응 전략은 일봉의 `available_at`까지 공개된 공시 원결정을 받는다. 과거 OpenDART 날짜 구간 수집과 종목별 자료 범위는 analytics 내부 수집 실행에 기록한다. 백테스트와 모의 주문은 같은 신호 규칙을 쓰고 그 다음 거래일 시가로 체결한다. 공개 계약은 analytics OpenAPI v1에 있다.
+
 ## 4. frontier-memory — 독립 RAG 서비스
 
 ```text
@@ -232,7 +234,7 @@ volumes:
   modelcache:
 ```
 
-실제 구현에서는 서비스별 health/readiness, 마이그레이션 전용 작업, worker 실행 명령, CPU/RAM 제한, 내부 인증, 로그 순환, 이미지 버전 고정 및 비밀 파일 권한을 추가한다. DB 포트는 외부 공개하지 않는다. init 스크립트는 빈 볼륨 최초 실행에만 동작하므로 이후 변경은 명시적인 관리 절차로 수행한다. 기본 모드는 paper이며 live는 별도 승인 및 execution 검증 없이 활성화할 수 없다.
+실제 구현에서는 서비스별 health/readiness, 마이그레이션 전용 작업, worker 실행 명령, CPU/RAM 제한, 내부 인증, 로그 순환, 이미지 버전 고정 및 비밀 파일 권한을 추가한다. 서버 DB 포트는 내부 전용이다. 로컬 오버레이에서는 DBeaver 연결을 `127.0.0.1:55430`으로 받는다. init 스크립트는 빈 볼륨 최초 실행에만 동작하므로 이후 변경은 명시적인 관리 절차로 수행한다. 기본 모드는 paper이며 live는 별도 승인 및 execution 검증 없이 활성화할 수 없다.
 
 ## 9. 독립 개발 및 테스트
 

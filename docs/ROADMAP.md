@@ -28,7 +28,7 @@
 4. 뉴스/공시 수집, 중복·사건 묶음.
 5. 이벤트 감지 → outbox → core `POST /api/v1/events` (at-least-once, inbox 중복 제거).
 
-## Phase 3 — 전략 연구 및 PAPER/REPLAY (Market Context·단일 종목 백테스트·모의 계좌 구현, replay·워크포워드 남음)
+## Phase 3 — 전략 연구 및 PAPER/REPLAY (공시 반응 규칙 구현, 재생 실행 묶음 구현, 실제 시세 비교 남음)
 시점 일관성(가상 시계, 미래 정보 누출 테스트), 가상 체결(비용·슬리피지), 벤치마크 비교, 백테스트 비동기 API(202 + 작업 ID).
 
 ## Phase 4 — AI 연동 및 학습 (투자 판단·복기·교훈 재확인을 mock AI로 구현, 실제 AI·Telegram 남음)

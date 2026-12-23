@@ -30,7 +30,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `compose.yaml` | 통합 기본 Compose: postgres, core/analytics/memory API, 각 `*-migrate`, `core-worker`(업무 큐), `analytics-outbox`(이벤트 전달), `analytics-worker`(장기 작업), `memory-models` 볼륨. `execution` 프로필: `execution-db-init`, `execution-migrate`, `execution`, `execution-worker`, `execution-outbox`(결과 이벤트 전달) |
 | `compose.monitoring.yaml` | 모니터링 오버레이(선택): VictoriaMetrics, vmalert, node-exporter, Grafana |
 | `infra/monitoring/` | 수집 대상(`scrape.yaml`), 경고 규칙(`alerts.yaml`), Grafana 자동 설정·대시보드, 사용법(README) |
-| `compose.local.yaml` | 로컬 오버레이: API 포트 공개, src bind mount(API·worker), API `--reload` |
+| `compose.local.yaml` | 로컬 오버레이: API와 PostgreSQL 포트를 루프백에 바인딩, src bind mount(API·worker), API `--reload` |
 | `compose.prod.yaml` | 서버 오버레이: `APP_ENV=server`, 합성 공급자·합성 이벤트·합성 시장 자료 비활성 |
 | `.env.example` | DB 비밀번호 키 예시 (실제 `.env`는 bootstrap이 생성) |
 | `.gitattributes` / `.gitignore` | LF 강제 / Git 제외 목록 |
@@ -38,11 +38,14 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `infra/database/init/01-init.sh` | 빈 볼륨 최초 기동 시 서비스별 DB·계정 생성, PUBLIC 접속 차단, memory DB에 vector 확장 |
 | `infra/database/execution-init.sh` | execution DB·계정을 준비하는 1회성 작업. 기존 볼륨에도 여러 번 실행 가능 |
 | `infra/scripts/bootstrap.sh` | `.env`가 없으면 무작위 DB 비밀번호 생성 |
-| `infra/scripts/backup.sh` | worker 일시 정지 후 역할·서비스별 DB 덤프(execution은 있을 때만) + manifest.json(alembic 버전·행 수·sha256·git 커밋) → `backups/<UTC시각>/` |
+| `infra/scripts/backup.sh` | worker 일시 정지 후 역할·서비스별 DB 덤프와 스키마·행 수·체크섬 manifest 생성. 서버 이전용 `--quiescent`는 API도 일시 정지한다 |
 | `infra/scripts/archive_backup.sh` | 체크섬과 파일 구성을 확인한 DB 백업을 기존 Restic 저장소에 보관 |
-| `infra/scripts/restore.sh` | 백업 체크섬 검증 → `RESTORE` 확인 → 앱 중지 → pg_restore → 행 수 대조 → 재시작 (`--verify-only`, `--yes`) |
+| `infra/scripts/restore.sh` | 백업 체크섬 검증과 DB별 복원·행 수 대조. 새 서버의 빈 DB에는 `--fresh` 사용 |
 | `infra/scripts/rotate_service_token.py` | Compose 내부 API 토큰 교체, 관련 컨테이너 인증 검증 및 실패 시 복구 |
 | `infra/scripts/check_telegram.py` | 최상위 `.env`로 Telegram 봇과 개인 대화 `/start` 발신자 ID 조회 |
+| `infra/scripts/setup_dbeaver.sh` | 루프백에 공개된 로컬 PostgreSQL에 DBeaver 읽기 계정을 구성하며 비밀번호는 `.env`에 보관 |
+| `infra/scripts/seed_dart_memory.py` | Analytics API에 저장된 OpenDART·SEC EDGAR 공시 제목·재무 주요계정을 페이지별로 읽어 Memory API에 출처 있는 공용 참고 문서로 적재 |
+| `infra/tests/replay_e2e.py` | 자체 모의매매의 가상 시계·체결·비교와 가짜 AI 복기·교훈 재확인 흐름을 격리 프로젝트에서 검증 |
 | `infra/tests/test_operational_scripts.py` | 토큰 교체 범위·복구·충돌 방지 및 Telegram 준비 점검의 단위 테스트 |
 | `infra/tests/execution_e2e.py` | 모의 주문 전체 흐름, 전송 중 강제 종료, core가 멈춘 동안의 결과 이벤트 재전달, execution DB 백업·복원을 격리 프로젝트에서 확인 (Docker 필요) |
 | `infra/tests/worker_recovery.py` | core·analytics worker를 처리 중 강제 종료하고 임대 만료 후 재실행·최종 상태를 확인하는 도구 (Docker 필요) |
@@ -256,7 +259,8 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `macro/models.py`, `service.py`, `api/macro.py` | 구현 | 경제지표 정의·저장·요약, 조회 API |
 | `check_providers.py` | 구현 | 실제 공급자 연결 점검 명령 (DB 미사용, 키 미출력) |
 | `normalization/news.py` | 구현 | 뉴스·공시 정규화 계약, URL 정규화 |
-| `news_intelligence/rules.py`, `models.py`, `service.py`, `api/news.py` | 구현 | 유사도·종목 연결·공시 분류, 저장·사건 묶음·이벤트, `GET /api/v1/news` |
+| `news_intelligence/rules.py`, `models.py`, `service.py`, `api/news.py` | 구현 | 공시 세부 분류, 종목 연결·사건 묶음·이벤트, 과거 날짜 구간 수집과 수집 범위 기록, `GET /api/v1/news` |
+| `news_intelligence/strategy_data.py` | 구현 | 전략용 유상증자 원결정의 공개 시각 조회, 종목별 OpenDART 수집 범위와 누락 경고 계산 |
 | `storage/adjustments.py` | 구현 | 액면분할 등 조정 비율 추출·저장·적용 |
 | `paper_trading/corporate_actions.py` | 구현 | 모의 계좌 보유 수량·평균단가 조정 기록 |
 | `paper_trading/dividends.py` | 구현 | 배당락 전 모의 보유량 복원과 현금 지급·멱등 이력 |
@@ -266,25 +270,28 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `evaluation/significance.py` | 구현 | 확률적 샤프·디플레이티드 샤프 |
 | `queue_metrics.py` | 구현 | 작업 큐·outbox·수집 상태 지표 |
 | `collectors/models.py`, `batch.py` | 구현 | 수집 실행 기록, 배치 수집(저장 후 이벤트 감지·outbox까지) |
+| `import_prices.py` | 구현 | 출처를 확인한 과거 일봉 CSV 검증·멱등 적재·분할 조정, 별도 연구용 데이터 출처 반환 |
 | `indicators/daily.py` | 구현 | 수익률·이동평균·이전 N일 평균 (Decimal) |
 | `events/detector.py` | 구현 | 가격 급변(±8%)·거래량 급증(20일 평균 3배) 감지 (순수 함수) |
 | `events/models.py` | 구현 | market_events(중복 방지 키), outbox_messages |
 | `events/service.py` | 구현 | 이벤트 저장 + outbox 기록(같은 트랜잭션), 계약 형식 변환, 목록 |
 | `events/publisher.py` | 구현 | outbox → core 전달 (SKIP LOCKED, 2xx/4xx/5xx 분류, 지수 대기) |
 | `market_context/builder.py` | 구현 | 시점 기준 종목 요약(수익률·이동평균·거래량 배수·변동성·최근 이벤트·신선도) |
-| `strategy_engine/base.py` | 구현 | 전략 인터페이스, buy_and_hold·sma_cross·momentum·mean_reversion v1 |
+| `strategy_engine/base.py` | 구현 | 전략 인터페이스, buy_and_hold·sma_cross·momentum·mean_reversion·capital_raise_pause v1, 공개 시각 기준 전략 입력 |
 | `backtest/engine.py` | 구현 | 일봉 백테스트 (다음날 시가 체결, 수수료·슬리피지·매도세, 정수 수량, 지표, 워밍업 start_index) |
 | `backtest/walk_forward.py` | 구현 | 워크포워드 검증 (파라미터 그리드, 학습→검증 창 이동, trials·성과 저하) |
 | `backtest/portfolio.py` | 구현 | 다종목 백테스트 (동일 비중, 리밸런싱 주기, 일봉이 빠진 종목은 다음 일봉까지 미룸) |
 | `backtest/models.py`, `service.py` | 구현 | backtest_runs 저장, 전략+벤치마크 실행 |
 | `paper_trading/models.py`, `service.py` | 구현 | 가상 계좌·보유·주문, 최근 종가 기준 체결·거절 규칙·멱등·평가 |
 | `paper_trading/strategy_runner.py` | 구현 | 전략 계좌 실행: 신호 → 목표 비중 → 가상 주문 (기준일·종목당 1회) |
+| `paper_trading/replay_comparison.py` | 구현 | 같은 출처·가상 기간·초기 자본을 사용하는 규칙 전략 모의 계좌를 작업별로 만들고 공통 평가일 비교 |
+| `paper_trading/decision_comparison.py` | 구현 | AI 포함 재생 비교의 네 계좌 생성과 일봉에서 재생 이벤트 추출(저장·발행 안 함) |
 | `api/schemas.py` | 구현 | 모든 API 스키마 (금액 문자열) |
 | `api/instruments.py` | 구현 | 종목, 일봉, `GET /{id}/context` |
 | `api/ingestion.py` | 구현 | 공급자 목록, 종목·일봉 수집, 수집 기록 |
 | `api/events.py` | 구현 | `GET /api/v1/events`, `GET /api/v1/outbox/stats` |
 | `replay/models.py`, `replay/service.py` | 구현 | replay 실행 기록, 과거 이벤트를 시점 순으로 재발행(uuid5 event_id, mode=replay, as_of) |
-| `api/replay.py` | 구현 | `POST /api/v1/replay/runs`(publish=false면 미리보기), `GET /api/v1/replay/runs/{id}` |
+| `api/replay.py` | 구현 | 이벤트 재생 `/replay/runs`, 규칙 전략 비동기 비교 `/replay/strategy-comparisons`, AI 포함 비교 준비 `/replay/decision-comparisons` |
 | `api/research.py` | 구현 | `POST/GET /api/v1/backtests`, `POST /api/v1/backtests/walk-forward`·`/portfolio`, `POST/GET /api/v1/paper/accounts`, `POST /api/v1/paper/accounts/{id}/run-strategy`, `POST /api/v1/paper/orders`, 계좌 주문 목록 |
 | `evaluation/performance.py` | 구현 | 성과 지표: 승률·기대수익·손익비·실현손익, 초과수익·추적오차·정보비율 |
 | `jobs/models.py`, `handlers.py`, `service.py` | 구현 | 장기 작업 큐: 테이블, 종류별 입력·실행 함수, 등록·임대·재시도·취소 |
@@ -313,8 +320,9 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `unit/test_macro.py`, `integration/test_macro_api.py` | 경제지표 해석·개정 / 수집·시점 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
 | `unit/test_calendar.py` | 거래일·휴장일 건너뛰기·누락 거래일 | 항상 |
 | `unit/test_significance_and_metrics.py` | 통계 보정, 대기열 지표와 DB 장애 | 항상 |
-| `unit/test_news_and_strategies.py`, `integration/test_news_api.py` | 뉴스 규칙·추가 전략 / 수집 작업·사건 묶음·이벤트 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
+| `unit/test_news_and_strategies.py`, `integration/test_news_api.py` | 뉴스 규칙·전략 / 수집·사건·이벤트, 백테스트와 재생 계좌의 공시 신호·체결 비교 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
 | `unit/test_jobs.py`, `integration/test_jobs_api.py` | 작업 입력 검증·worker 분류·임대 연장 / 등록·실행·재시도·임대 인계 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
+| `integration/test_import_prices.py` | 원주가 CSV 출처 분리·공개 시각 검사·분할 조정·재실행·모의 체결 | `ANALYTICS_TEST_DATABASE_URL` |
 | `contract/test_openapi_contract.py` | 계약 스냅샷 | 항상 |
 | `integration/test_ingestion_api.py` | 종목·일봉 수집, as_of, 합성 제외, 부분 실패 | `ANALYTICS_TEST_DATABASE_URL` |
 | `integration/test_cash_dividends_api.py` | 배당 등록·시점 조회, 모의 계좌 지급·멱등, 단일·다종목 배당 반영 | 〃 |
@@ -363,3 +371,5 @@ analytics의 시장 전체 분석: `market_regime/rules.py`(시장 상태 규칙
 과거 재생 모의 체결: analytics `migrations/versions/0018_replay_accounts.py`, `src/frontier_analytics/paper_trading/replay.py`(가상 시계·재생 주문), core `migrations/versions/0011_decision_as_of.py`, `src/frontier_core/evaluation/usage.py`(계좌별 AI 사용량), `infra/tests/replay_e2e.py`(컨테이너 전체 흐름).
 
 AI 판단과 복기·교훈(core): `src/frontier_core/tasks/structured.py`(정해진 형식 답변의 공통 틀), `decisions/ai.py`(답변 → 판단 제안, 수량 계산), `decisions/routes.py`(판단 계좌 연결, 이벤트 분석 → 판단 업무), `decisions/knowledge.py`(모델 학습 종료일 구분), `academy/retrospective.py`(결과 공개와 복기), `academy/lesson_checks.py`(다른 기간에서 교훈 재확인), `migrations/versions/0012_ai_decisions_lessons.py`, `tests/unit/test_ai_answers.py`, `tests/integration/test_ai_decisions_api.py`.
+
+AI 포함 재생 비교: core `src/frontier_core/replay/`(models 실행 기록, schemas 요청·응답, service 단계별 진행), `api/replay.py`(`/replay-comparisons`), `migrations/versions/0013_replay_comparisons.py`, `tests/integration/test_replay_comparison.py`; analytics `tests/integration/test_decision_comparison.py`; 전체 흐름은 `infra/tests/replay_e2e.py`.
