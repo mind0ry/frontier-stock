@@ -1,0 +1,5 @@
+# Docker 빌드 컨텍스트에서 제외할 파일 목록.
+.git
+.venv
+.env
+__pycache__

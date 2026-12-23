@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "frontier-execution/execution-event/v1",
+  "title": "ExecutionEvent v1",
+  "description": "execution이 outbox로 core POST /api/v1/events에 전달하는 이벤트. at-least-once 전달이므로 수신 측은 event_id로 중복을 제거한다. order_finished는 주문 의도가 최종 상태가 될 때 한 번 만든다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "schema_version", "source_service", "type", "instrument_id", "occurred_at", "synthetic", "payload", "trace_id"],
+  "properties": {
+    "event_id": {"type": "string", "format": "uuid"},
+    "schema_version": {"const": "1"},
+    "source_service": {"const": "execution"},
+    "type": {"enum": ["order_finished", "account_blocked"]},
+    "instrument_id": {"type": ["string", "null"], "maxLength": 40},
+    "occurred_at": {"type": "string", "format": "date-time"},
+    "synthetic": {"type": "boolean", "description": "합성(가짜) 시세로 검증한 주문이거나 합성 시세를 허용한 계좌"},
+    "payload": {
+      "type": "object",
+      "description": "order_finished: order_id, account_id, client_ref, side, quantity, status, filled_quantity, avg_fill_price(문자열|null), error, violations. account_blocked: account_id, account_name, reason"
+    },
+    "trace_id": {"type": ["string", "null"], "maxLength": 64}
+  }
+}

@@ -1,0 +1,33 @@
+# execution 프로젝트 메타데이터, 의존성, pytest·ruff·alembic 설정. 정확한 전이 의존성 버전은 uv.lock이 원본.
+[project]
+name = "frontier-execution"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi==0.115.12",
+    "uvicorn==0.34.2",
+    "psycopg[binary]==3.2.9",
+    "httpx==0.28.1",
+    "sqlalchemy==2.0.41",
+    "alembic==1.16.1",
+    "pydantic-settings==2.9.1",
+    "prometheus-client==0.22.1",
+    "tzdata==2025.2",
+]
+
+[dependency-groups]
+dev = ["pytest==8.3.5", "ruff==0.11.11"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+markers = ["integration: 실제 PostgreSQL(EXECUTION_TEST_DATABASE_URL)이 필요한 테스트"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+# alembic 설정. alembic.ini는 Windows 한국어 환경(cp949)에서 한글 주석을 읽지 못해 사용하지 않는다.
+[tool.alembic]
+script_location = "%(here)s/migrations"
+file_template = "%%(rev)s_%%(slug)s"
