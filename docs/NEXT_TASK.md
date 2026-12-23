@@ -8,7 +8,7 @@
 **실제 수집과 규칙 매매를 먼저, AI 모델은 나중.** 실제 AI 어댑터는 U4가 정해질 때까지 만들지 않는다. 판단 계좌 연결(`/decisions/routes`)도 켜지 않는다.
 
 ## 최우선 — 국내 전 종목 자료와 기억 쌓기 (사용자 지시, 2026-12-23)
-운영에서 순서대로 한다. 1번과 2번의 수집은 2026-12-24에 끝났고, 2번의 가격 대조부터 이어간다.
+운영에서 순서대로 한다. 1번과 2번의 수집은 2026-12-24에 끝났다. 3번 공시는 월별로 수집 중이고, 4번은 가격 조건만으로 한 번 실행했다(결과는 PROGRESS). 2026년 공시도 전 종목으로 다시 받아야 한다. 공시가 다 모이면 4번을 다시 실행한다.
 1. `python -m frontier_analytics.check_providers --env-file ../.env --provider data_go_kr`로 연결 확인. (완료)
 2. `make up`으로 키 반영 → `ingest_market_bars` 실행. 삼성전자·분할 종목 몇 개를 거래소 자료와 대조하고 `price_adjustments`의 비정상 비율을 확인한다.
 3. 종목 마스터가 채워지면 `ingest_news`(provider=opendart, 1년 이하 구간, `publish_events=false`)로 2020년 이후 전 종목 공시를 받는다. OpenDART 하루 호출 한도를 넘지 않게 나눈다.
