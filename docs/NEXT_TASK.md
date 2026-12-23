@@ -9,7 +9,7 @@
 
 ## 0순위 — OpenDART·메모리 자료 확대
 1. 2026-12-23 Mac 영속 DB에 국내 30종목과 미국 8종목을 적재했다. 다음 확대에서는 OpenDART `ingest_financials`의 `include_share_counts=false`로 전체 후보의 주요계정부터 수집하고, 시가총액·가치평가에 쓸 선별 종목은 기본 설정으로 유통 주식 수를 보강한다. 작업당 종목 입력은 최대 200개다.
-2. 공시를 모을 때 `ingest_news`의 `publish_events=false`로 분석 업무를 만들지 않고 저장할 수 있다. 이어 `python3 infra/scripts/seed_dart_memory.py --provider <opendart|sec_edgar> <종목ID...>`로 공용 자료를 채운다. 미국 종목의 공식 CIK는 종목 마스터의 `external_ids.sec_edgar`에 넣는다. 자동 수집 시간표와 실행 머신은 확인 후 활성화한다. 서버 이전은 README의 `backup.sh --quiescent` 및 `restore.sh --fresh` 절차를 쓴다.
+2. 공시를 모을 때 `ingest_news`의 `publish_events=false`로 분석 업무를 만들지 않고 저장할 수 있다. 이어 `python3 infra/scripts/seed_dart_memory.py --provider <opendart|sec_edgar> <종목ID...>`로 공용 자료를 채운다. 미국 종목의 공식 CIK는 종목 마스터의 `external_ids.sec_edgar`에 넣는다. 운영은 이 Mac에서 한다. 자동 수집 시간표는 사용자 확인 후, `make mac-install`(U7)로 잠자기 방지를 켠 다음 활성화한다.
 
 ## KIS와 경제지표 키가 준비되면 (U3)
 1. KIS는 T35 → 종목 수집 → 일봉 1년치 → 비교 계좌 만들기 순서로 진행한다. 국내·미국 일봉과 ETF·분할(T37·T38·T40), 실제 일봉을 연결한 공시 전략(T48 매매 단계)을 확인한다.
@@ -19,7 +19,7 @@
 
 ## 1순위 — 키 없이 진행할 작업
 1. **실제 시세로 재생 비교 검증** (Phase 3). 사용 권한이 있는 일봉 CSV가 필요하다(대상 종목과 시장 ETF `XKRX:069500` 또는 `ARCX:SPY`를 한 파일에). `frontier_analytics.import_prices`로 적재한 뒤 나온 `data_source`로 core `POST /api/v1/replay-comparisons`를 실행한다. 완료 조건: 네 계좌가 모두 만들어지고 `failures`가 0이며, 체결가가 원본 CSV의 다음 거래일 시가와 맞는다. AI는 mock이므로 AI 계좌의 수익률은 해석하지 않는다.
-   - CSV를 기다리는 동안의 개발 후보: 공시를 판단 시작 이벤트로 추가(현재는 가격 급변·거래량 급증만), 장기 기억 추가·직원 협업 비교군(`ai_memory`, `ai_team`).
+   - CSV를 기다리는 동안의 개발 후보: 장기 기억 추가·직원 협업 비교군(`ai_memory`, `ai_team`).
    - 시세를 정기 수집하는 실시간 PAPER는 시세 공급자 키가 필요하다.
 2. **T46** 실제 모델로 지연 임베딩 확인.
 3. **증권사 모의 API 어댑터** (Phase 7)는 KIS 모의투자 키(U3)와 사용자 확인 뒤에 한다. 같은 `Broker` 인터페이스로 추가한다. ETF·ETN 호가 단위는 거래소 규정 원문을 확인한 뒤 추가한다.
@@ -33,9 +33,6 @@ execution 코드를 고치면 `python infra/tests/execution_e2e.py`를 다시 �
 
 ## 3순위 — 원격 보관 (Phase 5)
 Restic 목적지 선택(U8) 후 실제 목적지에서 T45 보관·복구 검증을 수행한다.
-
-## 보류 — 서버 이전 (Phase 5)
-2026-12-23 사용자 지시로 보류하고 Mac에서 계속 운영한다. 정기 수집을 켤 때 Mac 잠자기 방지를 확인한다.
 
 ## 보류 — CEO 화면·모니터링 (Phase 6)
 2026-12-23 사용자 지시로 보류하고 기능 개발을 먼저 한다. 조회 화면 6개는 가짜 데이터로 확인했다. 재개할 때 T43(통합 실행, 어두운 모드, 모의 주문 화면의 휴대폰 폭)부터.

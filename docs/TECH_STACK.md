@@ -1,10 +1,10 @@
 # 기술 스택 결정 (v1, 2026-12-22)
 
 상태: **확정 (2026-12-22), 사용자 이의 시 수정**. MASTER_PROMPT/ARCHITECTURE의 "기술 스택 후보"를 실제 선택으로 좁힌 문서다. 불일치 시 이 문서가 우선한다.
-정확한 버전은 문서에 고정하지 않고 각 앱의 `uv.lock`이 원본이다. ARM64(맥 M3, Oracle ARM) 호환성은 "확인 필요" 표시 항목을 맥에서 검증한다.
+정확한 버전은 문서에 고정하지 않고 각 앱의 `uv.lock`이 원본이다. ARM64(맥 M3) 호환성은 "확인 필요" 표시 항목을 맥에서 검증한다.
 
 ## 선택 기준
-1. **제약**: 맥 M3 16GB → Oracle ARM64 2 OCPU/12GB, 추가 운영비 0원, Docker Compose 단일 호스트, 1인 + AI 에이전트 교대 개발.
+1. **제약**: 맥 M3 16GB, 추가 운영비 0원, Docker Compose 단일 호스트, 1인 + AI 에이전트 교대 개발.
 2. **원칙**: 인프라 구성 요소 최소화(Postgres 하나로 큐·검색·그래프 처리), 세 앱 같은 기본 도구 사용(에이전트가 저장소를 옮겨 다녀도 같은 관례), 프레임워크보다 얇은 자체 추상화(투자 도메인 규칙을 숨기지 않게).
 
 ---
@@ -34,7 +34,7 @@
 | AI 호출 | **자체 `AIProvider` 인터페이스** + MockProvider 우선. 출력은 Pydantic 모델로 구조화 검증 | LangChain/LangGraph 미사용(추상화가 두껍고 버전 변동 큼). 실제 공급자(Anthropic/OpenAI API, CLI)는 이용 조건·비용 확인 후 **사용자 승인** |
 | 업무 큐 | 도메인 `tasks` 테이블(직원·우선순위·비용 한도·상태·임대) + 자체 worker(`python -m frontier_core.worker`) | 동시 실행 1개부터 |
 | 스케줄 | `schedules` 테이블(요일·현지 시각·시간대) + worker 반복 확인 | 별도 스케줄러 프로세스 불필요 |
-| Telegram | python-telegram-bot (async, long polling) | 허용 사용자 ID 목록. 맥·서버 동시 polling 금지 |
+| Telegram | python-telegram-bot (async, long polling) | 허용 사용자 ID 목록. 운영·개발 동시 polling 금지 |
 | 프롬프트 | 저장소 내 버전 관리 파일(역할별) | 프롬프트 버전을 판단 기록에 저장 |
 
 ## 3. frontier-analytics — 데이터·정량·백테스트·모의투자
@@ -73,7 +73,7 @@
 | 외부 접속 | **Tailscale** (사설망) | 공개 포트 없음. 리버스 프록시가 필요해지면 Caddy(설정 단순, TLS 자동) |
 | 백업 | pg_dump + **Restic** (외장 디스크 / 무료 원격 저장소) | 무료 한도 확인 필요 |
 | 모니터링 | VictoriaMetrics single + vmalert + Grafana + node-exporter (`compose.monitoring.yaml`), cAdvisor는 필요 시 | 로그는 Docker json-file 순환 |
-| 비밀 | `.env`(권한 600, Git 제외) → 서버 이전 시 sops + age 검토 | |
+| 비밀 | `.env`(권한 600, Git 제외) (운영 `.env`, 개발 `.env.dev`) | |
 | CI | GitHub Actions (lint/test/build) | private 저장소 무료 분량·ARM64 러너 조건 확인 필요. 불가 시 맥에서 buildx |
 | Git 구성 | 단일 저장소(monorepo) `mind0ry/frontier-stock` | submodule 계획을 대체 (DECISIONS) |
 

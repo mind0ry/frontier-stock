@@ -1,6 +1,6 @@
 #!/bin/bash
 # 통합 환경 복원: 백업 체크섬 검증 → 사용자 확인("RESTORE" 입력) → 앱·worker 중지 → 서비스별 DB pg_restore(--clean) → 행 수 대조 → 서비스 재시작.
-# 사용: bash infra/scripts/restore.sh backups/<시각> [--fresh|--yes|--verify-only]
+# 사용: bash infra/scripts/restore.sh backups/<시각> [--yes|--verify-only]
 # 주의: 현재 DB 내용을 백업 시점으로 덮어쓴다(되돌릴 수 없음). 실행 전 현재 상태를 backup.sh로 한 번 더 백업할 것.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -9,17 +9,15 @@ dir="${1:-}"
 shift || true
 YES=0
 VERIFY_ONLY=0
-FRESH=0
 for arg in "$@"; do
   case "$arg" in
     --yes) YES=1 ;;
     --verify-only) VERIFY_ONLY=1 ;;
-    --fresh) FRESH=1 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
-[ -n "$dir" ] && [ -f "$dir/manifest.json" ] || { echo "usage: restore.sh backups/<시각> [--fresh|--yes|--verify-only]" >&2; exit 2; }
-[ "$((YES + VERIFY_ONLY + FRESH))" -le 1 ] || { echo "choose one restore option" >&2; exit 2; }
+[ -n "$dir" ] && [ -f "$dir/manifest.json" ] || { echo "usage: restore.sh backups/<시각> [--yes|--verify-only]" >&2; exit 2; }
+[ "$((YES + VERIFY_ONLY))" -le 1 ] || { echo "choose one restore option" >&2; exit 2; }
 
 DBS=(frontier_core frontier_analytics frontier_memory)
 APPS=(core core-worker analytics analytics-outbox analytics-worker memory execution execution-worker execution-outbox)
@@ -61,7 +59,7 @@ echo "  roles.sql OK"
 echo "  백업 시각: $(json_get "m['created_at']"), git: $(json_get "m['git_commit']")"
 [ "$VERIFY_ONLY" = 1 ] && { echo "verify-only: 복원하지 않음"; exit 0; }
 
-if [ "$YES" != 1 ] && [ "$FRESH" != 1 ]; then
+if [ "$YES" != 1 ]; then
   echo "현재 DB(${DBS[*]})를 이 백업으로 덮어씁니다. 계속하려면 RESTORE 를 입력하세요:"
   read -r answer
   [ "$answer" = "RESTORE" ] || { echo "취소됨"; exit 1; }
@@ -80,26 +78,14 @@ for app in "${APPS[@]}"; do
   fi
 done
 
-restore_options=(--single-transaction)
-if [ "$FRESH" = 1 ]; then
-  # 서버 이전에서는 PostgreSQL만 먼저 올리고 모든 DB가 비었는지 확인한 뒤 복원을 시작한다.
-  [ "${#RUNNING[@]}" = 0 ] || { echo "fresh restore requires all app services to be stopped" >&2; exit 1; }
-  for db in "${DBS[@]}"; do
-    tables="$(docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d "$db" -Atc \
-      "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')" | tr -d '\r')"
-    [ "$tables" = 0 ] || { echo "fresh restore refused: $db already has tables" >&2; exit 1; }
-  done
-else
-  restore_options+=(--clean --if-exists)
-  echo "== 앱·worker 중지 (postgres는 유지)"
-  if [ "${#RUNNING[@]}" -gt 0 ]; then
-    docker compose --profile execution stop "${RUNNING[@]}" >/dev/null
-  fi
+echo "== 앱·worker 중지 (postgres는 유지)"
+if [ "${#RUNNING[@]}" -gt 0 ]; then
+  docker compose --profile execution stop "${RUNNING[@]}" >/dev/null
 fi
 
 for db in "${DBS[@]}"; do
   echo "== 복원: $db"
-  docker compose exec -T postgres pg_restore -U postgres "${restore_options[@]}" -d "$db" < "$dir/$db.dump"
+  docker compose exec -T postgres pg_restore -U postgres --single-transaction --clean --if-exists -d "$db" < "$dir/$db.dump"
 done
 
 echo "== 행 수 대조"

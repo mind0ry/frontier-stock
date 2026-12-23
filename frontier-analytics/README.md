@@ -65,7 +65,7 @@ OpenDART 재무를 넓게 모을 때 `ingest_financials`에 `provider=opendart`,
 사용 권한과 출처가 확인된 원주가 파일을 UTF-8 CSV로 준비한다. 필수 열은 `instrument_id,trade_date,open,high,low,close,volume,split_adjusted_close`다. `split_adjusted_close`는 액면분할 등 주식 수 단위를 맞춘 종가이며 현금배당만으로 재조정한 총수익 종가는 사용하지 않는다. 선택 열 `available_at`은 시간대가 포함된 공급자 공개 시각이다. 날짜만 있으면 거래소 현지 기준 다음 날 0시부터 사용한다. 종목은 Analytics에 먼저 등록한다.
 
 ```bash
-docker compose -f compose.yaml -f compose.local.yaml exec -T analytics \
+docker compose -f compose.yaml -f compose.prod.yaml exec -T analytics \
   python -m frontier_analytics.import_prices - --label dataset-name --source-ref '공급자와 다운로드 출처' < prices.csv
 ```
 

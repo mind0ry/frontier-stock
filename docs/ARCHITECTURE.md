@@ -157,7 +157,7 @@ frontier-stock/                  # 최상위 Git: 통합 운영 및 문서
 └── frontier-memory/            # 독립 Git / submodule
 ```
 
-Docker Compose, PostgreSQL 17 + pgvector, Nginx(필요시), Restic. 로컬은 하위 저장소 경로를 build context로 사용하고 서버는 검증된 버전의 ARM64 이미지 또는 동일 커밋의 빌드를 사용한다. 릴리스 manifest에 서비스별 커밋/이미지 digest, DB 스키마, 임베딩 모델 버전을 기록한다. 비밀 설정, 실제 데이터, 백업은 Git에서 제외한다. 운영 데이터는 named volume 또는 명시적인 데이터 경로에 저장한다.
+Docker Compose, PostgreSQL 17 + pgvector, Restic. 하위 디렉터리를 build context로 사용하고 운영은 커밋된 코드의 빌드만 사용한다. 릴리스 manifest에 서비스별 커밋/이미지 digest, DB 스키마, 임베딩 모델 버전을 기록한다. 비밀 설정, 실제 데이터, 백업은 Git에서 제외한다. 운영 데이터는 named volume 또는 명시적인 데이터 경로에 저장한다.
 
 ## 6. 후속 저장소
 
@@ -234,7 +234,7 @@ volumes:
   modelcache:
 ```
 
-실제 구현에서는 서비스별 health/readiness, 마이그레이션 전용 작업, worker 실행 명령, CPU/RAM 제한, 내부 인증, 로그 순환, 이미지 버전 고정 및 비밀 파일 권한을 추가한다. 서버 DB 포트는 내부 전용이다. 로컬 오버레이에서는 DBeaver 연결을 `127.0.0.1:55430`으로 받는다. init 스크립트는 빈 볼륨 최초 실행에만 동작하므로 이후 변경은 명시적인 관리 절차로 수행한다. 기본 모드는 paper이며 live는 별도 승인 및 execution 검증 없이 활성화할 수 없다.
+실제 구현에서는 서비스별 health/readiness, 마이그레이션 전용 작업, worker 실행 명령, CPU/RAM 제한, 내부 인증, 로그 순환, 이미지 버전 고정 및 비밀 파일 권한을 추가한다. DB 포트는 이 컴퓨터에만 연다(운영 `127.0.0.1:55430`, 개발 `127.0.0.1:55431`). init 스크립트는 빈 볼륨 최초 실행에만 동작하므로 이후 변경은 명시적인 관리 절차로 수행한다. 기본 모드는 paper이며 live는 별도 승인 및 execution 검증 없이 활성화할 수 없다.
 
 ## 9. 독립 개발 및 테스트
 
@@ -242,9 +242,9 @@ volumes:
 
 개별 서비스 업데이트 예: infra에서 docker compose up -d --build --no-deps memory. 단, API 호환성과 마이그레이션을 먼저 확인한다. CI는 서비스별 lint/test/build 및 ARM64 검증, infra 통합 테스트를 수행한다. 버전 불일치 시 배포 중단 및 롤백 절차를 제공한다.
 
-## 10. 로컬 운영과 서버 이전
+## 10. 개발·운영 분리와 백업
 
-APP_ENV(local/server)와 TRADING_MODE(replay/paper/broker_mock/shadow/live)를 독립적으로 설정한다. 로컬도 실제 시장 수집과 AI 학습을 지원하되 테스트 fixture는 운영 기억과 분리한다. replay/paper/live 계좌와 run_id를 구분하고 검증된 교훈만 공통 지식으로 승격한다. 실제 주문은 별도 승인 및 단일 활성 실행자 보장이 필요하다. 맥북과 서버 동시 운영 시 중복 주문 및 Telegram polling 충돌을 방지한다.
+APP_ENV(local/prod)와 TRADING_MODE(replay/paper/broker_mock/shadow/live)를 독립적으로 설정한다. 로컬도 실제 시장 수집과 AI 학습을 지원하되 테스트 fixture는 운영 기억과 분리한다. replay/paper/live 계좌와 run_id를 구분하고 검증된 교훈만 공통 지식으로 승격한다. 실제 주문은 별도 승인 및 단일 활성 실행자 보장이 필요하다. 맥북과 서버 동시 운영 시 중복 주문 및 Telegram polling 충돌을 방지한다.
 
 백업은 세 DB의 pg_dump, DB 역할 및 확장 정보, Parquet, 문서, 모델 버전, 업무 큐, 전략 버전, 파일 체크섬을 포함한다. 운영 쓰기를 일시 정지해 서비스 간 일관된 스냅샷을 확보한다. 비밀은 별도 암호화 이전. 대상 복원 후 데이터 수, 기억 검색, 업무 큐, 계좌 대조 및 E2E 검증을 수행한다. AI CLI 세션은 핵심 기억의 원본이 아니다. 실제 서버 사양, 데이터/API 이용 조건 및 자원 사용량은 미검증이다.
 
@@ -255,7 +255,7 @@ APP_ENV(local/server)와 TRADING_MODE(replay/paper/broker_mock/shadow/live)를 �
 3. memory 검색 및 영속성, core 직원/대화/업무 큐와 mock 연동.
 4. analytics 수집/정규화/이벤트 및 core 통합.
 5. paper/replay/백테스트 및 학습 검증, 장애 복구, 로컬 장시간 부하 측정.
-6. 승인된 AI 공급자 연동 및 Telegram, 백업/복원/서버 이전 테스트.
+6. 승인된 AI 공급자 연동 및 Telegram, 백업/복원 테스트.
 7. web 및 모니터링, execution mock/shadow. 검증 및 명시 승인 이후에만 live 검토.
 
 각 단계는 실제 실행 명령, 테스트 결과, 미해결 문제, 변경 계약, 다음 작업을 문서화한다. 기술 후보나 폴더를 생성한 것만으로 완료라고 주장하지 않는다. 초기에는 불필요한 분산 인프라를 추가하지 않는다. 모든 수익성은 검증 대상이며 보장하지 않는다.

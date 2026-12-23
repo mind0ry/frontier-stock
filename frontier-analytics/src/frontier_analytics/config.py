@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     auth_disabled: bool = False
     # outbox가 core를 호출할 때 보내는 토큰
     core_api_token: str = ""
-    # 합성 데이터 공급자(fixture) 사용 허용. 운영 서버(APP_ENV=server)에서는 false로 둔다.
+    # 합성 데이터 공급자(fixture) 사용 허용. 운영(APP_ENV=prod)에서는 false로 둔다.
     allow_synthetic_providers: bool = True
     # 이벤트 감지 (수집 후 자동 실행) 및 임계값 — 과거 데이터 검증 후 조정
     event_detection_enabled: bool = True

@@ -176,11 +176,11 @@ def rotate(compose, env_file, receiver):
 def main():
     parser = argparse.ArgumentParser(description="내부 서비스 API 토큰 교체 및 복구")
     parser.add_argument("service", choices=TARGETS)
-    parser.add_argument("--mode", choices=("local", "prod"), default="local")
-    parser.add_argument("--env-file", type=Path, default=ROOT / ".env")
+    parser.add_argument("--mode", choices=("local", "prod"), default="prod", help="prod=운영, local=개발")
+    parser.add_argument("--env-file", type=Path, help="기본값: 운영 .env, 개발 .env.dev")
     parser.add_argument("--project-name")
     args = parser.parse_args()
-    env_file = args.env_file.absolute()
+    env_file = (args.env_file or ROOT / (".env" if args.mode == "prod" else ".env.dev")).absolute()
     if not env_file.is_file() or env_file.is_symlink():
         parser.exit(1, "교체할 환경 파일을 일반 파일로 지정하세요.\n")
     try:

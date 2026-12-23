@@ -1,37 +1,62 @@
-# 서버 운영 오버레이. APP_ENV=server, 포트 미공개(reload 없음).
+# 운영 오버레이(Mac 상시 운영). 프로젝트 frontier-stock-prod, APP_ENV=prod, 이미지에 담긴 코드만 실행(bind mount·reload 없음), 포트는 이 컴퓨터 자신(127.0.0.1)에만 공개.
+# 사용: make deploy (커밋된 코드만 배포한다)
+x-logging: &logging
+  # 계속 켜 두므로 컨테이너마다 로그를 30MB까지만 남긴다
+  driver: json-file
+  options: {max-size: 10m, max-file: "3"}
 services:
+  postgres:
+    # DBeaver 조회용
+    ports: ["127.0.0.1:55430:5432"]
+    logging: *logging
+  web:
+    ports: ["127.0.0.1:8080:8080"]
+    logging: *logging
   core:
+    ports: ["127.0.0.1:8001:8000"]
+    logging: *logging
     environment:
-      APP_ENV: server
-      # 운영 서버에서는 합성(가짜) 데이터 이벤트로 업무를 만들지 않는다.
+      APP_ENV: prod
+      # 운영에서는 합성(가짜) 데이터 이벤트로 업무를 만들지 않는다.
       PROCESS_SYNTHETIC_EVENTS: "false"
       ALLOW_SYNTHETIC_MARKET_DATA: "false"
   core-worker:
+    logging: *logging
     environment:
-      APP_ENV: server
+      APP_ENV: prod
       ALLOW_SYNTHETIC_MARKET_DATA: "false"
   analytics-outbox:
+    logging: *logging
     environment:
-      APP_ENV: server
+      APP_ENV: prod
   analytics:
+    ports: ["127.0.0.1:8002:8000"]
+    logging: *logging
     environment:
-      APP_ENV: server
-      # 운영 서버에서는 합성(가짜) 데이터 공급자를 쓰지 않는다.
+      APP_ENV: prod
+      # 운영에서는 합성(가짜) 데이터 공급자를 쓰지 않는다.
       ALLOW_SYNTHETIC_PROVIDERS: "false"
   analytics-worker:
+    logging: *logging
     environment:
-      APP_ENV: server
+      APP_ENV: prod
       ALLOW_SYNTHETIC_PROVIDERS: "false"
   execution:
+    ports: ["127.0.0.1:8004:8000"]
+    logging: *logging
     environment:
-      APP_ENV: server
+      APP_ENV: prod
       ALLOW_SYNTHETIC_QUOTES: "false"
   execution-outbox:
+    logging: *logging
     environment:
-      APP_ENV: server
+      APP_ENV: prod
   execution-worker:
+    logging: *logging
     environment:
-      APP_ENV: server
+      APP_ENV: prod
   memory:
+    ports: ["127.0.0.1:8003:8000"]
+    logging: *logging
     environment:
-      APP_ENV: server
+      APP_ENV: prod

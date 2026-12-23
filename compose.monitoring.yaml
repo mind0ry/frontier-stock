@@ -1,5 +1,5 @@
 # 모니터링 오버레이(선택): VictoriaMetrics(지표 저장), vmalert(경고 규칙), node-exporter(서버 자원), Grafana(화면, 127.0.0.1:3000).
-# 사용: docker compose -f compose.yaml -f compose.local.yaml -f compose.monitoring.yaml up -d
+# 사용: docker compose -f compose.yaml -f compose.prod.yaml -f compose.monitoring.yaml up -d
 services:
   victoriametrics:
     image: victoriametrics/victoria-metrics:v1.159.0

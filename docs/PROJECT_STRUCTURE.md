@@ -17,7 +17,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 └── backups/                    DB 백업 출력 (Git 제외)
 ```
 
-포트: 로컬 `127.0.0.1:8001`(core) `8002`(analytics) `8003`(memory) `8004`(execution, 선택 프로필), 컨테이너 내부는 모두 8000. DB는 외부 미공개.
+포트(모두 `127.0.0.1`): 운영 8001(core) 8002(analytics) 8003(memory) 8004(execution, 선택 프로필) 8080(web) 55430(DB), 개발은 18001~18004, 18080, 55431. 컨테이너 내부 API는 모두 8000.
 
 ## 2. 최상위 (frontier-stock)
 
@@ -30,27 +30,30 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `compose.yaml` | 통합 기본 Compose: postgres, core/analytics/memory API, 각 `*-migrate`, `core-worker`(업무 큐), `analytics-outbox`(이벤트 전달), `analytics-worker`(장기 작업), `memory-models` 볼륨. `execution` 프로필: `execution-db-init`, `execution-migrate`, `execution`, `execution-worker`, `execution-outbox`(결과 이벤트 전달) |
 | `compose.monitoring.yaml` | 모니터링 오버레이(선택): VictoriaMetrics, vmalert, node-exporter, Grafana |
 | `infra/monitoring/` | 수집 대상(`scrape.yaml`), 경고 규칙(`alerts.yaml`), Grafana 자동 설정·대시보드, 사용법(README) |
-| `compose.local.yaml` | 로컬 오버레이: API와 PostgreSQL 포트를 루프백에 바인딩, src bind mount(API·worker), API `--reload` |
-| `compose.prod.yaml` | 서버 오버레이: `APP_ENV=server`, 합성 공급자·합성 이벤트·합성 시장 자료 비활성 |
+| `compose.local.yaml` | 개발 오버레이: 프로젝트 `frontier-stock-dev`, 별도 DB 볼륨·이미지·포트, src bind mount, API `--reload` |
+| `compose.prod.yaml` | 운영 오버레이: 프로젝트 `frontier-stock-prod`, 이미지 코드만 실행, 루프백 포트, 로그 크기 제한, 합성 자료 비활성 |
 | `.env.example` | DB 비밀번호 키 예시 (실제 `.env`는 bootstrap이 생성) |
 | `.gitattributes` / `.gitignore` | LF 강제 / Git 제외 목록 |
 | `infra/database/Dockerfile` | pgvector 이미지에 DB 초기화 파일을 담아 통합 Compose에서 빌드 |
 | `infra/database/init/01-init.sh` | 빈 볼륨 최초 기동 시 서비스별 DB·계정 생성, PUBLIC 접속 차단, memory DB에 vector 확장 |
 | `infra/database/execution-init.sh` | execution DB·계정을 준비하는 1회성 작업. 기존 볼륨에도 여러 번 실행 가능 |
 | `infra/scripts/bootstrap.sh` | `.env`가 없으면 무작위 DB 비밀번호 생성 |
-| `infra/scripts/backup.sh` | worker 일시 정지 후 역할·서비스별 DB 덤프와 스키마·행 수·체크섬 manifest 생성. 서버 이전용 `--quiescent`는 API도 일시 정지한다 |
+| `infra/scripts/backup.sh` | 운영 worker 일시 정지 후 역할·서비스별 DB 덤프와 스키마·행 수·체크섬 manifest 생성 |
+| `infra/scripts/deploy.sh` | 커밋된 코드만 빌드 → DB 백업 → 운영 교체와 준비 상태 확인 |
+| `infra/scripts/mac_service.py` | Mac 상시 운영: 잠자기 방지, Docker 시작, 5분 점검·알림, 하루 한 번 백업·검증·정리(LaunchAgent) |
 | `infra/scripts/archive_backup.sh` | 체크섬과 파일 구성을 확인한 DB 백업을 기존 Restic 저장소에 보관 |
-| `infra/scripts/restore.sh` | 백업 체크섬 검증과 DB별 복원·행 수 대조. 새 서버의 빈 DB에는 `--fresh` 사용 |
+| `infra/scripts/restore.sh` | 백업 체크섬 검증과 운영 DB별 복원·행 수 대조 |
 | `infra/scripts/rotate_service_token.py` | Compose 내부 API 토큰 교체, 관련 컨테이너 인증 검증 및 실패 시 복구 |
 | `infra/scripts/check_telegram.py` | 최상위 `.env`로 Telegram 봇과 개인 대화 `/start` 발신자 ID 조회 |
 | `infra/scripts/setup_dbeaver.sh` | 루프백에 공개된 로컬 PostgreSQL에 DBeaver 읽기 계정을 구성하며 비밀번호는 `.env`에 보관 |
 | `infra/scripts/seed_dart_memory.py` | Analytics API에 저장된 OpenDART·SEC EDGAR 공시 제목·재무 주요계정을 페이지별로 읽어 Memory API에 출처 있는 공용 참고 문서로 적재 |
 | `infra/tests/replay_e2e.py` | 자체 모의매매의 가상 시계·체결·비교와 가짜 AI 복기·교훈 재확인 흐름을 격리 프로젝트에서 검증 |
 | `infra/tests/test_operational_scripts.py` | 토큰 교체 범위·복구·충돌 방지 및 Telegram 준비 점검의 단위 테스트 |
+| `infra/tests/test_mac_service.py` | 상시 운영 도구의 알림 조건과 백업 정리 범위 |
 | `infra/tests/execution_e2e.py` | 모의 주문 전체 흐름, 전송 중 강제 종료, core가 멈춘 동안의 결과 이벤트 재전달, execution DB 백업·복원을 격리 프로젝트에서 확인 (Docker 필요) |
 | `infra/tests/worker_recovery.py` | core·analytics worker를 처리 중 강제 종료하고 임대 만료 후 재실행·최종 상태를 확인하는 도구 (Docker 필요) |
 | `infra/tests/compose.recovery.yaml` | 위 도구 전용 오버레이: 이미지·포트 분리, tmpfs DB, 짧은 임대 |
-| `infra/monitoring/README.md`, `infra/nginx/README.md` | 후속 구현 자리 표시 |
+| `infra/monitoring/README.md` | 모니터링 실행 안내 |
 | `backups/.gitkeep` | 백업 디렉터리 유지용 |
 
 ### docs/

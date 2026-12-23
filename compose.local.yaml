@@ -1,34 +1,68 @@
-# 로컬 개발 오버레이. 127.0.0.1 포트 공개, 소스 bind mount, uvicorn --reload.
+# 개발 오버레이. 운영(frontier-stock-prod)과 프로젝트·DB 볼륨·이미지·포트·비밀값(.env.dev)을 나눈다. src bind mount, uvicorn --reload.
+# 사용: make dev  (= docker compose --env-file .env.dev -f compose.yaml -f compose.local.yaml up -d --build)
+name: frontier-stock-dev
 services:
   postgres:
-    # DBeaver 조회용 포트는 로컬 오버레이에서 Mac/PC 자신에게만 공개한다.
-    ports: ["127.0.0.1:55430:5432"]
+    image: frontier-stock/postgres:dev
+    ports: ["127.0.0.1:55431:5432"]
+    # 개발 스택은 Docker를 다시 켜도 저절로 시작하지 않는다
+    restart: "no"
+  core-migrate:
+    image: frontier-stock/core:dev
   core:
-    ports: ["127.0.0.1:8001:8000"]
+    image: frontier-stock/core:dev
+    ports: ["127.0.0.1:18001:8000"]
     volumes: ["./frontier-core/src:/app/src:ro"]
     command: [uvicorn, frontier_core.main:app, --host, 0.0.0.0, --port, "8000", --reload]
+    restart: "no"
+  analytics-migrate:
+    image: frontier-stock/analytics:dev
   analytics:
-    ports: ["127.0.0.1:8002:8000"]
+    image: frontier-stock/analytics:dev
+    ports: ["127.0.0.1:18002:8000"]
     volumes: ["./frontier-analytics/src:/app/src:ro"]
     command: [uvicorn, frontier_analytics.main:app, --host, 0.0.0.0, --port, "8000", --reload]
+    restart: "no"
+  memory-migrate:
+    image: frontier-stock/memory:dev
   memory:
-    ports: ["127.0.0.1:8003:8000"]
+    image: frontier-stock/memory:dev
+    ports: ["127.0.0.1:18003:8000"]
     volumes: ["./frontier-memory/src:/app/src:ro"]
     command: [uvicorn, frontier_memory.main:app, --host, 0.0.0.0, --port, "8000", --reload]
+    restart: "no"
+  execution-db-init:
+    image: frontier-stock/postgres:dev
+  execution-migrate:
+    image: frontier-stock/execution:dev
   execution:
-    ports: ["127.0.0.1:8004:8000"]
+    image: frontier-stock/execution:dev
+    ports: ["127.0.0.1:18004:8000"]
     volumes: ["./frontier-execution/src:/app/src:ro"]
     command: [uvicorn, frontier_execution.main:app, --host, 0.0.0.0, --port, "8000", --reload]
+    restart: "no"
   execution-outbox:
+    image: frontier-stock/execution:dev
     volumes: ["./frontier-execution/src:/app/src:ro"]
+    restart: "no"
   execution-worker:
+    image: frontier-stock/execution:dev
     volumes: ["./frontier-execution/src:/app/src:ro"]
+    restart: "no"
   web:
-    ports: ["127.0.0.1:8080:8080"]
-  # worker도 src를 bind mount한다 (코드 변경 후 `docker compose restart core-worker analytics-outbox analytics-worker`).
+    image: frontier-stock/web:dev
+    ports: ["127.0.0.1:18080:8080"]
+    restart: "no"
+  # worker는 자동으로 다시 읽지 않는다. 코드를 바꾸면 `make dev-restart`로 재시작한다.
   core-worker:
+    image: frontier-stock/core:dev
     volumes: ["./frontier-core/src:/app/src:ro"]
+    restart: "no"
   analytics-outbox:
+    image: frontier-stock/analytics:dev
     volumes: ["./frontier-analytics/src:/app/src:ro"]
+    restart: "no"
   analytics-worker:
+    image: frontier-stock/analytics:dev
     volumes: ["./frontier-analytics/src:/app/src:ro"]
+    restart: "no"

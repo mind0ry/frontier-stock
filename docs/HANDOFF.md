@@ -2,12 +2,12 @@
 
 > 다음 세션(주로 **Codex**)이 이전 대화 없이 이어가기 위한 문서. 이 파일은 현재 상태만 담는다. 세션별 이력은 `docs/PROGRESS.md` 세션 로그, 결정 이유는 `docs/DECISIONS.md`.
 
-최종 갱신: 2026-12-23, Claude Code (Mac), AI 포함 재생 비교 추가와 Codex 중단분 정리
+최종 갱신: 2026-12-23, Claude Code (Mac), 개발·운영 분리, 공시 이벤트 재생 비교, Mac 상시 운영 도구
 
 ## 0. Codex가 먼저 알아야 할 것
-1. **이전 Windows 작업은 원격 `main`의 `d299b00`까지 올라갔다.** `git ls-remote origin refs/heads/main`으로 Mac의 시작 커밋과 일치함을 확인했다. 그 뒤의 Codex 작업(공시 전략, 자료 확대, CSV, 규칙 비교, DBeaver, 덤프)과 Claude Code의 재생 비교는 Mac 작업 트리에만 있고 커밋하지 않았다.
+1. **개발은 `make dev`(`frontier-stock-dev-*`), 실제 자료는 운영(`frontier-stock-prod-*`)에 있다.** 운영에 `up --build`를 직접 쓰지 말고 커밋 후 `make deploy`를 쓴다. 원격 `main`은 `d299b00`이며 그 뒤 커밋은 Mac에만 있다(푸시는 사용자 요청 시).
 2. **방향이 바뀌었다.** 실제 시세·공시 수집과 규칙 매매를 먼저 하고 AI 모델은 보류한다. 할 일은 `docs/NEXT_TASK.md`, 사용자가 할 일은 `docs/USER_ACTIONS.md` 맨 위에 있다.
-3. **Mac 로컬 Compose의 영속 DB에 OpenDART 실자료를 적재했다.** KIS 키는 계좌 개설 제한으로 대기 중이다. 자체 모의투자는 격리된 재생 E2E에서 가짜 시세로 검증했다. 실제 일봉을 합친 전략 검증은 T48에 남았다.
+3. **Mac 운영 DB에 OpenDART 실자료를 적재했다.** KIS 키는 계좌 개설 제한으로 대기 중이다. 자체 모의투자는 격리된 재생 E2E에서 가짜 시세로 검증했다. 실제 일봉을 합친 전략 검증은 T48에 남았다.
 4. **AI 판단·복기·교훈 기능은 완성했지만 켜지 않는다.** 가짜 AI로만 확인했다. 실제 수집을 켜면 이벤트마다 가짜 분석 업무가 생기지만 dev로 표시돼 기억으로 승격되지 않는다. 이 결과를 성과로 보고하지 않는다.
 5. 사용자는 비개발 용어로 짧게 설명받기를 원한다. 화면·모니터링은 보류 중이다.
 
@@ -17,13 +17,14 @@
 - AI 포함 비교는 core `POST /api/v1/replay-comparisons` → `GET /{id}`를 쓴다. 지수·정량·AI·정량+AI 계좌를 만들고 worker가 이벤트를 하나씩 처리한다. 사용법은 core README, 규칙은 DECISIONS. 지금은 mock AI라 AI 계좌의 성과에 의미가 없다.
 - 첫 적재에서는 엑셀세라퓨틱스·지슨의 정정 연결과 삼성전자·SK하이닉스 주식 수를 공식 자료와 대조했다. 이후 ONNX 한국어 검색과 core 업무의 문서 참조를 확인했다. 실제 AI 공급자는 보류이며, 이 자료는 직원 업무의 검색에 사용된다.
 - DBeaver 주소는 `127.0.0.1:55430`이다. 앱 DB와 서비스 계정 이름은 `frontier_memory`, `frontier_analytics`, `frontier_core`이며 암호는 `.env`의 `MEMORY_DB_PASSWORD`, `ANALYTICS_DB_PASSWORD`, `CORE_DB_PASSWORD`다. 읽기 전용 계정 `frontier_dbeaver`도 준비했다. 비밀값을 로그나 문서로 옮기지 않는다.
-- 서버 이전은 README의 `--quiescent` 덤프와 `--fresh` 복원 절차를 쓴다. `backups/20261223T120321Z/`의 최신 덤프를 임시 Compose에서 검증했다. 체크섬·테이블별 행 수·세 API 기동과 빈 DB에만 복원되는 조건을 확인했다. 실제 서버 이전은 아직이다.
+- 서버 이전 계획과 전용 코드는 삭제했다. Mac에서 운영한다. 기존 볼륨 `frontier-stock_pgdata`·`frontier-stock_memory-models`는 새 운영 볼륨으로 복사한 뒤 남겨 둔 원본이다. 사용자 확인 없이 지우지 않는다.
+- 재생 비교는 `event_types: ["disclosure"]`로 공시에서도 판단을 시작한다. 격리 DB의 합성 자료로만 확인했다.
 - 구현 약 71%, 검증 약 60%. Mac 로컬 세 API·워커를 기동했다. 규칙 전략 모의 비교와 작업자 복구를 격리 Compose에서 확인했다.
 - `capital_raise_pause` v1은 국내 주식의 유상증자 결정을 기준으로 백테스트·워크포워드·모의 계좌에서 일정 기간 새 주문을 쉰다. 기존 보유분은 유지한다. 기본값 5일은 검증 전 가정이다. 과거 수집은 `ingest_news`의 `provider=opendart`, `start`·`end`로 실행한다. 사용법과 한계는 analytics README 및 `docs/DECISIONS.md` 참조.
 - Mac의 기본 Frontier Stock DB 볼륨이 없는 것을 확인한 뒤 최상위 `.env`에 남아 있던 내부용 예시 값·빈값 9개를 생성값으로 교체했다. 사용자가 입력한 외부 설정은 보존했다. DB 볼륨이 있으면 DB 비밀번호를 임의로 바꾸지 않는다.
 - 실제 연결을 확인한 외부 설정은 OpenDART·SEC·Telegram 봇 토큰이다. OpenDART에서 유가증권·코스닥 공시 1,360건과 삼성전자 재무 4건을 받았고, 그중 2건에 유통 주식 수가 포함됐다. 연결 점검은 DB에 쓰지 않았다. SEC Apple 공시·재무·유통 주식 수를 검증했다. Telegram은 `getMe`가 성공했고 개인 대화의 `/start`와 `TELEGRAM_ALLOWED_USER_ID`가 남아 있다. KIS·경제지표 설정은 `docs/USER_ACTIONS.md` 참조.
 - worker 강제 종료 복구를 격리 Compose에서 확인했다(T18, T29). 마이그레이션 최신 버전은 analytics `0018`, core `0013`, memory `0004`, execution `0004`다. Mac 로컬 DB에도 적용했다. Codex의 변경은 기존 수집 실행의 JSON 필드를 사용한다. 커밋·푸시는 사용자 요청 시 한다.
-- Windows PC의 `.env`에는 내부용 값만 있고 외부 공급자 키가 없다. 그 PC의 기존 통합 스택은 analytics DB가 `0011`이라 현재 코드와 맞지 않는다. 쓰기 전에 README의 Windows `up -d --build` 명령으로 마이그레이션한다(볼륨 유지).
+- Windows PC의 `.env`에는 내부용 값만 있고 외부 공급자 키가 없다. 그 PC의 기존 통합 스택은 analytics DB가 `0011`이라 현재 코드와 맞지 않는다. 예전 프로젝트 이름(`frontier-stock`)이라 그대로 쓰지 않고, README의 Windows 개발 명령으로 새 개발 스택을 만든다(예전 볼륨 유지).
 - AI 응답은 전부 MockProvider의 시험용 답변이다. 판단·복기·교훈도 형식만 맞춘 가짜라 dev로 표시되고 기억으로 승격되지 않는다. 실제 주문 기능은 없다. `frontier-execution`은 시뮬레이션 증권사만 쓰며 Compose `execution` 프로필로 켠다. core 판단은 `mode=execution`으로 연결된다.
 
 ## 2. 시작 순서
@@ -114,7 +115,7 @@ uv 설치는 Windows `winget install astral-sh.uv`, Mac `brew install uv`를 사
 - `restore.sh`는 DB를 덮어쓴다. 사용자 확인과 `backup.sh`가 먼저다.
 - `risk.paper` 정책은 기본으로 꺼져 있고 전략 계좌 주문에는 적용되지 않는다(R29).
 - 서비스 토큰 교체는 `make rotate-token SERVICE=analytics`를 사용한다. 운영 또는 격리 프로젝트 옵션과 실패 복구는 README의 서비스 토큰 교체 절차를 따른다. 실제 로컬 토큰은 교체 테스트에 사용하지 않았다.
-- 통합 PostgreSQL은 `infra/database/Dockerfile`에서 빌드한다. 처음 시작할 때는 `make up` 또는 Compose `up --build`로 이미지를 준비한다. 기존 볼륨이 이미 부분 초기화돼 있다면 `/ready`로 넘어가기 전에 로그와 DB 상태를 확인한다.
+- 통합 PostgreSQL은 `infra/database/Dockerfile`에서 빌드한다. 처음 시작할 때는 개발 `make dev`, 운영 `make deploy`로 이미지를 준비한다. 기존 볼륨이 이미 부분 초기화돼 있다면 `/ready`로 넘어가기 전에 로그와 DB 상태를 확인한다.
 
 ## 5. 사용자가 정한 것
 - 기능 개발을 우선하고, 다음 작업은 에이전트가 스스로 골라 이어간다.

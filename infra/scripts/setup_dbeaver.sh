@@ -1,13 +1,13 @@
 #!/bin/bash
-# 로컬 PostgreSQL에 대화형 조회 계정을 만든다. 비밀번호는 .env에만 남기고 psql의 \password로 적용한다.
+# 운영 PostgreSQL에 대화형 조회 계정을 만든다. 비밀번호는 .env에만 남기고 psql의 \password로 적용한다.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 umask 077
 
 [ -f .env ] || { echo "먼저 bash infra/scripts/bootstrap.sh를 실행하세요." >&2; exit 1; }
-compose=(docker compose -f compose.yaml -f compose.local.yaml)
+compose=(docker compose -f compose.yaml -f compose.prod.yaml)
 port="$("${compose[@]}" port postgres 5432)"
-[ "$port" = "127.0.0.1:55430" ] || { echo "로컬 Compose에서 127.0.0.1:55430을 먼저 여세요." >&2; exit 1; }
+[ "$port" = "127.0.0.1:55430" ] || { echo "운영 Compose를 먼저 켜세요 (make up)." >&2; exit 1; }
 
 password="$(sed -n 's/^DBEAVER_DB_PASSWORD=//p' .env | tr -d '\r')"
 if [ -z "$password" ]; then

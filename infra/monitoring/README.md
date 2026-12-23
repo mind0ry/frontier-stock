@@ -4,7 +4,7 @@
 
 ```bash
 bash infra/scripts/bootstrap.sh   # .env에 GRAFANA_ADMIN_PASSWORD 생성
-docker compose -f compose.yaml -f compose.local.yaml -f compose.monitoring.yaml up -d
+docker compose -f compose.yaml -f compose.prod.yaml -f compose.monitoring.yaml up -d
 ```
 
 Grafana: http://127.0.0.1:3000 (사용자 `admin`, 비밀번호는 `.env`의 `GRAFANA_ADMIN_PASSWORD`) → 대시보드 "Frontier 운영 현황".

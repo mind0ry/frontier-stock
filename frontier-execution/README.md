@@ -16,7 +16,7 @@
 `actor`·`approved_by`는 호출자가 적은 값이다. 서비스 토큰을 가진 쪽을 믿는 구조이며 사용자 인증을 대신하지 않는다.
 
 ## 실행
-- 통합: 최상위에서 `bash infra/scripts/bootstrap.sh` 후 `docker compose -f compose.yaml -f compose.local.yaml --profile execution up -d --build` → http://localhost:8004/docs
+- 통합: 최상위에서 `bash infra/scripts/bootstrap.sh .env.dev` 후 `docker compose --env-file .env.dev -f compose.yaml -f compose.local.yaml --profile execution up -d --build` → http://localhost:8004/docs
 - 전송은 `python -m frontier_execution.worker`(통합의 `execution-worker`)가 한다. 결과는 `python -m frontier_execution.outbox_worker`(`execution-outbox`)가 core에 알린다. 단독 compose에는 worker, outbox와 analytics가 없어 API 확인만 할 수 있다.
 - 테스트: `docker compose --profile test up -d --wait test-db` 후 `EXECUTION_TEST_DATABASE_URL=postgresql://test:test@127.0.0.1:55435/test uv run pytest`
 - 전체 흐름: 최상위에서 `python infra/tests/execution_e2e.py`

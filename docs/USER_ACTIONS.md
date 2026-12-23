@@ -44,7 +44,7 @@
 1. Telegram에서 공식 [@BotFather](https://t.me/BotFather)에 `/newbot`을 보내고 표시 이름과 `bot`으로 끝나는 새 사용자명을 정한다. BotFather가 발급한 토큰을 최상위 `.env`의 `TELEGRAM_BOT_TOKEN`에 넣는다. [Telegram 봇 생성 안내](https://core.telegram.org/bots/features#botfather)
 2. 생성한 봇과의 **개인 대화**에서 **Start**를 누르거나 `/start`를 보낸다. 봇을 만들기 위해 BotFather에 보낸 명령과 별개다.
 3. 프로젝트 최상위에서 `python3 infra/scripts/check_telegram.py`를 실행한다. 출력된 `TELEGRAM_ALLOWED_USER_ID=숫자`의 값을 같은 `.env` 항목에 넣는다. Windows에서는 `python infra/scripts/check_telegram.py`를 사용한다. 이 도구는 봇 정보와 보낸 사람의 숫자 ID를 확인한다. [Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
-4. 현재 사용 가능한 것은 토큰·사용자 ID 연결 점검이다. `/status` 응답과 업무·알림 연동은 Telegram worker가 구현된 뒤 켠다. 한 봇의 long polling은 Mac 또는 서버 한 곳에서 실행한다.
+4. 현재 사용 가능한 것은 토큰·사용자 ID 연결 점검이다. `/status` 응답과 업무·알림 연동은 Telegram worker가 구현된 뒤 켠다. 한 봇의 long polling은 운영 또는 개발 한 곳에서만 실행한다.
 
 U4~U8은 급하지 않다. U4를 정하기 전까지 AI 직원의 답변은 시험용 가짜다.
 
@@ -60,7 +60,7 @@ U4~U8은 급하지 않다. U4를 정하기 전까지 AI 직원의 답변은 시�
 | U4 | **실제 AI 공급자 승인** — 사용할 공급자(Anthropic API / OpenAI API / CLI 방식)와 월 비용 한도 결정 | 현재 AI 직원 응답은 전부 MockProvider(가짜). 유료 호출은 승인 필수 | 공급자 어댑터 구현, 토큰·비용 한도 연동 | 보류. 쓴다면 Claude API(2026-12-23). 모델·월 한도·약관 확인이 남음 |
 | U5 | **Telegram 봇 생성** — BotFather 토큰 발급과 본인 Telegram 사용자 ID 확인 | CEO 인터페이스 (MASTER_PROMPT §10) | long polling worker와 허용 사용자 제한 구현 | 토큰 연결 확인. 개인 대화의 `/start`와 숫자 사용자 ID 확인 대기 |
 | U6 | **위험 한도·초기 자본 결정** — 모의 계좌 초기 자본(현재 가정 10만원), 종목당·일일 손실 한도 등. 모의 주문(execution)에는 1회 매수의 거래량 대비 비율과 총손실 한도도 정할 수 있다(선택) | 위험 정책은 CEO 승인 사항 (MASTER_PROMPT §8) | `risk.paper` 정책 활성화(기능 준비됨, 1회 매수 금액 한도), 손실 한도 등 추가 규칙 구현 (paper에만 적용) | 대기 |
-| U7 | (선택) Oracle Cloud ARM 서버 확보 | 서버 이전 단계(Phase 5) | 배포·백업·복원 절차 구현·검증 | 대기 |
+| U7 | Mac 상시 운영 켜기: 터미널에서 `make mac-install` 실행, 데스크탑 폴더 접근 창이 뜨면 허용. Docker Desktop 설정의 로그인 시 시작은 선택 | 정기 수집을 켜기 전 | 도구 구현, 1회 점검·백업 확인 | 대기 |
 | U8 | (선택) 백업 저장 위치 결정 — 외장 디스크 또는 무료 원격 저장소 | Restic 백업 (Phase 5) | 목적지에서 백업·복구 검증(T45) | 대기. 임시 로컬 저장소 테스트 완료 |
 
 ## 커밋·푸시

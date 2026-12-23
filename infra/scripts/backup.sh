@@ -1,6 +1,6 @@
 #!/bin/bash
 # 통합 환경 백업: 쓰기 worker 일시 정지 → 서비스별 DB pg_dump(custom) + DB 역할(비밀번호 제외) → manifest.json(스키마 버전·행 수·체크섬·git 커밋·모델 정보) → worker 재개.
-# 사용: bash infra/scripts/backup.sh [--quiescent|--no-pause]   결과: backups/<UTC시각>/
+# 사용: bash infra/scripts/backup.sh [--no-pause]   결과: backups/<UTC시각>/
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 umask 077
@@ -17,8 +17,7 @@ WRITE_MODE=workers
 case "${1:-}" in
   "") ;;
   --no-pause) WRITE_MODE=online ;;
-  --quiescent) WRITE_MODE=quiescent ;;
-  *) echo "usage: backup.sh [--quiescent|--no-pause]" >&2; exit 2 ;;
+  *) echo "usage: backup.sh [--no-pause]" >&2; exit 2 ;;
 esac
 [ "$#" -le 1 ] || { echo "backup.sh accepts one option" >&2; exit 2; }
 
@@ -42,11 +41,7 @@ trap resume_services EXIT
 
 if [ "$WRITE_MODE" != online ]; then
   running="$(docker compose --profile execution ps --status running --services | tr -d '\r')"
-  candidates=("${WORKERS[@]}")
-  if [ "$WRITE_MODE" = quiescent ]; then
-    candidates=(core analytics memory execution "${candidates[@]}")
-  fi
-  for service in "${candidates[@]}"; do
+  for service in "${WORKERS[@]}"; do
     if grep -qxF "$service" <<< "$running"; then
       RESUME+=("$service")
     fi
