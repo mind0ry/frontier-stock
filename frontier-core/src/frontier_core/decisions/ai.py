@@ -93,6 +93,14 @@ def order_quantity(answer: DecisionAnswer, price: Decimal, equity: Decimal, cash
     return quantity
 
 
+def signal_line(signal: dict[str, Any]) -> str:
+    """정량+AI 계좌에만 붙이는 규칙 신호. AI 단독 계좌와 다른 점은 이 한 줄이다."""
+    target = ("새 주문을 쉬고 기존 보유를 유지" if signal["signal"] is None else
+              f"목표 비중 {Decimal(signal['signal']) / signal['instruments'] * 100:.1f}%")
+    return (f"[정량 신호] {signal['instrument_id']} 규칙 전략 {signal['strategy']}: {target} "
+            f"(기준 일봉: {signal['as_of_trade_date']}, 출처: {signal['data_source']}, 규칙으로 계산한 값이며 따를 의무는 없다)")
+
+
 async def prepare(
     session: AsyncSession, task: Task, analytics: AnalyticsClient | None, include_synthetic: bool,
     cutoffs: Mapping[str, date],
@@ -111,7 +119,10 @@ async def prepare(
             # 지나간 시점에서는 그때의 계좌 상태를 알 수 없고 주문도 거절된다
             raise Conflict(f"replay clock already passed this task: {clock}")
         snapshot = await analytics.market_context(
-            instrument_id, task.as_of.isoformat() if replay else None, include_synthetic, task.trace_id)
+            instrument_id, task.as_of.isoformat() if replay else None, include_synthetic, task.trace_id,
+            task.params.get("data_source"))
+        signal = (await analytics.strategy_signal(task.params["signal_account_id"], instrument_id, task.as_of.isoformat(), task.trace_id)
+                  if task.params.get("signal_account_id") else None)
         waiting = [o for o in await analytics.paper_orders(account_id, task.trace_id) if o["status"] == "pending"]
     except AnalyticsClientError as exc:
         raise _upstream(exc) from exc
@@ -134,6 +145,8 @@ async def prepare(
         + (f"(평균 {Decimal(position['avg_price']):,.2f})" if position else "")
         + f", 다른 보유 종목 {sum(p['instrument_id'] != instrument_id for p in account['positions'])}개, 체결 대기 주문 {len(waiting)}건"
     ]
+    if signal is not None:
+        references.append(signal_line(signal))
     since = (task.as_of or datetime.now(timezone.utc)) - NEWS_AGE
     try:
         references += await fetch_news_lines(analytics, instrument_id, task.as_of, include_synthetic, NEWS_LIMIT, since, task.trace_id)

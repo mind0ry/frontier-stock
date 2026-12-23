@@ -8,7 +8,8 @@ from frontier_core.evaluation.models import DecisionEvaluation
 from frontier_core.events.models import InboundEvent
 from frontier_core.meetings.models import Meeting, MeetingMessage
 from frontier_core.policies.models import Policy
+from frontier_core.replay.models import ReplayComparison
 from frontier_core.storage.base import Base
 from frontier_core.tasks.models import Schedule, Task
 
-__all__ = ["Base", "Conversation", "Decision", "DecisionEvaluation", "DecisionRoute", "Employee", "InboundEvent", "Lesson", "LessonCheck", "Meeting", "MeetingMessage", "MemoryOutbox", "Message", "Policy", "Schedule", "Task"]
+__all__ = ["Base", "Conversation", "Decision", "DecisionEvaluation", "DecisionRoute", "Employee", "InboundEvent", "Lesson", "LessonCheck", "Meeting", "MeetingMessage", "MemoryOutbox", "Message", "Policy", "ReplayComparison", "Schedule", "Task"]

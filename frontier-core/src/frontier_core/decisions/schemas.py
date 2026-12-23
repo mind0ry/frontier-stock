@@ -94,4 +94,7 @@ class RouteOut(BaseModel):
     run_mode: Literal["normal", "replay"]
     auto_execute: bool
     enabled: bool
+    # 재생 비교가 관리하는 연결이면 그 비교의 ID
+    replay_run_id: uuid.UUID | None
+    signal_account_id: str | None
     active_since: datetime

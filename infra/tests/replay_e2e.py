@@ -1,4 +1,4 @@
-"""실제 컨테이너에서 과거 재생 흐름을 확인한다: 재생 이벤트 → core 업무(가상 시각) → 판단·검토 → 재생 계좌 주문 → 시계 이동 → 체결 → 판단 반영·비교. 이어서 AI 답변의 자동 판단 → 복기 → 교훈 재확인도 확인한다.
+"""실제 컨테이너에서 과거 재생 흐름을 확인한다: 재생 이벤트 → core 업무(가상 시각) → 판단·검토 → 재생 계좌 주문 → 시계 이동 → 체결 → 판단 반영·비교. 이어서 AI 답변의 자동 판단 → 복기 → 교훈 재확인, 규칙 전략 비교와 AI 포함 비교(worker 강제 종료 포함)도 확인한다.
 
 최상위에서 `python infra/tests/replay_e2e.py`로 실행한다. `.env`와 기존 스택은 쓰지 않는다. 합성 데이터와 mock AI라 성과 수치에는 의미가 없다.
 """
@@ -95,6 +95,68 @@ def scenario() -> None:
     check(evaluated["evaluated"] >= 2, f"재생 판단을 바로 사후 평가 ({evaluated['evaluated']}건)")
     check(get("core", "evaluations/summary", include_synthetic="true")["employees"] == [], "실시간 판단 집계에는 섞이지 않음")
     automatic(account("replay-auto", comparison_group="quant_ai"), events)
+    compare_rules()
+    compare_with_ai()
+
+
+def compare_with_ai() -> None:
+    """한 요청으로 지수·정량·AI·정량+AI를 비교한다. 도중에 core worker를 강제로 끝내도 이어서 끝난다."""
+    benchmark = "XKRX:069500"
+    has_index = bool(rows("frontier_analytics", f"SELECT 1 AS n FROM instruments WHERE instrument_id = '{benchmark}'"))
+    if has_index:
+        api("analytics", "ingestion/daily-bars", {"provider": "fixture", "instrument_ids": [benchmark],
+                                                "start": "2025-01-01", "end": "2025-12-31"})
+    before = rows("frontier_core", "SELECT count(*) AS n FROM decisions")[0]["n"]
+    run = api("core", "replay-comparisons", {
+        "currency": "KRW", "start": "2025-01-01", "end": "2025-12-30", "data_source": SOURCE, "initial_cash": "100000000",
+        "instrument_ids": [SAMSUNG], "strategy": "momentum", "allow_synthetic": True, "max_events": 100})
+
+    def state() -> dict:
+        return get("core", f"replay-comparisons/{run['id']}")
+
+    wait_for("재생 비교의 첫 판단들", lambda: (s := state())["next_event"] >= 2 or s["status"] in ("failed", "succeeded"))
+    compose("kill", "core-worker")
+    # 처리 중이던 업무의 임대가 끝나기를 기다리지 않도록 만료시킨다
+    compose(*psql("frontier_core"), "-c", "UPDATE tasks SET lease_expires_at = now() WHERE status = 'running'")
+    compose("up", "-d", "--no-build", "--no-deps", "core-worker")
+    done = wait_for("재생 비교 완료", lambda: s if (s := state())["status"] in ("failed", "succeeded") else None, timeout=180)
+    check(done["status"] == "succeeded" and done["next_event"] == done["events_total"] > 2,
+          f"강제 종료 뒤에도 이벤트 {done['events_total']}건을 모두 처리 ({done['error']})")
+    check(done["result"]["failures"] == {"analysis": 0, "decision": 0, "order": 0}, f"실패 없음 {done['result']['failures']}")
+    compared = done["result"]["comparison"]
+    by_id = {a["account_id"]: a for a in compared["accounts"]}
+    accounts = {role: by_id[i] for role, i in done["accounts"].items() if i}
+    check(set(accounts) == {"quant", "ai", "quant_ai"} | ({"index"} if has_index else set()) and compared["days"] > 200,
+          f"{len(accounts)}개 계좌를 같은 {compared['days']}일로 비교")
+    check(all(accounts[r]["ai_usage"]["decisions"] == done["events_total"] for r in ("ai", "quant_ai"))
+          and accounts["quant"]["ai_usage"]["decisions"] == 0, "두 AI 계좌가 모든 이벤트를 한 번씩 판단")
+    check({a["start_equity"] for a in accounts.values()} == {"100000000"}, "같은 초기 자본")
+    after = rows("frontier_core", "SELECT count(*) AS n FROM decisions")[0]["n"]
+    check(after - before == 2 * done["events_total"], "먼저 연결해 둔 다른 재생 계좌는 이 이벤트를 판단하지 않음")
+    clocks = rows("frontier_analytics", f"SELECT DISTINCT replay_clock FROM paper_accounts WHERE name LIKE 'replay:{run['id']}:%'")
+    check(len(clocks) == 1, "모든 계좌의 가상 시계가 같은 종료 시각에 있음")
+
+
+def compare_rules() -> None:
+    compose("up", "-d", "--no-build", "--no-deps", "analytics-worker")
+    job = api("analytics", "replay/strategy-comparisons", {
+        "currency": "KRW", "start": "2025-01-01", "end": "2025-03-31", "data_source": SOURCE,
+        "initial_cash": "100000000", "allow_synthetic": True, "instrument_ids": [SAMSUNG],
+        "strategies": [{"name": "기준", "strategy": "buy_and_hold"}, {"name": "모멘텀", "strategy": "momentum"},
+                       {"name": "평균회귀", "strategy": "mean_reversion"}],
+    })
+
+    def completed():
+        result = get("analytics", f"jobs/{job['id']}")
+        return result if result["status"] in ("succeeded", "failed") else None
+
+    saved = wait_for("규칙 전략 비교", completed)
+    check(saved["status"] == "succeeded", f"비교 작업 성공 ({saved['error']})")
+    comparison = saved["result"]["comparison"]
+    check(saved["result"]["synthetic"] and comparison["days"] >= 60, "같은 과거 구간의 합성 시세 비교")
+    check({account["strategy"] for account in comparison["accounts"]} == {"buy_and_hold", "momentum", "mean_reversion"}
+          and {account["start_equity"] for account in comparison["accounts"]} == {"100000000"},
+          "한 요청에서 만든 세 계좌의 전략과 공통 초기 자본 확인")
 
 
 def automatic(account_id: str, events: int) -> None:

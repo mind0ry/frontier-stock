@@ -92,7 +92,7 @@ async def execute_task(
     if analytics_client is not None and market_limit > 0:
         references, market_info = await fetch_market_lines(
             analytics_client, f"{task.title} {task.instruction}", market_limit, include_synthetic,
-            request_id=task.trace_id, as_of=as_of,
+            request_id=task.trace_id, as_of=as_of, data_source=task.params.get("data_source"),
         )
         context_info = {**context_info, **market_info}
         # analytics가 응답하지 않으면 다시 묻지 않는다

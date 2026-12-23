@@ -1,6 +1,6 @@
 """통합 테스트 준비: CORE_TEST_DATABASE_URL이 있을 때만 실행. 테스트 DB에 alembic head를 적용하고 테스트마다 업무·이벤트·대화 테이블을 비운다.
 
-주의: 전용 테스트 DB만 지정한다(memory_outbox·decisions·tasks·inbound_events·conversations·messages를 TRUNCATE). memory 연동은 끄고(MEMORY_CONTEXT_ENABLED=false) 실행한다.
+주의: 전용 테스트 DB만 지정한다(replay_comparisons·memory_outbox·decisions·tasks·inbound_events·conversations·messages를 TRUNCATE). memory 연동은 끄고(MEMORY_CONTEXT_ENABLED=false) 실행한다.
 비동기 엔진 커넥션이 이벤트 루프에 묶이므로 TestClient는 `with` 블록 하나(같은 루프) 안에서만 사용한다.
 """
 
@@ -49,7 +49,7 @@ def client(migrated_db):
     from frontier_core.main import app
 
     with migrated_db.begin() as conn:
-        conn.execute(text("TRUNCATE lesson_checks, lessons, decision_routes, decision_evaluations, policies, meeting_messages, meetings, memory_outbox, decisions, inbound_events, tasks, messages, conversations"))
+        conn.execute(text("TRUNCATE replay_comparisons, lesson_checks, lessons, decision_routes, decision_evaluations, policies, meeting_messages, meetings, memory_outbox, decisions, inbound_events, tasks, messages, conversations"))
     # 테스트마다 새 이벤트 루프를 쓰므로 비동기 엔진 캐시를 비운다.
     get_engine.cache_clear()
     _session_factory.cache_clear()

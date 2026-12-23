@@ -2333,6 +2333,211 @@
         }
       }
     },
+    "/api/v1/replay-comparisons": {
+      "post": {
+        "tags": [
+          "replay"
+        ],
+        "summary": "Create",
+        "description": "비교를 등록한다. worker가 이어서 진행하며 GET으로 진행 상황과 결과를 본다.",
+        "operationId": "create_api_v1_replay_comparisons_post",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplayComparisonCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayComparisonOut"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "같은 Idempotency-Key로 이미 등록된 비교",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayComparisonOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "replay"
+        ],
+        "summary": "List Runs",
+        "operationId": "list_runs_api_v1_replay_comparisons_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReplayComparisonOut"
+                  },
+                  "title": "Response List Runs Api V1 Replay Comparisons Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/replay-comparisons/{run_id}": {
+      "get": {
+        "tags": [
+          "replay"
+        ],
+        "summary": "Get",
+        "operationId": "get_api_v1_replay_comparisons__run_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayComparisonOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/replay-comparisons/{run_id}/cancel": {
+      "post": {
+        "tags": [
+          "replay"
+        ],
+        "summary": "Cancel",
+        "description": "진행을 멈추고 남은 AI 업무를 취소한다. 이미 만든 계좌와 기록은 남는다.",
+        "operationId": "cancel_api_v1_replay_comparisons__run_id__cancel_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayComparisonOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -4257,6 +4462,235 @@
         ],
         "title": "PolicyOut"
       },
+      "ReplayComparisonCreate": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "KRW",
+              "USD"
+            ],
+            "title": "Currency"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "data_source": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Data Source"
+          },
+          "initial_cash": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Initial Cash"
+          },
+          "instrument_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Instrument Ids"
+          },
+          "strategy": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Strategy"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          },
+          "allow_synthetic": {
+            "type": "boolean",
+            "title": "Allow Synthetic",
+            "default": false
+          },
+          "max_events": {
+            "type": "integer",
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Max Events",
+            "default": 50
+          },
+          "employee_id": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Employee Id",
+            "default": "cio"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "currency",
+          "start",
+          "end",
+          "data_source",
+          "initial_cash",
+          "instrument_ids",
+          "strategy"
+        ],
+        "title": "ReplayComparisonCreate",
+        "description": "지수·정량·AI·정량+AI 계좌를 같은 과거 구간·시세·자본으로 비교한다."
+      },
+      "ReplayComparisonOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "preparing",
+              "running",
+              "finishing",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "request": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Request"
+          },
+          "accounts": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Accounts"
+          },
+          "next_event": {
+            "type": "integer",
+            "title": "Next Event"
+          },
+          "events_total": {
+            "type": "integer",
+            "title": "Events Total"
+          },
+          "start_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start At"
+          },
+          "end_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End At"
+          },
+          "warnings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "request",
+          "accounts",
+          "next_event",
+          "events_total",
+          "start_at",
+          "end_at",
+          "warnings",
+          "result",
+          "error",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "ReplayComparisonOut"
+      },
       "ReviewerSummary": {
         "properties": {
           "reviewer_id": {
@@ -4362,6 +4796,29 @@
             "type": "boolean",
             "title": "Enabled"
           },
+          "replay_run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Run Id"
+          },
+          "signal_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signal Account Id"
+          },
           "active_since": {
             "type": "string",
             "format": "date-time",
@@ -4376,6 +4833,8 @@
           "run_mode",
           "auto_execute",
           "enabled",
+          "replay_run_id",
+          "signal_account_id",
           "active_since"
         ],
         "title": "RouteOut"

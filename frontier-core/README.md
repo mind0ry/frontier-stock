@@ -13,6 +13,7 @@ AI 직원 및 업무 조정. 직원 5명·대화·업무 큐·worker·정기 일
 - `POST/GET /api/v1/decisions`, `GET /{id}`, `POST /{id}/review`, `POST /{id}/execute` — 투자 판단 → 독립 리스크 검토 → 모의 주문. `mode=execution`이면 frontier-execution에 주문 의도를 보내고 결과는 이벤트로 받는다
 - `POST /api/v1/tasks`의 `kind=decision` + `decision {instrument_id, paper_account_id}` — AI 답변을 검증해 투자 판단 제안으로 저장
 - `GET /api/v1/decisions/routes`, `PUT /routes/{account_id}` — 이벤트 분석을 이 모의 계좌의 판단으로 이어 간다(`auto_execute`는 재생 계좌만)
+- `POST/GET /api/v1/replay-comparisons`, `GET /{id}`, `POST /{id}/cancel` — 지수·정량·AI·정량+AI를 같은 과거 구간에서 비교 (`Idempotency-Key`)
 - `GET /api/v1/learning/lessons` — 복기에서 나온 교훈과 다른 기간에서 재확인한 결과
 - `GET /api/v1/market/paper-comparison` — 비교 그룹 평가에 계좌별 AI 토큰 사용량을 붙여 준다(`replay=true`면 과거 재생 계좌)
 - `GET /api/v1/market/execution` — CEO 화면용 모의 주문 현황(계좌·주문·긴급 정지). execution이 꺼져 있으면 `available=false`
@@ -23,6 +24,15 @@ AI 직원 및 업무 조정. 직원 5명·대화·업무 큐·worker·정기 일
 인증: `/api/`는 `Authorization: Bearer $CORE_API_TOKEN` 필요 (단독 compose는 AUTH_DISABLED).
 
 worker: `python -m frontier_core.worker` (compose의 `worker`/`core-worker` 서비스).
+
+### AI 포함 재생 비교
+
+```json
+{"currency": "KRW", "start": "2025-01-01", "end": "2025-12-30", "data_source": "csv-...", "initial_cash": "10000000",
+ "instrument_ids": ["XKRX:005930"], "strategy": "momentum", "max_events": 50}
+```
+
+worker가 이벤트를 하나씩 처리한다. `next_event`/`events_total`이 진행 상황이고, 끝나면 `result.comparison`에 계좌별 성과와 AI 사용량, `result.failures`에 실패 수가 들어간다. 이벤트마다 AI 호출이 최소 3번 든다. 기간은 최대 400일이고 합성 시세는 `allow_synthetic=true`가 필요하다. 같은 출처에 시장 ETF 일봉이 없으면 지수 계좌는 빠진다.
 
 단독 개발: `docker compose up -d --build` (통합 환경과 동시 실행하지 말 것, 단독 실행 시 memory 연동 꺼짐).
 테스트: `uv run pytest` (통합: `docker compose --profile test up -d --wait test-db` 후 `CORE_TEST_DATABASE_URL=postgresql://test:test@127.0.0.1:55433/test uv run pytest`). 마이그레이션: `uv run alembic upgrade head`. API: http://localhost:8001/docs.

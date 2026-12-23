@@ -70,11 +70,14 @@ class AnalyticsClient:
 
     async def market_context(
         self, instrument_id: str, as_of: str | None = None, include_synthetic: bool = False,
-        request_id: str | None = None,
+        request_id: str | None = None, data_source: str | None = None,
     ) -> dict[str, Any]:
+        """data_source를 주면 그 출처의 일봉만 쓴다."""
         params: dict[str, Any] = {"include_synthetic": str(include_synthetic).lower()}
         if as_of:
             params["as_of"] = as_of
+        if data_source:
+            params["data_source"] = data_source
         return await self._call("GET", f"/api/v1/instruments/{instrument_id}/context", request_id, params=params)
 
     async def is_session(self, calendar: str, day: date) -> bool:
@@ -109,7 +112,16 @@ class AnalyticsClient:
 
     async def advance_replay(self, account_id: str, to: str, request_id: str | None = None) -> dict[str, Any]:
         """재생 계좌의 가상 시계를 옮기고 그 시점의 계좌 상태를 받는다. 이미 지났으면 그대로다."""
-        return await self._call("POST", f"/api/v1/paper/accounts/{account_id}/advance", request_id, json={"to": to})
+        # 이벤트 사이가 길면 그동안의 하루하루를 모두 처리하므로 오래 걸릴 수 있다
+        return await self._call("POST", f"/api/v1/paper/accounts/{account_id}/advance", request_id, json={"to": to}, timeout=30)
+
+    async def prepare_comparison(self, body: dict[str, Any], request_id: str | None = None) -> dict[str, Any]:
+        """AI 포함 재생 비교의 계좌와 이벤트를 준비한다. comparison_id가 같으면 다시 불러도 한 번만 만든다."""
+        return await self._call("POST", "/api/v1/replay/decision-comparisons", request_id, json=body, timeout=30)
+
+    async def strategy_signal(self, account_id: str, instrument_id: str, as_of: str, request_id: str | None = None) -> dict[str, Any]:
+        """전략 계좌의 규칙이 as_of에 내는 신호."""
+        return await self._call("GET", f"/api/v1/paper/accounts/{account_id}/signals/{instrument_id}", request_id, params={"as_of": as_of})
 
     async def news(
         self, instrument_id: str, as_of: str | None = None, include_synthetic: bool = False, limit: int = 50,

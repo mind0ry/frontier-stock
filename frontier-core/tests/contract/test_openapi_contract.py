@@ -110,6 +110,19 @@ def test_analytics_client_matches_analytics_contract():
     assert {"instrument_id", "quantity", "avg_price"} <= set(schemas["PaperPositionOut"]["required"])
     assert {"side", "quantity", "reference_price", "status", "instrument_id"} <= set(schemas["PaperOrderOut"]["required"])
     assert {"kind", "title", "available_at", "publisher", "source", "synthetic"} <= set(schemas["NewsItemOut"]["required"])
+    # 재생 비교가 쓰는 준비 요청·규칙 신호·출처 고정 조회
+    from frontier_core.replay.schemas import ReplayComparisonCreate
+
+    prepare = schemas["ReplayDecisionComparisonRequest"]
+    sent = set(ReplayComparisonCreate.model_fields) - {"employee_id"} | {"comparison_id"}
+    assert sent == set(prepare["properties"]) and set(prepare["required"]) <= sent
+    assert "post" in paths["/api/v1/replay/decision-comparisons"]
+    assert {"accounts", "events", "warnings", "start_at", "end_at"} <= set(schemas["ReplayDecisionComparisonOut"]["required"])
+    assert {"index", "quant", "ai", "quant_ai"} == set(schemas["ReplayDecisionAccounts"]["required"])
+    assert "get" in paths["/api/v1/paper/accounts/{account_id}/signals/{instrument_id}"]
+    assert {"instrument_id", "strategy", "signal", "instruments", "as_of_trade_date", "data_source"} <= set(
+        schemas["StrategySignalOut"]["required"])
+    assert "data_source" in {p["name"] for p in paths["/api/v1/instruments/{instrument_id}/context"]["get"]["parameters"]}
     assert {"instrument_id", "as_of", "include_synthetic", "limit"} <= {p["name"] for p in paths["/api/v1/news"]["get"]["parameters"]}
     assert "get" in paths["/api/v1/market-calendar/{calendar}/{day}"]
     assert "is_session" in spec["components"]["schemas"]["CalendarDayOut"]["required"]

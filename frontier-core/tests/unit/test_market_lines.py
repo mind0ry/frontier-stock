@@ -133,7 +133,7 @@ def test_task_prompt_contains_market_data(monkeypatch):
         return error
 
     monkeypatch.setattr(executor.service, "fail_or_retry", fail)
-    task = SimpleNamespace(id=uuid.uuid4(), employee_id="cio", title="점검", instruction="XKRX:005930을 분석하고 스크리닝 결과와 비교하라", as_of=None, kind="analysis",
+    task = SimpleNamespace(params={}, id=uuid.uuid4(), employee_id="cio", title="점검", instruction="XKRX:005930을 분석하고 스크리닝 결과와 비교하라", as_of=None, kind="analysis",
                            trace_id=None, timeout_seconds=5)
 
     def handler(request):

@@ -83,7 +83,7 @@ def valuation_line(context: dict[str, Any], row: dict[str, Any]) -> str:
 
 async def fetch_market_lines(
     client: AnalyticsClient, text: str, limit: int, include_synthetic: bool, request_id: str | None = None,
-    as_of: str | None = None,
+    as_of: str | None = None, data_source: str | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     """반환: (참고 자료 줄 목록, 업무 결과에 남길 정보)."""
     lines: list[str] = []
@@ -91,7 +91,7 @@ async def fetch_market_lines(
     status = "ok"
     for instrument_id in mentioned_instruments(text, limit):
         try:
-            context = await client.market_context(instrument_id, as_of, include_synthetic, request_id)
+            context = await client.market_context(instrument_id, as_of, include_synthetic, request_id, data_source)
             price = price_line(context)
             found = ([price] if price else []) + [financial_line(context, r) for r in context.get("financials") or []]
             if valuation := context.get("valuation"):

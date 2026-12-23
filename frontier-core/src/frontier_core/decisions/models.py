@@ -67,4 +67,8 @@ class DecisionRoute(Base):
     # 검토 없이 실행 (재생 계좌만 가능)
     auto_execute: Mapped[bool] = mapped_column(Boolean)
     enabled: Mapped[bool] = mapped_column(Boolean)
+    # 재생 비교가 만든 연결: 이 재생 실행의 분석만 판단한다. 비어 있으면 비교에 속하지 않은 분석을 판단한다
+    replay_run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("replay_comparisons.id"))
+    # 정량+AI 계좌: 판단 자료에 규칙 신호를 붙일 정량 계좌
+    signal_account_id: Mapped[str | None] = mapped_column(String(36))
     active_since: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

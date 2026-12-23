@@ -1,4 +1,4 @@
-"""업무 worker 프로세스 (`python -m frontier_core.worker`): 정기 일정 확인 → 학습 후보(memory outbox) 전달 → 끝난 이벤트 분석을 판단 업무로 연결 → 업무 하나 임대 → 실행을 반복한다. 할 일이 없으면 판단 복기와 교훈 재확인 업무를 만든다. 일정 간격으로 대기 중인 모의 주문 확인과 투자 판단 평가도 실행한다.
+"""업무 worker 프로세스 (`python -m frontier_core.worker`): 정기 일정 확인 → 학습 후보(memory outbox) 전달 → 끝난 이벤트 분석을 판단 업무로 연결 → 재생 비교를 한 단계 진행 → 업무 하나 임대 → 실행을 반복한다. 할 일이 없으면 판단 복기와 교훈 재확인 업무를 만든다. 일정 간격으로 대기 중인 모의 주문 확인과 투자 판단 평가도 실행한다.
 
 API와 같은 이미지에서 별도 명령으로 실행한다. 동시 실행 수는 1(MASTER_PROMPT §4 초기 AI worker 1개).
 SIGTERM/SIGINT를 받으면 현재 업무를 마친 뒤 종료한다.
@@ -22,6 +22,7 @@ from frontier_core.decisions.service import refresh_pending
 from frontier_core.evaluation.service import evaluate_due
 from frontier_core.observability import configure_logging
 from frontier_core.providers import get_provider
+from frontier_core.replay.service import advance_comparisons
 from frontier_core.tasks import service
 from frontier_core.tasks.executor import execute_task
 
@@ -43,9 +44,12 @@ async def run_once(worker_id: str, memory_client: MemoryClient | None = None, an
                 logger.info("memory outbox: %s", counts)
         if planned := await plan_decisions(session):
             logger.info("decision tasks created: %d", planned)
+        progressed = analytics is not None and await advance_comparisons(session, analytics)
         provider = get_provider(settings)
         task = await service.claim_next(session, worker_id)
         if task is None:
+            if progressed:
+                return True
             # 학습은 다른 할 일이 없을 때만 한다
             planned = await plan_retrospectives(session, settings.retrospective_horizon_days)
             planned += await plan_checks(session, provider.name, provider.model, settings.ai_model_cutoffs)

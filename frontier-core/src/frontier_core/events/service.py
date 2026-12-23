@@ -60,16 +60,17 @@ def task_for_event(event: MarketEventIn) -> TaskCreate | None:
 
 
 async def receive_event(
-    session: AsyncSession, event: MarketEventIn | ExecutionEventIn, process_synthetic: bool, process_replay: bool = True
+    session: AsyncSession, event: MarketEventIn | ExecutionEventIn, process_synthetic: bool, process_replay: bool = True,
+    comparison: bool = False,
 ) -> tuple[InboundEvent, bool]:
-    """반환: (수신 기록, 중복 여부)."""
+    """반환: (수신 기록, 중복 여부). comparison=True(재생 비교)면 업무를 만들지 못할 때 기록하지 않고 Conflict를 낸다."""
     existing = await session.get(InboundEvent, event.event_id)
     if existing is not None:
         return existing, True
     if isinstance(event, ExecutionEventIn):
         record = await execution.handle(session, event)
     else:
-        record = await _handle_market(session, event, process_synthetic, process_replay)
+        record = await _handle_market(session, event, process_synthetic, process_replay, comparison)
     session.add(record)
     try:
         await session.commit()
@@ -85,7 +86,7 @@ async def receive_event(
 
 
 async def _handle_market(
-    session: AsyncSession, event: MarketEventIn, process_synthetic: bool, process_replay: bool
+    session: AsyncSession, event: MarketEventIn, process_synthetic: bool, process_replay: bool, comparison: bool = False
 ) -> InboundEvent:
     record = InboundEvent(
         event_id=event.event_id,
@@ -119,10 +120,14 @@ async def _handle_market(
                 commit=False,
                 run_mode="replay" if event.mode == "replay" else "normal",
                 as_of=(event.as_of or event.available_at) if event.mode == "replay" else None,
+                # 비교 계좌의 시세 출처로만 분석한다
+                params={"data_source": event.data_source} if comparison else None,
             )
             record.task_id = task.id
             record.disposition = "task_created"
         except Conflict as exc:
+            if comparison:
+                raise
             # 대기 상한 초과 등: 이벤트는 기록하고 업무는 만들지 않는다.
             record.disposition = f"task_rejected: {exc.message}"[:30]
     return record
