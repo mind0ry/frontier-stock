@@ -26,8 +26,8 @@
 ## 1. 현재 스냅샷 (매 세션 종료 시 갱신)
 
 - **현재 단계**: Phase 2 국내·미국 공시·재무 적재, Phase 3 CSV 일봉 적재와 AI 포함 재생 비교(가격·거래량·공시 이벤트), Phase 5 Mac 개발·운영 분리를 마쳤다. 실제 시세 검증과 실제 AI가 남아 있다. 서버 이전은 계획에서 뺐다.
-- **마지막 갱신**: 2026-12-23, Claude Code (Mac)
-- **한 줄 요약**: 국내 전 종목 일봉 수집, 조건별 모의 매매 연구, 기억 후보 등록을 구현했다. 실제 자료 적재는 공공데이터 인증키(USER_ACTIONS 0번)를 기다린다. 운영은 `frontier-stock-prod`, 개발은 `frontier-stock-dev`다.
+- **마지막 갱신**: 2026-12-24, Claude Code (Mac)
+- **한 줄 요약**: 국내 전 종목 일봉 수집, 조건별 모의 매매 연구, 기억 후보 등록을 구현했다. 실제 일봉 5,523,371건(2020-01-02~2026-12-22)을 운영 DB에 받았다. 전 종목 공시와 첫 연구가 남았다. 운영은 `frontier-stock-prod`, 개발은 `frontier-stock-dev`다.
 - **다음 작업**: `docs/NEXT_TASK.md`의 최우선 항목(전 종목 자료와 기억 쌓기).
 - **이어받을 때**: `docs/HANDOFF.md` 먼저 읽기
 - **Docker가 있으면 할 일**: §3에 남은 항목
@@ -54,7 +54,7 @@
 
 | 서비스 | 대략 진행 | 상태 |
 |---|---|---|
-| frontier-stock (운영) | 64% | 통합 Compose, DBeaver 로컬 조회, 새 서버용 덤프 복원, Restic, 신규 DB 준비 검사·토큰 교체 |
+| frontier-stock (운영) | 64% | 통합 Compose, 새 서버용 덤프 복원, Restic, 신규 DB 준비 검사·토큰 교체 |
 | frontier-memory | 71% | 기억·문서·지식 그래프·기억 통합, ONNX 한국어 검색 및 실제 OpenDART 참고 문서 첨부 |
 | frontier-core | 74% | 직원·업무·이벤트·판단·학습·정책·시장 자료와 가치평가 첨부·CEO 로그인. Telegram·실제 AI 미구현 |
 | frontier-analytics | 92% | 국내·미국 데이터 수집, CSV 일봉, 가격 조정·가치평가, 백테스트, 공시 전략과 규칙 전략 자체 모의 비교 |
@@ -267,6 +267,12 @@
 - 미실행/실패와 사유 (→ 테스트 대기 ID):
 - 남은 일 / 다음 세션에게:
 ```
+
+### 2026-12-24 — Claude Code (Mac) — 국내 전 종목 실제 일봉 적재
+- **한 일**: 운영에서 `ingest_market_bars` 완료(작업 상태 succeeded, 1,712거래일, 5,523,371건, 거절 0건, 약 44분). 실제 자료에서 어긋난 액면분할 비율 계산을 고쳐 배포했다. DBeaver 전용 계정과 스크립트를 삭제했다.
+- **검증**: analytics 203(별도 시험 DB), 운영 스크립트 12개 테스트와 ruff 통과.
+- **미검증**: 거래소 자료와의 가격 대조, 빠진 종목·날짜 점검, 전 종목 공시, `pattern_study` 실제 실행.
+- **커밋하지 않은 작업**: 문서 검색 개선(`frontier-memory`의 `retrieval/query.py`, `evaluation/search_quality.py`, `documents/service.py`). 고치기 전 top-3는 연습용 54%, 확인용 33%다. 고친 뒤 점수와 새 테스트가 없어 작업 폴더에만 있다.
 
 ### 2026-12-23 — Claude Code (Mac) — 국내 전 종목 수집, 모의 매매 연구, 기억 후보 연결
 - **한 일**: 금융위원회 공공데이터 공급자와 이어받기 수집(`ingest_market_bars`), 전 종목 조건별 모의 매매 연구(`pattern_study`, 표 `pattern_studies`, analytics 0019), 재확인된 규칙의 공용 기억 후보 등록(core).
