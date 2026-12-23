@@ -388,6 +388,25 @@
               "default": false,
               "title": "Include Synthetic"
             }
+          },
+          {
+            "name": "data_source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 50
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "이 출처의 일봉만 사용",
+              "title": "Data Source"
+            },
+            "description": "이 출처의 일봉만 사용"
           }
         ],
         "responses": {
@@ -1314,6 +1333,18 @@
               "default": 50,
               "title": "Limit"
             }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
           }
         ],
         "responses": {
@@ -1695,6 +1726,69 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Run Account Strategy Api V1 Paper Accounts  Account Id  Run Strategy Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/paper/accounts/{account_id}/signals/{instrument_id}": {
+      "get": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Get Signal",
+        "description": "계좌에 연결된 전략이 as_of까지의 자료로 내는 신호. 주문을 내지 않는다.",
+        "operationId": "get_signal_api_v1_paper_accounts__account_id__signals__instrument_id__get",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "instrument_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Instrument Id"
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "As Of"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StrategySignalOut"
                 }
               }
             }
@@ -2146,6 +2240,119 @@
         }
       }
     },
+    "/api/v1/replay/strategy-comparisons": {
+      "post": {
+        "tags": [
+          "replay"
+        ],
+        "summary": "Queue Strategy Comparison",
+        "description": "모의 계좌로 전략을 비교한다. 반환 ID로 GET /api/v1/jobs/{id}에서 결과를 조회한다.",
+        "operationId": "queue_strategy_comparison_api_v1_replay_strategy_comparisons_post",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplayStrategyComparisonRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "같은 Idempotency-Key로 이미 등록된 비교 작업",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/replay/decision-comparisons": {
+      "post": {
+        "tags": [
+          "replay"
+        ],
+        "summary": "Prepare Decision Comparison",
+        "description": "지수·정량·AI·정량+AI 계좌와 재생 이벤트를 준비한다. 이벤트는 호출자가 순서대로 처리하며 outbox로 보내지 않는다.",
+        "operationId": "prepare_decision_comparison_api_v1_replay_decision_comparisons_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplayDecisionComparisonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayDecisionComparisonOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/jobs": {
       "post": {
         "tags": [
@@ -2254,7 +2461,8 @@
                     "daily_pipeline",
                     "ingest_news",
                     "ingest_financials",
-                    "ingest_macro"
+                    "ingest_macro",
+                    "replay_strategy_comparison"
                   ],
                   "type": "string"
                 },
@@ -2669,7 +2877,8 @@
               "sma_cross",
               "buy_and_hold",
               "momentum",
-              "mean_reversion"
+              "mean_reversion",
+              "capital_raise_pause"
             ],
             "title": "Strategy"
           },
@@ -3914,14 +4123,16 @@
               "daily_pipeline",
               "ingest_news",
               "ingest_financials",
-              "ingest_macro"
+              "ingest_macro",
+              "replay_strategy_comparison"
             ],
             "title": "Kind"
           },
           "params": {
             "additionalProperties": true,
             "type": "object",
-            "title": "Params"
+            "title": "Params",
+            "description": "ingest_news에서 provider=opendart와 start/end를 함께 주면 과거 공시를 수집한다. replay_strategy_comparison 입력은 ReplayStrategyComparisonRequest와 같다."
           }
         },
         "type": "object",
@@ -3951,7 +4162,8 @@
               "daily_pipeline",
               "ingest_news",
               "ingest_financials",
-              "ingest_macro"
+              "ingest_macro",
+              "replay_strategy_comparison"
             ],
             "title": "Kind"
           },
@@ -4713,6 +4925,17 @@
             ],
             "title": "Category"
           },
+          "category_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Detail"
+          },
           "case_id": {
             "type": "string",
             "format": "uuid",
@@ -4821,7 +5044,8 @@
                   "sma_cross",
                   "buy_and_hold",
                   "momentum",
-                  "mean_reversion"
+                  "mean_reversion",
+                  "capital_raise_pause"
                 ]
               },
               {
@@ -5343,7 +5567,8 @@
               "sma_cross",
               "buy_and_hold",
               "momentum",
-              "mean_reversion"
+              "mean_reversion",
+              "capital_raise_pause"
             ],
             "title": "Strategy"
           },
@@ -5521,6 +5746,193 @@
         "title": "ReplayAdvance",
         "description": "가상 시계를 옮길 시각. 현재 시계보다 이르면 아무 일도 하지 않는다."
       },
+      "ReplayDecisionAccounts": {
+        "properties": {
+          "index": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index"
+          },
+          "quant": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Quant"
+          },
+          "ai": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ai"
+          },
+          "quant_ai": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Quant Ai"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "quant",
+          "ai",
+          "quant_ai"
+        ],
+        "title": "ReplayDecisionAccounts"
+      },
+      "ReplayDecisionComparisonOut": {
+        "properties": {
+          "replay_run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Replay Run Id"
+          },
+          "start_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start At"
+          },
+          "end_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End At"
+          },
+          "synthetic": {
+            "type": "boolean",
+            "title": "Synthetic"
+          },
+          "accounts": {
+            "$ref": "#/components/schemas/ReplayDecisionAccounts"
+          },
+          "events": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "warnings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "replay_run_id",
+          "start_at",
+          "end_at",
+          "synthetic",
+          "accounts",
+          "events",
+          "warnings"
+        ],
+        "title": "ReplayDecisionComparisonOut"
+      },
+      "ReplayDecisionComparisonRequest": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "KRW",
+              "USD"
+            ],
+            "title": "Currency"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "data_source": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Data Source"
+          },
+          "initial_cash": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Initial Cash"
+          },
+          "instrument_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Instrument Ids"
+          },
+          "allow_synthetic": {
+            "type": "boolean",
+            "title": "Allow Synthetic",
+            "default": false
+          },
+          "comparison_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Comparison Id"
+          },
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "sma_cross",
+              "buy_and_hold",
+              "momentum",
+              "mean_reversion",
+              "capital_raise_pause"
+            ],
+            "title": "Strategy"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          },
+          "max_events": {
+            "type": "integer",
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Max Events",
+            "default": 50
+          }
+        },
+        "type": "object",
+        "required": [
+          "currency",
+          "start",
+          "end",
+          "data_source",
+          "initial_cash",
+          "instrument_ids",
+          "comparison_id",
+          "strategy"
+        ],
+        "title": "ReplayDecisionComparisonRequest",
+        "description": "지수·정량·AI·정량+AI 계좌와 재생 이벤트 준비 요청. comparison_id가 같으면 같은 계좌와 이벤트를 돌려준다."
+      },
       "ReplayRequest": {
         "properties": {
           "instrument_ids": {
@@ -5639,6 +6051,113 @@
           "finished_at"
         ],
         "title": "ReplayRunOut"
+      },
+      "ReplayStrategyCase": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 45,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "sma_cross",
+              "buy_and_hold",
+              "momentum",
+              "mean_reversion",
+              "capital_raise_pause"
+            ],
+            "title": "Strategy"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "strategy"
+        ],
+        "title": "ReplayStrategyCase"
+      },
+      "ReplayStrategyComparisonRequest": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "KRW",
+              "USD"
+            ],
+            "title": "Currency"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "data_source": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Data Source"
+          },
+          "initial_cash": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Initial Cash"
+          },
+          "instrument_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Instrument Ids"
+          },
+          "allow_synthetic": {
+            "type": "boolean",
+            "title": "Allow Synthetic",
+            "default": false
+          },
+          "strategies": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayStrategyCase"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 2,
+            "title": "Strategies"
+          }
+        },
+        "type": "object",
+        "required": [
+          "currency",
+          "start",
+          "end",
+          "data_source",
+          "initial_cash",
+          "instrument_ids",
+          "strategies"
+        ],
+        "title": "ReplayStrategyComparisonRequest",
+        "description": "같은 가상 시계·시세·자본에서 비교할 규칙 전략 묶음."
       },
       "ScreenerItemOut": {
         "properties": {
@@ -5795,6 +6314,61 @@
         ],
         "title": "ScreenerOut"
       },
+      "StrategySignalOut": {
+        "properties": {
+          "instrument_id": {
+            "type": "string",
+            "title": "Instrument Id"
+          },
+          "strategy": {
+            "type": "string",
+            "title": "Strategy"
+          },
+          "signal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signal"
+          },
+          "instruments": {
+            "type": "integer",
+            "title": "Instruments"
+          },
+          "as_of_trade_date": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of Trade Date"
+          },
+          "data_source": {
+            "type": "string",
+            "title": "Data Source"
+          },
+          "warnings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instrument_id",
+          "strategy",
+          "signal",
+          "instruments",
+          "as_of_trade_date",
+          "data_source",
+          "warnings"
+        ],
+        "title": "StrategySignalOut"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -5947,7 +6521,8 @@
             "enum": [
               "sma_cross",
               "momentum",
-              "mean_reversion"
+              "mean_reversion",
+              "capital_raise_pause"
             ],
             "title": "Strategy"
           },

@@ -54,6 +54,15 @@ def is_session(name: str, day: date) -> bool:
     return bool(calendar.is_session(day.isoformat()))
 
 
+def session_close(exchange: str, day: date) -> datetime | None:
+    """달력으로 마감 시각을 확인할 수 있는 거래일에만 UTC 시각을 반환한다."""
+    calendar = _calendar(calendar_for(exchange))
+    label = day.isoformat()
+    if calendar.first_session.date() <= day <= calendar.last_session.date() and calendar.is_session(label):
+        return calendar.session_close(label).to_pydatetime()
+    return None
+
+
 def missing_sessions(exchange: str, start: date, end: date, received: Collection[date], now: datetime) -> list[date]:
     """start~end의 거래일 중 일봉이 나왔어야 하는데 received에 없는 날짜."""
     calendar = _calendar(calendar_for(exchange))

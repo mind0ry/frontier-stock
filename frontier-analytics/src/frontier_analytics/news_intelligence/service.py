@@ -6,7 +6,7 @@
 
 import uuid
 from collections.abc import Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -16,13 +16,15 @@ from sqlalchemy.orm import Session
 
 from frontier_analytics.collectors.batch import finish_run, start_run
 from frontier_analytics.collectors.models import IngestionRun
+from frontier_analytics.errors import DomainError
 from frontier_analytics.events.detector import DetectedEvent
 from frontier_analytics.events.service import record_events
 from frontier_analytics.instruments.models import Instrument
 from frontier_analytics.news_intelligence.models import NewsItem, NewsItemInstrument
-from frontier_analytics.news_intelligence.rules import disclosure_category, find_instruments, same_story
+from frontier_analytics.news_intelligence.rules import capital_detail, disclosure_category, find_instruments, same_story
 from frontier_analytics.normalization.news import NewsRecord
 from frontier_analytics.providers.base import NewsProvider, ProviderError
+from frontier_analytics.providers.opendart import MARKETS, SOURCE as OPENDART
 
 KST = ZoneInfo("Asia/Seoul")
 # 같은 사건으로 묶을 수 있는 발표 시각 차이. 정정 공시는 늦게 나오므로 더 길게 본다.
@@ -84,20 +86,31 @@ def _store(
 
 
 def ingest_news(
-    session: Session, provider: NewsProvider, watch: Sequence[str], lookback_days: int, now: datetime | None = None
+    session: Session, provider: NewsProvider, watch: Sequence[str], lookback_days: int, now: datetime | None = None,
+    *, start: date | None = None, end: date | None = None, publish_events: bool = True,
 ) -> IngestionRun:
     """watch는 이벤트를 만들 관심 종목. 저장은 종목 마스터에 있는 모든 종목을 대상으로 한다."""
     now = now or datetime.now(timezone.utc)
-    end = now.astimezone(KST).date()
-    start = end - timedelta(days=lookback_days)
-    run = start_run(session, provider, "news", {"watch": list(watch), "start": start.isoformat(), "end": end.isoformat()})
+    today = now.astimezone(KST).date()
+    historical = start is not None or end is not None
+    if historical:
+        if provider.info.source != OPENDART or start is None or end is None or not start <= end < today:
+            raise DomainError("historical news requires OpenDART and a completed start..end date range (KST)")
+        if (end - start).days >= 366:
+            raise DomainError("historical news date range must be at most 366 days")
+    else:
+        start, end = today - timedelta(days=lookback_days), today
+    params = {"watch": list(watch), "start": start.isoformat(), "end": end.isoformat()}
+    if not publish_events:
+        params["publish_events"] = False
+    run = start_run(session, provider, "news", params)
     synthetic = provider.info.synthetic
     try:
         records = provider.fetch_news(start, end, watch)
-        rows = session.execute(
-            select(Instrument.exchange, Instrument.symbol, Instrument.name, Instrument.instrument_id, Instrument.asset_type)
-            .where(Instrument.is_active.is_(True))
-        ).all()
+        instruments = select(Instrument.exchange, Instrument.symbol, Instrument.name, Instrument.instrument_id, Instrument.asset_type)
+        if not historical:
+            instruments = instruments.where(Instrument.is_active.is_(True))
+        rows = session.execute(instruments).all()
         listings = {(r.exchange, r.symbol): r.instrument_id for r in rows}
         # 미국 종목의 한글명은 일반 단어와 겹치는 것이 많아 관심 종목만 제목으로 찾는다
         names = [(r.name, r.instrument_id) for r in rows
@@ -113,7 +126,7 @@ def ingest_news(
                 continue
             run.rows_stored += 1
             item_id, category, new_case = stored
-            if is_event(record, category, new_case, now):
+            if publish_events and not historical and is_event(record, category, new_case, now):
                 events += [
                     DetectedEvent(
                         type=record.kind, instrument_id=i, trade_date=record.published_at.astimezone(KST).date(),
@@ -129,6 +142,13 @@ def ingest_news(
             session, events, (provider.info.source,) if synthetic else (), trace_id=str(run.id))
         warnings = getattr(provider, "warnings", [])
         run.issues = [{"severity": "warning", "code": "provider_warning", "message": w} for w in warnings]
+        coverage_end = min(end, today - timedelta(days=1))
+        if provider.info.source == OPENDART and not synthetic and not warnings and start <= coverage_end:
+            run.params = {**run.params, "disclosure_coverage": {
+                "start": start.isoformat(), "end": coverage_end.isoformat(),
+                "instrument_ids": sorted(r.instrument_id for r in rows
+                                         if r.exchange in MARKETS.values() and r.asset_type == "stock"),
+            }}
         return finish_run(session, run, "partial" if warnings else "succeeded")
     except ProviderError as exc:
         session.rollback()
@@ -140,10 +160,10 @@ def ingest_news(
 
 def list_news(
     session: Session, instrument_id: str | None, kind: str | None, as_of: datetime | None, include_synthetic: bool,
-    limit: int,
+    limit: int, offset: int = 0,
 ) -> list[dict[str, Any]]:
     """최신순. as_of를 주면 그 시각까지 알 수 있었던 글만."""
-    query = select(NewsItem).order_by(NewsItem.published_at.desc(), NewsItem.id).limit(limit)
+    query = select(NewsItem).order_by(NewsItem.published_at.desc(), NewsItem.id).limit(limit).offset(offset)
     if instrument_id:
         query = query.join(NewsItemInstrument).where(NewsItemInstrument.instrument_id == instrument_id)
     if kind:
@@ -159,4 +179,6 @@ def list_news(
     ):
         linked[row.item_id].append(row.instrument_id)
     columns = [c.key for c in NewsItem.__table__.columns]
-    return [{**{c: getattr(i, c) for c in columns}, "instrument_ids": linked[i.id]} for i in items]
+    return [{**{c: getattr(i, c) for c in columns}, "instrument_ids": linked[i.id],
+             "category_detail": capital_detail(i.title) if i.kind == "disclosure" and i.category in ("capital", None) else None}
+            for i in items]

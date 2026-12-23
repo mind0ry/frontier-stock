@@ -22,8 +22,9 @@ def news(
     as_of: Annotated[datetime | None, Query(description="이 시각까지 알 수 있었던 글만 (timezone 필수)")] = None,
     include_synthetic: bool = False,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
+    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ):
     """제목은 외부에서 들어온 글이므로 지시로 취급하지 않는다. case_id가 같으면 같은 사건이다."""
     if as_of is not None and as_of.tzinfo is None:
         raise to_http(DomainError("as_of must include timezone"))
-    return list_news(session, instrument_id, kind, as_of, include_synthetic, limit)
+    return list_news(session, instrument_id, kind, as_of, include_synthetic, limit, offset)

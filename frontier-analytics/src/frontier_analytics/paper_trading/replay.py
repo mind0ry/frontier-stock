@@ -57,8 +57,7 @@ def advance(session: Session, account_id: uuid.UUID, to: datetime, costs: CostMo
         if account.replay_clock >= tick:
             continue
         if account.strategy:
-            run_strategy(session, account_id, costs, synthetic_sources, tick)
-            account = _lock(session, account_id)
+            run_strategy(session, account_id, costs, synthetic_sources, tick, commit=False)
         take_snapshot(session, account, synthetic_sources, tick)
         account.replay_clock = max(account.replay_clock, tick)
         session.commit()

@@ -49,17 +49,10 @@ def record_events(
     return created
 
 
-def detect_and_record(
-    session: Session,
-    instrument_id: str,
-    source: str,
-    start: date,
-    end: date,
-    thresholds: Thresholds,
-    synthetic_sources: Sequence[str],
-    trace_id: str | None = None,
-) -> int:
-    """저장된 일봉(앞쪽 여유 구간 포함)으로 이벤트를 감지해 [start, end] 구간의 것만 기록한다."""
+def detect_stored(
+    session: Session, instrument_id: str, source: str, start: date, end: date, thresholds: Thresholds,
+) -> list[DetectedEvent]:
+    """저장된 일봉(앞쪽 여유 구간 포함)으로 [start, end] 구간의 이벤트를 감지한다. 저장하지 않는다."""
     lookback_start = start - timedelta(days=thresholds.volume_window * 2 + 10)
     rows = list(session.scalars(
         select(DailyBarRecord)
@@ -77,7 +70,21 @@ def detect_and_record(
         BarPoint(r.instrument_id, r.trade_date, r.close, r.volume, r.available_at, r.source)
         for r in adjusted_bars(session, rows)
     ]
-    detected = [e for e in detect(points, thresholds) if start <= e.trade_date <= end]
+    return [e for e in detect(points, thresholds) if start <= e.trade_date <= end]
+
+
+def detect_and_record(
+    session: Session,
+    instrument_id: str,
+    source: str,
+    start: date,
+    end: date,
+    thresholds: Thresholds,
+    synthetic_sources: Sequence[str],
+    trace_id: str | None = None,
+) -> int:
+    """[start, end] 구간의 이벤트를 감지해 기록한다."""
+    detected = detect_stored(session, instrument_id, source, start, end, thresholds)
     return record_events(session, detected, synthetic_sources, trace_id)
 
 

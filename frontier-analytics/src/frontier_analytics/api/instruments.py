@@ -92,11 +92,12 @@ def market_context(
     session: SessionDep,
     as_of: Annotated[datetime | None, Query(description="기준 시각 (timezone 필수, 생략 시 현재)")] = None,
     include_synthetic: bool = False,
+    data_source: Annotated[str | None, Query(max_length=50, description="이 출처의 일봉만 사용")] = None,
 ):
     if as_of is not None and as_of.tzinfo is None:
         raise to_http(DomainError("as_of must include timezone"))
     try:
-        return build_context(session, instrument_id, as_of, SYNTHETIC_SOURCES, include_synthetic)
+        return build_context(session, instrument_id, as_of, SYNTHETIC_SOURCES, include_synthetic, data_source)
     except DomainError as exc:
         raise to_http(exc)
 

@@ -5,11 +5,14 @@ from decimal import Decimal
 
 import pytest
 
-from frontier_analytics.news_intelligence.rules import disclosure_category, find_instruments, same_story
+from frontier_analytics.api.schemas import NewsIngestRequest
+from frontier_analytics.backtest.engine import run_backtest
+from frontier_analytics.backtest.portfolio import run_portfolio_backtest
+from frontier_analytics.news_intelligence.rules import capital_detail, disclosure_category, find_instruments, is_paid_capital_decision, same_story
 from frontier_analytics.news_intelligence.service import is_event, link
 from frontier_analytics.normalization.news import NewsRecord
 from frontier_analytics.providers.fixture import FixtureProvider
-from frontier_analytics.strategy_engine.base import MAX_HISTORY, Bar, MeanReversion, Momentum, build_strategy
+from frontier_analytics.strategy_engine.base import DISCLOSURE_TZ, MAX_HISTORY, Bar, CapitalRaisePause, MeanReversion, Momentum, build_strategy, signal_weight
 
 NOW = datetime(2026, 12, 22, 5, tzinfo=timezone.utc)
 D = Decimal
@@ -35,6 +38,37 @@ def test_disclosure_category():
     assert disclosure_category("가 단일판매ㆍ공급계약 체결") == "contract"
     assert disclosure_category("가 주요사항보고서(유상증자결정)") == "capital"
     assert disclosure_category("가 임원ㆍ주요주주특정증권등소유상황보고서") is None
+
+
+def test_capital_disclosure_details_and_trigger():
+    for title, expected, trigger in (
+        ("유상증자 결정", "paid_capital_increase", True),
+        ("유ㆍ무상증자결정", "paid_capital_increase", True),
+        ("[기재정정]유상증자결정", "paid_capital_increase", False),
+        ("[첨부추가]유상증자결정", "paid_capital_increase", False),
+        ("[철회]유상증자결정", "paid_capital_increase", False),
+        ("유상증자결정 철회", "paid_capital_increase", False),
+        ("유상증자 최종발행가액 결정", "paid_capital_increase", False),
+        ("유상증자결정(자회사의 주요경영사항) (제3자배정)", "paid_capital_increase", False),
+        ("유상증자결정(종속회사의주요경영사항)", "paid_capital_increase", False),
+        ("무상증자결정", "bonus_issue", False),
+        ("자기주식취득결정", "treasury_share_acquisition", False),
+        ("자기주식처분결정", "treasury_share_disposal", False),
+    ):
+        assert capital_detail(f"회사 주요사항보고서({title})") == expected
+        assert is_paid_capital_decision(f"회사 주요사항보고서({title})") is trigger
+
+
+def test_news_request_keeps_legacy_params_for_idempotency():
+    assert NewsIngestRequest(provider="opendart").model_dump(mode="json") == {
+        "provider": "opendart", "lookback_days": 1, "instrument_ids": [],
+    }
+    for params in ({"start": "2025-01-01"}, {"start": "2025-02-01", "end": "2025-01-01"},
+                   {"start": "2024-01-01", "end": "2025-01-01"}):
+        with pytest.raises(ValueError):
+            NewsIngestRequest(provider="opendart", **params)
+    with pytest.raises(ValueError):
+        NewsIngestRequest(provider="rss", start=date(2025, 1, 1), end=date(2025, 1, 2))
 
 
 def _record(**extra):
@@ -85,3 +119,34 @@ def test_strategy_params_validated():
     for name, params in (("momentum", {"lookback": MAX_HISTORY}), ("mean_reversion", {"entry_z": 0}), ("mean_reversion", {"window": 1})):
         with pytest.raises(ValueError):
             build_strategy(name, params)
+    for days in (0, 91, True, "5", 1.5):
+        with pytest.raises(ValueError):
+            build_strategy("capital_raise_pause", {"pause_days": days})
+
+
+def test_capital_raise_pause_cutoff_and_expiry():
+    strategy = CapitalRaisePause(pause_days=2)
+    bars = [Bar(f"2025-02-0{day}", D(10), D(10), D(10), D(10), 1000,
+                datetime(2025, 2, day, 18, tzinfo=DISCLOSURE_TZ)) for day in range(3, 8)]
+    filing = datetime(2025, 2, 3, 18, 1, tzinfo=DISCLOSURE_TZ)
+    future = datetime(2025, 2, 7, 18, 1, tzinfo=DISCLOSURE_TZ)
+    assert [signal_weight(strategy, [bar], (filing, future)) for bar in bars] == [1, None, 1, 1, 1]
+    assert signal_weight(strategy, bars[:1], (bars[0].available_at,)) is None
+    result = run_backtest(bars, strategy, D(1000), disclosures=(filing, future))
+    assert [(t.trade_date, t.side) for t in result.trades] == [("2025-02-04", "buy")]
+    # 리밸런싱 사이에 새 공시를 알면 잔량 주문만 멈추고 이미 보유한 수량은 유지한다.
+    small_bars = [Bar(bar.trade_date, bar.open, bar.high, bar.low, bar.close, 10, bar.available_at) for bar in bars]
+    result = run_portfolio_backtest({"A": small_bars}, strategy, D(1000), rebalance_every=4,
+                                    disclosures={"A": (filing,)})
+    assert [(t["date"], t["side"]) for t in result["trades"]] == [("2025-02-04", "buy")]
+    assert result["final_positions"] == {"A": 1}
+
+
+@pytest.mark.parametrize("name,params", [
+    ("buy_and_hold", {}), ("sma_cross", {"short_window": 2, "long_window": 4}),
+    ("momentum", {"lookback": 3, "skip": 1}), ("mean_reversion", {"window": 3, "max_hold": 2}),
+])
+def test_existing_strategies_ignore_disclosure_history(name, params):
+    bars = _bars([10, 11, 13, 22, 9, 19, 15, 20])
+    strategy = build_strategy(name, params)
+    assert run_backtest(bars, strategy, D(1000)) == run_backtest(bars, strategy, D(1000), disclosures=(NOW,))

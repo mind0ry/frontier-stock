@@ -9,10 +9,12 @@
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import ROUND_DOWN, Decimal
+from typing import Any
 
 from frontier_analytics.backtest.dividends import Dividend, DividendLedger
-from frontier_analytics.strategy_engine.base import Bar, Strategy
+from frontier_analytics.strategy_engine.base import Bar, Strategy, signal_weight
 
 TRADING_DAYS = 252
 
@@ -50,7 +52,7 @@ class Trade:
 class BacktestResult:
     equity: list[tuple[str, Decimal]] = field(default_factory=list)
     trades: list[Trade] = field(default_factory=list)
-    metrics: dict[str, float | int | str] = field(default_factory=dict)
+    metrics: dict[str, Any] = field(default_factory=dict)
 
 
 def _metrics(equity: Sequence[Decimal], initial: Decimal, trades: int, total_traded: Decimal) -> dict:
@@ -92,6 +94,7 @@ def run_backtest(
     costs: CostModel = CostModel(),
     start_index: int = 0,
     dividends: Sequence[Dividend] = (),
+    disclosures: Sequence[datetime] = (),
 ) -> BacktestResult:
     """start_index 이전 일봉은 지표 계산(워밍업)에만 쓰고 매매·평가는 start_index부터 한다."""
     bars = sorted(bars, key=lambda b: b.trade_date)
@@ -110,7 +113,7 @@ def run_backtest(
         if i < start_index:
             # 워밍업 구간: 매매 없음. 시작 전날 종가 기준 신호만 만든다.
             if i == start_index - 1:
-                pending_weight = min(max(strategy.target_weight(bars[: i + 1]), Decimal(0)), Decimal(1))
+                pending_weight = signal_weight(strategy, bars[: i + 1], disclosures)
             continue
         cash += ledger.release(bar.trade_date, {"": shares})
         # 1) 전날 신호를 오늘 시가에 체결
@@ -146,8 +149,7 @@ def run_backtest(
         # 2) 오늘 종가 기준 평가
         result.equity.append((bar.trade_date, cash + shares * bar.close))
         # 3) 오늘 종가까지 정보로 다음 날 목표 비중 결정
-        weight = strategy.target_weight(bars[: i + 1])
-        pending_weight = min(max(weight, Decimal(0)), Decimal(1))
+        pending_weight = signal_weight(strategy, bars[: i + 1], disclosures)
 
     result.metrics = _metrics([v for _, v in result.equity], initial_cash, len(result.trades), total_traded)
     # 거래량 한도 때문에 원하는 만큼 체결하지 못한 횟수

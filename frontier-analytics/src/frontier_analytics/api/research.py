@@ -1,9 +1,10 @@
-"""백테스트·모의투자 API: `POST/GET /api/v1/backtests`, `POST /api/v1/backtests/walk-forward`, `POST /api/v1/backtests/portfolio`, 계좌 목록·비교, 전략 실행(`/paper/accounts/{id}/run-strategy`), `POST/GET /api/v1/paper/accounts`, `POST /api/v1/paper/orders`(Idempotency-Key), 계좌별 주문 목록, 비교 그룹 평가(`/paper/comparison`), 과거 재생 계좌의 시계 이동(`/paper/accounts/{id}/advance`)."""
+"""백테스트·모의투자 API: `POST/GET /api/v1/backtests`, `POST /api/v1/backtests/walk-forward`, `POST /api/v1/backtests/portfolio`, 계좌 목록·비교, 전략 실행(`/paper/accounts/{id}/run-strategy`), `POST/GET /api/v1/paper/accounts`, `POST /api/v1/paper/orders`(Idempotency-Key), 계좌별 주문 목록, 비교 그룹 평가(`/paper/comparison`), 전략 신호 조회(`/paper/accounts/{id}/signals/{종목}`), 과거 재생 계좌의 시계 이동(`/paper/accounts/{id}/advance`)."""
 
 import uuid
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
+from pydantic import AwareDatetime
 from sqlalchemy.orm import Session
 
 from frontier_analytics.api.schemas import (
@@ -18,6 +19,7 @@ from frontier_analytics.api.schemas import (
     PaperPositionOut,
     PortfolioBacktestRequest,
     ReplayAdvance,
+    StrategySignalOut,
     WalkForwardRequest,
 )
 from frontier_analytics.backtest import service as backtests
@@ -29,7 +31,7 @@ from frontier_analytics.paper_trading import service as paper
 from frontier_analytics.paper_trading import snapshots
 from frontier_analytics.paper_trading.models import PaperAccount
 from frontier_analytics.paper_trading.service import PAPER_COSTS
-from frontier_analytics.paper_trading.strategy_runner import run_strategy
+from frontier_analytics.paper_trading.strategy_runner import run_strategy, strategy_signal
 from frontier_analytics.providers.registry import SYNTHETIC_SOURCES
 
 router = APIRouter(prefix="/api/v1", tags=["research"])
@@ -123,6 +125,15 @@ def run_account_strategy(account_id: uuid.UUID, session: SessionDep):
     """계좌에 연결된 전략으로 오늘 신호를 계산해 목표 비중에 맞춘 가상 주문을 낸다 (같은 기준일 재실행 시 중복 없음)."""
     try:
         return run_strategy(session, account_id, PAPER_COSTS, SYNTHETIC_SOURCES)
+    except DomainError as exc:
+        raise to_http(exc)
+
+
+@router.get("/paper/accounts/{account_id}/signals/{instrument_id}", response_model=StrategySignalOut)
+def get_signal(account_id: uuid.UUID, instrument_id: str, as_of: AwareDatetime, session: SessionDep):
+    """계좌에 연결된 전략이 as_of까지의 자료로 내는 신호. 주문을 내지 않는다."""
+    try:
+        return strategy_signal(session, account_id, instrument_id, as_of, SYNTHETIC_SOURCES)
     except DomainError as exc:
         raise to_http(exc)
 

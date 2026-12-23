@@ -17,6 +17,7 @@ from frontier_analytics.providers.opendart import OpenDartProvider
 from frontier_analytics.providers.opendart_financials import parse_accounts, parse_corp_codes, parse_share_count
 from frontier_analytics.providers.sec_edgar import SecEdgarProvider
 from frontier_analytics.providers.sec_financials import parse_company_facts
+from frontier_analytics.api.schemas import FinancialsIngestRequest
 
 NOW = datetime(2026, 12, 22, 3, 0, tzinfo=timezone.utc)
 FAST = RateLimiter(0)
@@ -92,6 +93,13 @@ def test_opendart_fetch_requests_and_errors():
     assert {c["corp_code"] for c in calls} == {"00126380"}
     # 2026년 사업보고서는 아직 나올 수 없으므로 묻지 않는다
     assert len(calls) == 8 and ("2026", "11011") not in {(c["bsns_year"], c["reprt_code"]) for c in calls}
+    calls.clear()
+    bulk = OpenDartProvider("DARTKEY", httpx.MockTransport(handler), FAST, lambda _: None, lambda: NOW,
+                            include_share_counts=False)
+    (report,) = bulk.fetch_financials(["XKRX:005930"], date(2025, 12, 22))
+    assert report.values == reports[0].values and report.shares_outstanding is None and len(calls) == 7
+    assert "include_share_counts" not in FinancialsIngestRequest(provider="opendart").model_dump(mode="json")
+    assert FinancialsIngestRequest(provider="opendart", include_share_counts=False).model_dump(mode="json")["include_share_counts"] is False
     with pytest.raises(ProviderError, match="status 010"):
         parse_corp_codes(b"<result><status>010</status></result>")
 

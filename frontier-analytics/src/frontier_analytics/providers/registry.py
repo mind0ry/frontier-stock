@@ -51,7 +51,7 @@ def is_configured(name: str, settings: Settings) -> bool:
     }.get(name, False)
 
 
-def get_provider(name: str, settings: Settings, dataset: str) -> Any:
+def get_provider(name: str, settings: Settings, dataset: str, *, include_share_counts: bool = True) -> Any:
     """dataset(instruments | daily_bars | news | financials | macro)을 제공하는 공급자. 자료 종류별 인터페이스는 base.py."""
     info = FIXTURE_INFO if name == "fixture" else REAL_PROVIDERS.get(name)
     if info is None:
@@ -66,7 +66,7 @@ def get_provider(name: str, settings: Settings, dataset: str) -> Any:
         return KisProvider(settings.kis_app_key.get_secret_value(), settings.kis_app_secret.get_secret_value(),
                            settings.kis_env)
     if name == "opendart":
-        return OpenDartProvider(settings.opendart_api_key.get_secret_value())
+        return OpenDartProvider(settings.opendart_api_key.get_secret_value(), include_share_counts=include_share_counts)
     if name == "ecos":
         return EcosProvider(settings.ecos_api_key.get_secret_value())
     if name == "fred":

@@ -6,6 +6,7 @@
 
 import itertools
 from collections.abc import Sequence
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -50,6 +51,7 @@ def walk_forward(
     costs: CostModel = CostModel(),
     objective: str = "sharpe",
     dividends: Sequence[Dividend] = (),
+    disclosures: Sequence[datetime] = (),
 ) -> dict[str, Any]:
     if objective not in OBJECTIVES:
         raise ValueError(f"objective must be one of {OBJECTIVES}")
@@ -69,7 +71,8 @@ def walk_forward(
         best_returns: list[float] = []
         trial_sharpes = []
         for params in combos:
-            trial = run_backtest(train, build_strategy(strategy_name, params), initial_cash, costs, dividends=dividends)
+            trial = run_backtest(train, build_strategy(strategy_name, params), initial_cash, costs,
+                                 dividends=dividends, disclosures=disclosures)
             daily = returns([float(v) for _, v in trial.equity])
             trial_sharpes.append(daily_sharpe(daily))
             score = _score(trial.metrics, objective)
@@ -78,7 +81,7 @@ def walk_forward(
         # 검증: 학습 구간 전체를 워밍업으로 붙이고 검증 시작일부터 매매
         segment = bars[start : start + train_bars + test_bars]
         test = run_backtest(segment, build_strategy(strategy_name, best_params), initial_cash, costs,
-                            start_index=train_bars, dividends=dividends)
+                            start_index=train_bars, dividends=dividends, disclosures=disclosures)
         bench = run_backtest(segment, BuyAndHold(), initial_cash, costs, start_index=train_bars, dividends=dividends)
         oos_returns += returns([float(initial_cash), *(float(v) for _, v in test.equity)])
         windows.append({

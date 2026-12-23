@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PlainSerializer, StringConstraints, field_validator, model_validator
 
 from frontier_analytics.instruments.calendar import CALENDAR_TIMEZONE
 
@@ -132,7 +132,7 @@ class MarketEventOut(BaseModel):
     created_at: datetime
 
 
-StrategyName = Literal["sma_cross", "buy_and_hold", "momentum", "mean_reversion"]
+StrategyName = Literal["sma_cross", "buy_and_hold", "momentum", "mean_reversion", "capital_raise_pause"]
 
 
 class CostsIn(BaseModel):
@@ -163,7 +163,7 @@ class BacktestRequest(BaseModel):
 
 class WalkForwardRequest(BaseModel):
     instrument_id: str = Field(min_length=1, max_length=40)
-    strategy: Literal["sma_cross", "momentum", "mean_reversion"]
+    strategy: Literal["sma_cross", "momentum", "mean_reversion", "capital_raise_pause"]
     # 파라미터 후보 목록 (곱집합, 최대 50조합). 예: {"short_window": [10, 20], "long_window": [50, 100]}
     param_grid: dict[str, list[Any]]
     start: date
@@ -245,6 +245,85 @@ class PaperAccountCreate(BaseModel):
         if len(set(self.instrument_ids)) != len(self.instrument_ids):
             raise ValueError("instrument_ids must be unique")
         return self
+
+
+class ReplayStrategyCase(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=45)]
+    strategy: StrategyName
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class ReplayComparisonInput(BaseModel):
+    """같은 가상 시계·시세·자본으로 계좌를 비교하는 요청의 공통 항목."""
+
+    currency: Literal["KRW", "USD"]
+    start: date
+    end: date
+    data_source: str = Field(min_length=1, max_length=50)
+    initial_cash: Decimal = Field(gt=0, max_digits=20, decimal_places=6)
+    instrument_ids: list[str] = Field(min_length=1, max_length=30)
+    allow_synthetic: bool = False
+
+    @model_validator(mode="after")
+    def _comparison_inputs(self):
+        if self.end <= self.start:
+            raise ValueError("end must be after start")
+        if len(set(self.instrument_ids)) != len(self.instrument_ids):
+            raise ValueError("instrument_ids must be unique")
+        return self
+
+
+class ReplayStrategyComparisonRequest(ReplayComparisonInput):
+    """같은 가상 시계·시세·자본에서 비교할 규칙 전략 묶음."""
+
+    strategies: list[ReplayStrategyCase] = Field(min_length=2, max_length=8)
+
+    @model_validator(mode="after")
+    def _unique_cases(self):
+        if len({case.name.casefold() for case in self.strategies}) != len(self.strategies):
+            raise ValueError("strategy case names must be unique")
+        return self
+
+
+class ReplayDecisionComparisonRequest(ReplayComparisonInput):
+    """지수·정량·AI·정량+AI 계좌와 재생 이벤트 준비 요청. comparison_id가 같으면 같은 계좌와 이벤트를 돌려준다."""
+
+    comparison_id: uuid.UUID
+    strategy: StrategyName
+    params: dict[str, Any] = Field(default_factory=dict)
+    # 이벤트가 이보다 많으면 일부만 쓰지 않고 거절한다 (이벤트마다 AI 호출이 생긴다)
+    max_events: int = Field(default=50, ge=1, le=200)
+
+
+class ReplayDecisionAccounts(BaseModel):
+    # 시장 ETF 일봉이 같은 출처에 없으면 null
+    index: uuid.UUID | None
+    quant: uuid.UUID
+    ai: uuid.UUID
+    quant_ai: uuid.UUID
+
+
+class ReplayDecisionComparisonOut(BaseModel):
+    replay_run_id: uuid.UUID
+    start_at: datetime
+    end_at: datetime
+    synthetic: bool
+    accounts: ReplayDecisionAccounts
+    # market-event v1 계약 형식. 가상 시각 순서이며 outbox로 보내지 않는다
+    events: list[dict[str, Any]]
+    warnings: list[dict[str, Any]]
+
+
+class StrategySignalOut(BaseModel):
+    instrument_id: str
+    strategy: str
+    # 목표 비중(0~1, 종목 몫 안에서의 비율). 대기 규칙으로 주문을 쉬면 null
+    signal: DecimalStr | None
+    # 계좌에 연결된 종목 수. 종목 하나의 몫은 1/instruments
+    instruments: int
+    as_of_trade_date: date
+    data_source: str
+    warnings: list[dict[str, Any]]
 
 
 class PaperPositionOut(BaseModel):
@@ -528,7 +607,7 @@ class ScreenerOut(BaseModel):
 
 JobKindName = Literal[
     "ingest_instruments", "ingest_daily_bars", "backtest", "walk_forward", "portfolio_backtest", "replay", "run_strategy",
-    "daily_pipeline", "ingest_news", "ingest_financials", "ingest_macro",
+    "daily_pipeline", "ingest_news", "ingest_financials", "ingest_macro", "replay_strategy_comparison",
 ]
 
 
@@ -546,7 +625,21 @@ class NewsIngestRequest(BaseModel):
 
     provider: str = Field(min_length=1, max_length=50)
     instrument_ids: list[str] = Field(default_factory=list, max_length=200)
-    lookback_days: int = Field(default=1, ge=0, le=30)
+    lookback_days: int = Field(default=1, ge=0, le=30, description="날짜 구간을 생략했을 때만 사용")
+    start: date | None = Field(default=None, exclude_if=lambda value: value is None)
+    end: date | None = Field(default=None, exclude_if=lambda value: value is None)
+    publish_events: bool = Field(default=True, exclude_if=lambda value: value is True,
+                                 description="false면 공시·뉴스를 저장하고 분석 이벤트를 발행하지 않음")
+
+    @model_validator(mode="after")
+    def _historical_range(self):
+        if self.start is None and self.end is None:
+            return self
+        if self.provider != "opendart" or self.start is None or self.end is None:
+            raise ValueError("historical news requires provider=opendart and both start and end")
+        if not 0 <= (self.end - self.start).days < 366:
+            raise ValueError("historical news date range must be ordered and at most 366 days")
+        return self
 
 
 class FinancialsIngestRequest(BaseModel):
@@ -555,6 +648,14 @@ class FinancialsIngestRequest(BaseModel):
     provider: str = Field(min_length=1, max_length=50)
     instrument_ids: list[str] = Field(default_factory=list, max_length=200)
     years: int = Field(default=2, ge=1, le=10)
+    include_share_counts: bool = Field(default=True, exclude_if=lambda value: value is True,
+                                       description="OpenDART에서 false면 다중회사 주요계정만 받아 넓게 수집")
+
+    @model_validator(mode="after")
+    def _dart_share_option(self):
+        if not self.include_share_counts and self.provider != "opendart":
+            raise ValueError("include_share_counts=false requires provider=opendart")
+        return self
 
 
 class MacroIngestRequest(BaseModel):
@@ -587,6 +688,7 @@ class NewsItemOut(BaseModel):
     url: str
     publisher: str
     category: str | None
+    category_detail: str | None = None
     case_id: uuid.UUID
     instrument_ids: list[str]
     published_at: datetime
@@ -598,7 +700,10 @@ class NewsItemOut(BaseModel):
 
 class JobCreate(BaseModel):
     kind: JobKindName
-    params: dict[str, Any]
+    params: dict[str, Any] = Field(description=(
+        "ingest_news에서 provider=opendart와 start/end를 함께 주면 과거 공시를 수집한다. "
+        "replay_strategy_comparison 입력은 ReplayStrategyComparisonRequest와 같다."
+    ))
 
 
 class JobSchedulePut(BaseModel):

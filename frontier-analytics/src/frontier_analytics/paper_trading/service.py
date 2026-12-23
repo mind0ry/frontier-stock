@@ -27,7 +27,7 @@ from frontier_analytics.paper_trading.corporate_actions import PaperCorporateAct
 from frontier_analytics.paper_trading.dividends import PaperDividendPayment, apply_paper_dividends
 from frontier_analytics.paper_trading.models import PaperAccount, PaperOrder, PaperPosition
 from frontier_analytics.storage.adjustments import load as load_adjustments
-from frontier_analytics.storage.market_data import DailyBarRecord
+from frontier_analytics.storage.market_data import CSV_SOURCE_PREFIX, DEFAULT_PRICE_SOURCE, DailyBarRecord
 
 # 체결 기준 종가가 이보다 오래되면 거절 (주말·연휴 고려 여유)
 STALE_DAYS = 5
@@ -62,20 +62,30 @@ def create_account(
     data_source: str | None = None,
     comparison_group: str | None = None,
     replay_start: datetime | None = None,
+    *,
+    commit: bool = True,
 ) -> PaperAccount:
     if initial_cash <= 0:
         raise DomainError("initial_cash must be positive")
     if replay_start is not None and replay_start >= datetime.now(timezone.utc):
         raise DomainError("replay_start must be in the past")
+    if data_source and data_source.startswith(CSV_SOURCE_PREFIX) and replay_start is None:
+        raise DomainError("CSV prices are only available to replay accounts")
     if strategy:
-        from frontier_analytics.strategy_engine.base import build_strategy
+        from frontier_analytics.news_intelligence.strategy_data import require_disclosure_market
+        from frontier_analytics.strategy_engine.base import CapitalRaisePause, build_strategy
 
         try:
-            build_strategy(strategy, strategy_params or {})
+            rules = build_strategy(strategy, strategy_params or {})
         except (ValueError, TypeError) as exc:
             raise DomainError(f"invalid strategy: {exc}") from exc
         if not instrument_ids:
             raise DomainError("strategy account requires instrument_ids")
+        if isinstance(rules, CapitalRaisePause):
+            if currency != "KRW":
+                raise DomainError("capital_raise_pause requires a KRW account")
+            for instrument_id in instrument_ids:
+                require_disclosure_market(get_instrument(session, instrument_id))
     account = PaperAccount(
         name=name, currency=currency, initial_cash=initial_cash, cash=initial_cash,
         allow_synthetic=allow_synthetic, purpose=purpose,
@@ -83,6 +93,8 @@ def create_account(
         comparison_group=comparison_group, replay_clock=replay_start,
     )
     session.add(account)
+    if not commit:
+        return account
     try:
         session.commit()
     except IntegrityError as exc:
@@ -115,8 +127,7 @@ def latest_price(
     )
     if not allow_synthetic:
         query = query.where(DailyBarRecord.source.not_in(synthetic_sources))
-    if source is not None:
-        query = query.where(DailyBarRecord.source == source)
+    query = query.where(DEFAULT_PRICE_SOURCE if source is None else DailyBarRecord.source == source)
     return session.scalar(query)
 
 
@@ -128,7 +139,7 @@ def apply_corporate_actions(
     settle_pending(session, account, now)
     count = 0
     for position in positions(session, account.id):
-        bar = latest_price(session, position.instrument_id, now, synthetic_sources, account.allow_synthetic)
+        bar = latest_price(session, position.instrument_id, now, synthetic_sources, account.allow_synthetic, account.data_source)
         if bar is not None:
             count += apply_to_position(session, account, position.instrument_id, bar)
     apply_paper_dividends(session, account, synthetic_sources, now)
@@ -154,7 +165,7 @@ def valuation(
     now = now or datetime.now(timezone.utc)
     items, market_value = [], Decimal(0)
     for pos in positions(session, account.id):
-        bar = latest_price(session, pos.instrument_id, now, synthetic_sources, account.allow_synthetic)
+        bar = latest_price(session, pos.instrument_id, now, synthetic_sources, account.allow_synthetic, account.data_source)
         price = bar.close if bar else pos.avg_price
         value = price * pos.quantity
         market_value += value
@@ -278,6 +289,8 @@ def place_order(
     synthetic_sources: tuple[str, ...],
     idempotency_key: str | None = None,
     now: datetime | None = None,
+    *,
+    commit: bool = True,
 ) -> tuple[PaperOrder, bool]:
     """반환: (주문 기록, 새로 처리 여부). 같은 Idempotency-Key + 같은 요청이면 기존 기록을 돌려준다(대기 중이면 체결을 확인한다)."""
     fingerprint = _fingerprint(req)
@@ -290,8 +303,9 @@ def place_order(
                 raise Conflict("Idempotency-Key was used with a different request")
             if existing.status == "pending":
                 settle_pending(session, get_account(session, existing.account_id), now, costs)
-                session.commit()
-                session.refresh(existing)
+                if commit:
+                    session.commit()
+                    session.refresh(existing)
             return existing, False
     if req.side not in ("buy", "sell") or req.quantity <= 0:
         raise DomainError("side must be buy/sell and quantity positive")
@@ -314,12 +328,13 @@ def place_order(
     def finish(reason: str | None = None) -> tuple[PaperOrder, bool]:
         order.reject_reason = reason or order.reject_reason
         session.add(order)
-        session.commit()
+        if commit:
+            session.commit()
         return order, True
 
     if instrument.currency != account.currency:
         return finish(f"currency mismatch: account {account.currency}, instrument {instrument.currency}")
-    bar = latest_price(session, req.instrument_id, now, synthetic_sources, account.allow_synthetic)
+    bar = latest_price(session, req.instrument_id, now, synthetic_sources, account.allow_synthetic, account.data_source)
     if bar is None:
         return finish("no available price")
     if now - bar.available_at > timedelta(days=STALE_DAYS):

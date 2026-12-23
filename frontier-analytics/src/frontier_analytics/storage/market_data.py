@@ -19,6 +19,7 @@ from frontier_analytics.storage.base import Base
 PRICE = Numeric(20, 6)
 # 한 INSERT에 넣을 최대 행 수 (Postgres 바인드 파라미터 65535개 제한 대비)
 UPSERT_CHUNK = 2000
+CSV_SOURCE_PREFIX = "csv-"
 
 
 class DailyBarRecord(Base):
@@ -46,6 +47,10 @@ class DailyBarRecord(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+# 연구용 CSV는 호출자가 출처를 지정할 때만 사용한다.
+DEFAULT_PRICE_SOURCE = ~DailyBarRecord.source.startswith(CSV_SOURCE_PREFIX)
 
 
 def upsert_bars(session: Session, bars: Sequence[DailyBar], ingestion_run_id: str | None = None) -> int:
@@ -131,6 +136,8 @@ def query_bars(
         query = query.where(DailyBarRecord.available_at <= as_of)
     if sources:
         query = query.where(DailyBarRecord.source.in_(sources))
+    else:
+        query = query.where(DEFAULT_PRICE_SOURCE)
     if exclude_sources:
         query = query.where(DailyBarRecord.source.not_in(exclude_sources))
     return list(session.scalars(query))

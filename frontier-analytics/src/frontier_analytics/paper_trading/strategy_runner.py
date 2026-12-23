@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 
 from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.errors import Conflict, DomainError, NotFound
+from frontier_analytics.instruments.service import get_instrument
+from frontier_analytics.news_intelligence.strategy_data import load_strategy_disclosures
 from frontier_analytics.paper_trading.models import PaperAccount, PaperPosition
 from frontier_analytics.paper_trading.service import (
     OrderRequest,
@@ -25,9 +27,9 @@ from frontier_analytics.paper_trading.service import (
     place_order,
     valuation,
 )
-from frontier_analytics.storage.market_data import DailyBarRecord
+from frontier_analytics.storage.market_data import DEFAULT_PRICE_SOURCE, DailyBarRecord
 from frontier_analytics.storage.adjustments import adjusted_bars
-from frontier_analytics.strategy_engine.base import Bar, build_strategy
+from frontier_analytics.strategy_engine.base import Bar, CapitalRaisePause, build_strategy, signal_weight
 
 LOOKBACK_BARS = 250
 
@@ -43,11 +45,48 @@ def _recent_bars(session: Session, account: PaperAccount, instrument_id: str, no
     )
     if account.data_source:
         query = query.where(DailyBarRecord.source == account.data_source)
-    elif not account.allow_synthetic:
+    else:
+        query = query.where(DEFAULT_PRICE_SOURCE)
+    if not account.allow_synthetic:
         query = query.where(DailyBarRecord.source.not_in(synthetic_sources))
     rows = list(reversed(list(session.scalars(query))))
     # 출처가 섞이면 가장 최근 일봉의 출처만 쓴다 (서로 다른 가격 계열로 신호를 만들지 않는다)
     return [r for r in rows if r.source == rows[-1].source] if rows else []
+
+
+def _signal(session: Session, account: PaperAccount, strategy: Any, instrument_id: str, now: datetime,
+            synthetic_sources: tuple[str, ...]) -> tuple[Decimal | None, DailyBarRecord, list[dict]] | None:
+    """now까지 알 수 있었던 일봉과 공시로 계산한 (목표 비중, 기준 일봉, 경고). 일봉이 없으면 None."""
+    rows = _recent_bars(session, account, instrument_id, now, synthetic_sources)
+    if not rows:
+        return None
+    last, uses_disclosures = rows[-1], isinstance(strategy, CapitalRaisePause)
+    bars = [Bar(r.trade_date.isoformat(), r.open, r.high, r.low, r.close, r.volume, r.available_at if uses_disclosures else None)
+            for r in adjusted_bars(session, rows)]
+    available_at, warnings = (), []
+    if uses_disclosures:
+        disclosures = load_strategy_disclosures(session, get_instrument(session, instrument_id), bars[-1:], strategy,
+                                                last.source, last.source in synthetic_sources)
+        available_at, warnings = disclosures.available_at, list(disclosures.warnings)
+    return signal_weight(strategy, bars, available_at), last, warnings
+
+
+def strategy_signal(session: Session, account_id: uuid.UUID, instrument_id: str, as_of: datetime,
+                    synthetic_sources: tuple[str, ...]) -> dict[str, Any]:
+    """전략 계좌의 규칙이 as_of에 내는 신호. 계좌와 주문은 바꾸지 않는다."""
+    account = session.get(PaperAccount, account_id)
+    if account is None:
+        raise NotFound(f"paper account {account_id} not found")
+    if not account.strategy or instrument_id not in account.instrument_ids:
+        raise DomainError(f"account has no strategy for {instrument_id}")
+    found = _signal(session, account, build_strategy(account.strategy, account.strategy_params or {}), instrument_id, as_of,
+                    synthetic_sources)
+    if found is None:
+        raise NotFound(f"no bars for {instrument_id} at {as_of.isoformat()}")
+    signal, last, warnings = found
+    return {"instrument_id": instrument_id, "strategy": account.strategy, "signal": signal,
+            "instruments": len(account.instrument_ids), "as_of_trade_date": last.trade_date, "data_source": last.source,
+            "warnings": warnings}
 
 
 def run_strategy(
@@ -56,6 +95,8 @@ def run_strategy(
     costs: CostModel,
     synthetic_sources: tuple[str, ...],
     now: datetime | None = None,
+    *,
+    commit: bool = True,
 ) -> dict[str, Any]:
     account = session.get(PaperAccount, account_id)
     if account is None:
@@ -65,21 +106,24 @@ def run_strategy(
     now = now or datetime.now(timezone.utc)
     if not account.strategy or not account.instrument_ids:
         raise DomainError("account has no strategy or instruments")
-    apply_corporate_actions(session, account, synthetic_sources, now)
+    apply_corporate_actions(session, account, synthetic_sources, now, commit=commit)
     strategy = build_strategy(account.strategy, account.strategy_params or {})
     equity = valuation(session, account, synthetic_sources, now)["equity"]
     waiting = {o.instrument_id: o.idempotency_key for o in pending_orders(session, account.id)}
     n = len(account.instrument_ids)
 
-    plans = []
+    plans, warnings = [], []
     for instrument_id in account.instrument_ids:
-        rows = _recent_bars(session, account, instrument_id, now, synthetic_sources)
-        if not rows:
+        found = _signal(session, account, strategy, instrument_id, now, synthetic_sources)
+        if found is None:
             plans.append({"instrument_id": instrument_id, "skipped": "no bars"})
             continue
-        bars = [Bar(r.trade_date.isoformat(), r.open, r.high, r.low, r.close, r.volume) for r in adjusted_bars(session, rows)]
-        signal = min(max(strategy.target_weight(bars), Decimal(0)), Decimal(1))
-        last = rows[-1]
+        signal, last, found_warnings = found
+        warnings.extend(found_warnings)
+        if signal is None:
+            plans.append({"instrument_id": instrument_id, "signal": None, "as_of_trade_date": last.trade_date.isoformat(),
+                          "skipped": "capital raise pause"})
+            continue
         # 슬리피지·수수료를 포함한 예상 매수가로 수량을 잡아 현금 부족 거절을 피한다.
         est_price = last.close * (1 + CostModel.rate(costs.slippage_bps)) * (1 + CostModel.rate(costs.commission_bps))
         target = int((equity * signal / n / est_price).to_integral_value(ROUND_DOWN)) if last.close > 0 else 0
@@ -104,7 +148,7 @@ def run_strategy(
                 session,
                 OrderRequest(account.id, plan["instrument_id"], side, abs(delta), client_ref=f"strategy:{account.strategy}",
                              fill_timing="next_open"),
-                costs, synthetic_sources, idempotency_key=key, now=now,
+                costs, synthetic_sources, idempotency_key=key, now=now, commit=commit,
             )
         except Conflict:
             # 같은 기준일·종목으로 이미 다른 주문을 냈다: 하루 한 번만 주문한다.
@@ -113,5 +157,8 @@ def run_strategy(
         orders.append({"instrument_id": order.instrument_id, "side": order.side, "quantity": order.quantity,
                        "filled_quantity": order.filled_quantity,
                        "status": order.status, "reject_reason": order.reject_reason, "order_id": str(order.id)})
-    return {"account_id": str(account.id), "strategy": account.strategy, "plans": plans, "orders": orders,
-            "run_at": now.isoformat()}
+    outcome = {"account_id": str(account.id), "strategy": account.strategy, "plans": plans, "orders": orders,
+               "run_at": now.isoformat()}
+    if warnings:
+        outcome["warnings"] = warnings
+    return outcome

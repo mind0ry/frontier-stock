@@ -55,9 +55,11 @@ class OpenDartProvider:
     def __init__(
         self, api_key: str, transport: httpx.BaseTransport | None = None, limiter: RateLimiter | None = None,
         sleep: Callable[[float], None] = time.sleep, now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        *, include_share_counts: bool = True,
     ):
         self._key, self._limiter, self._sleep, self._now = api_key, limiter or _LIMITER, sleep, now
         self._client = httpx.Client(timeout=15, transport=transport)
+        self._include_share_counts = include_share_counts
         self.warnings: list[str] = []
 
     def _page(self, day: date, market: str, page: int) -> tuple[list[dict], int]:
@@ -73,16 +75,22 @@ class OpenDartProvider:
         return data.get("list") or [], int(data.get("total_page") or 1)
 
     def fetch_news(self, start: date, end: date, watch: Sequence[str] = ()) -> Sequence[NewsRecord]:
+        self.warnings = []
         records: dict[str, NewsRecord] = {}
         for offset in range((end - start).days + 1):
+            day = start + timedelta(days=offset)
             for market in MARKETS:
                 page, total = 1, 1
                 while page <= total:
                     if page > MAX_PAGES:
-                        raise ProviderError(f"opendart: too many pages on {start + timedelta(days=offset)}")
-                    rows, total = self._page(start + timedelta(days=offset), market, page)
+                        raise ProviderError(f"opendart: too many pages on {day}")
+                    rows, total = self._page(day, market, page)
+                    if not rows and (page > 1 or total):
+                        raise ProviderError(f"opendart: incomplete disclosure list on {day}")
                     for row in rows:
                         record = self._record(row, market)
+                        if record.published_at.date() != day:
+                            raise ProviderError(f"opendart: disclosure outside the requested date {day}")
                         records[record.external_id] = record
                     page += 1
         return list(records.values())
@@ -124,10 +132,11 @@ class OpenDartProvider:
                     for report in parse_accounts(rows, instruments, now):
                         if report.period_end < since:
                             continue
-                        corp = codes[report.instrument_id.partition(":")[2]]
-                        shares = parse_share_count(self._report_rows(SHARES_URL, corp, year, code), report)
-                        if shares is not None:
-                            report = replace(report, shares_outstanding=shares[0], shares_cover_company=shares[1])
+                        if self._include_share_counts:
+                            corp = codes[report.instrument_id.partition(":")[2]]
+                            shares = parse_share_count(self._report_rows(SHARES_URL, corp, year, code), report)
+                            if shares is not None:
+                                report = replace(report, shares_outstanding=shares[0], shares_cover_company=shares[1])
                         reports.append(report)
         return reports
 

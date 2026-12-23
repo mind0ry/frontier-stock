@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from frontier_analytics.market_regime.rules import LOOKBACK_BARS, classify
 from frontier_analytics.paper_trading.snapshots import MARKET_BENCHMARKS
 from frontier_analytics.storage.adjustments import adjusted_bars
-from frontier_analytics.storage.market_data import DailyBarRecord
+from frontier_analytics.storage.market_data import DEFAULT_PRICE_SOURCE, DailyBarRecord
 
 
 def current(session: Session, as_of: datetime | None, synthetic_sources: tuple[str, ...], include_synthetic: bool) -> list[dict[str, Any]]:
@@ -20,7 +20,7 @@ def current(session: Session, as_of: datetime | None, synthetic_sources: tuple[s
         query = (
             select(DailyBarRecord)
             .where(DailyBarRecord.instrument_id == instrument_id, DailyBarRecord.adjusted.is_(False),
-                   DailyBarRecord.available_at <= as_of)
+                   DailyBarRecord.available_at <= as_of, DEFAULT_PRICE_SOURCE)
             .order_by(DailyBarRecord.trade_date.desc())
             .limit(LOOKBACK_BARS)
         )

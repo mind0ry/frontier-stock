@@ -3,16 +3,20 @@
 전략 코드를 바꾸면 version을 올려 백테스트 결과와 구분한다. 레버리지·공매도는 초기 범위에서 금지(목표 비중 0~1).
 """
 
+from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Protocol
+from zoneinfo import ZoneInfo
 
 from frontier_analytics.indicators.daily import sma
 
 
 # 새 전략이 쓸 수 있는 최대 과거 일수. 전략 계좌가 읽는 일봉 수(strategy_runner.LOOKBACK_BARS)와 같게 유지한다
 MAX_HISTORY = 250
+DISCLOSURE_TZ = ZoneInfo("Asia/Seoul")
 
 
 @dataclass(frozen=True)
@@ -25,6 +29,7 @@ class Bar:
     low: Decimal
     close: Decimal
     volume: int
+    available_at: datetime | None = None
 
 
 class Strategy(Protocol):
@@ -32,8 +37,8 @@ class Strategy(Protocol):
     version: str
     params: dict[str, Any]
 
-    def target_weight(self, history: Sequence[Bar]) -> Decimal:
-        """history[-1]이 오늘. 반환: 다음 거래일 시가에 맞출 목표 비중 (0~1)."""
+    def target_weight(self, history: Sequence[Bar]) -> Decimal | None:
+        """다음 거래일 시가에 맞출 목표 비중(0~1). None은 주문 없음."""
         ...
 
 
@@ -120,7 +125,40 @@ class MeanReversion:
         return Decimal(0)
 
 
-STRATEGIES = {s.name: s for s in (BuyAndHold, SmaCross, Momentum, MeanReversion)}
+class CapitalRaisePause:
+    """유상증자 원결정이 알려진 날부터 N일 동안 재조정을 건너뛴다. 보유분은 유지한다."""
+
+    name = "capital_raise_pause"
+    version = "1"
+
+    def __init__(self, pause_days: int = 5):
+        if type(pause_days) is not int or not 1 <= pause_days <= 90:
+            raise ValueError("pause_days must be an integer between 1 and 90")
+        self.pause_days = pause_days
+        self.params = {"pause_days": pause_days}
+
+    def target_weight(self, history: Sequence[Bar], latest_disclosure: datetime | None = None) -> Decimal | None:
+        earliest_day = date.fromisoformat(history[-1].trade_date) - timedelta(days=self.pause_days - 1)
+        earliest = datetime.combine(earliest_day, time.min, DISCLOSURE_TZ)
+        return None if latest_disclosure is not None and latest_disclosure >= earliest else Decimal(1)
+
+
+def signal_weight(
+    strategy: Strategy, history: Sequence[Bar], disclosures: Sequence[datetime] = (),
+) -> Decimal | None:
+    """신호 시각까지 공개된 가장 최근 원결정만 공시 전략에 전달한다. None이면 새 목표를 잡지 않는다."""
+    if isinstance(strategy, CapitalRaisePause):
+        as_of = history[-1].available_at
+        if as_of is None:
+            raise ValueError("capital_raise_pause requires the bar's available_at")
+        end = bisect_right(disclosures, as_of)
+        weight = strategy.target_weight(history, disclosures[end - 1] if end else None)
+    else:
+        weight = strategy.target_weight(history)
+    return None if weight is None else min(max(weight, Decimal(0)), Decimal(1))
+
+
+STRATEGIES = {s.name: s for s in (BuyAndHold, SmaCross, Momentum, MeanReversion, CapitalRaisePause)}
 
 
 def build_strategy(name: str, params: dict[str, Any]) -> Strategy:

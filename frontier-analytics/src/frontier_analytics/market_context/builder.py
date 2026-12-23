@@ -17,7 +17,7 @@ from frontier_analytics.fundamentals.valuation import build_valuation
 from frontier_analytics.indicators.daily import pct_change, prior_mean, sma
 from frontier_analytics.instruments.service import get_instrument
 from frontier_analytics.storage.adjustments import apply, load
-from frontier_analytics.storage.market_data import DailyBarRecord
+from frontier_analytics.storage.market_data import DEFAULT_PRICE_SOURCE, DailyBarRecord
 
 LOOKBACK_BARS = 80
 
@@ -34,7 +34,9 @@ def build_context(
     as_of: datetime | None,
     synthetic_sources: tuple[str, ...],
     include_synthetic: bool = False,
+    data_source: str | None = None,
 ) -> dict:
+    """data_source를 주면 그 출처의 일봉만 쓴다 (연구용 CSV 재생처럼 출처를 고정한 경우)."""
     instrument = get_instrument(session, instrument_id)
     as_of = as_of or datetime.now(timezone.utc)
     query = (
@@ -43,6 +45,7 @@ def build_context(
             DailyBarRecord.instrument_id == instrument_id,
             DailyBarRecord.adjusted.is_(False),
             DailyBarRecord.available_at <= as_of,
+            DailyBarRecord.source == data_source if data_source else DEFAULT_PRICE_SOURCE,
         )
         .order_by(DailyBarRecord.trade_date.desc())
         .limit(LOOKBACK_BARS)

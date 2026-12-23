@@ -22,7 +22,8 @@ def test_rerun_with_opposite_direction_reuses_key_and_is_skipped(monkeypatch):
     session = SimpleNamespace(get=lambda model, key: account if model is runner.PaperAccount else held)
     equity, used = [D(1010)], {}
 
-    def place_order(session, req, costs, synthetic, idempotency_key, now):
+    def place_order(session, req, costs, synthetic, idempotency_key, now, *, commit):
+        assert commit is True
         request = (req.side, req.quantity)
         if used.setdefault(idempotency_key, request) != request:
             raise Conflict("different request")
@@ -33,7 +34,7 @@ def test_rerun_with_opposite_direction_reuses_key_and_is_skipped(monkeypatch):
     monkeypatch.setattr(runner, "_recent_bars", lambda *a: [_row()])
     monkeypatch.setattr(runner, "place_order", place_order)
     monkeypatch.setattr(runner, "pending_orders", lambda *a: [])
-    monkeypatch.setattr(runner, "apply_corporate_actions", lambda *a: 0)
+    monkeypatch.setattr(runner, "apply_corporate_actions", lambda *a, commit: 0)
     monkeypatch.setattr(runner, "adjusted_bars", lambda session, rows: rows)
     costs = CostModel(D(0), D(0), D(0))
     first = runner.run_strategy(session, account.id, costs, ())

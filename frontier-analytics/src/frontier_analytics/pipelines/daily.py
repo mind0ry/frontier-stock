@@ -84,7 +84,10 @@ def run_daily(
             continue
         try:
             outcome = run_strategy(session, account.id, PAPER_COSTS, synthetic_sources, now)
-            strategies.append({"account_id": str(account.id), "orders": outcome["orders"]})
+            summary = {"account_id": str(account.id), "orders": outcome["orders"]}
+            if "warnings" in outcome:
+                summary["warnings"] = outcome["warnings"]
+            strategies.append(summary)
         except DomainError as exc:
             # 계좌 하나의 설정 오류가 다른 계좌를 막지 않는다.
             session.rollback()

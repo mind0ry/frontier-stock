@@ -8,13 +8,14 @@
 """
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
 from frontier_analytics.backtest.dividends import Dividend, DividendLedger
 from frontier_analytics.backtest.engine import CostModel, _metrics
 from frontier_analytics.evaluation.performance import Fill, relative_metrics, trade_metrics
-from frontier_analytics.strategy_engine.base import Bar, BuyAndHold, Strategy
+from frontier_analytics.strategy_engine.base import Bar, BuyAndHold, CapitalRaisePause, Strategy, signal_weight
 
 
 def run_portfolio_backtest(
@@ -24,6 +25,7 @@ def run_portfolio_backtest(
     costs: CostModel = CostModel(),
     rebalance_every: int = 1,
     dividends: Mapping[str, Sequence[Dividend]] | None = None,
+    disclosures: Mapping[str, Sequence[datetime]] | None = None,
 ) -> dict[str, Any]:
     if not bars_by_instrument:
         raise ValueError("at least one instrument is required")
@@ -101,10 +103,15 @@ def run_portfolio_backtest(
         # 3) 리밸런싱 날이면 다음 날 목표 비중 계산
         if day_no % rebalance_every == 0:
             due = set(series)
-        for k in sorted(due & today.keys()):
+        # 공시 전략의 미체결 잔량은 정기 리밸런싱 사이에도 그날의 공시로 다시 확인한다.
+        check_signals = due | pending.keys() if isinstance(strategy, CapitalRaisePause) else due
+        for k in sorted(check_signals & today.keys()):
             history = series[k][: index[k][day] + 1]
-            signal = min(max(strategy.target_weight(history), Decimal(0)), Decimal(1))
-            pending[k] = signal / n
+            signal = signal_weight(strategy, history, disclosures.get(k, ()) if disclosures else ())
+            if signal is None:
+                pending.pop(k, None)
+            else:
+                pending[k] = signal / n
             due.discard(k)
 
     metrics = _metrics([v for _, v in equity], initial_cash, len(trades), total_traded)
@@ -122,8 +129,9 @@ def portfolio_with_benchmark(
     costs: CostModel = CostModel(),
     rebalance_every: int = 1,
     dividends: Mapping[str, Sequence[Dividend]] | None = None,
+    disclosures: Mapping[str, Sequence[datetime]] | None = None,
 ) -> dict[str, Any]:
-    result = run_portfolio_backtest(bars_by_instrument, strategy, initial_cash, costs, rebalance_every, dividends)
+    result = run_portfolio_backtest(bars_by_instrument, strategy, initial_cash, costs, rebalance_every, dividends, disclosures)
     # 벤치마크: 동일 비중 매수 후 보유 (리밸런싱 주기를 매우 길게 해서 첫날 한 번만 맞춘다)
     bench = run_portfolio_backtest(bars_by_instrument, BuyAndHold(), initial_cash, costs, rebalance_every=10**9, dividends=dividends)
     result["benchmark_metrics"] = bench["metrics"]

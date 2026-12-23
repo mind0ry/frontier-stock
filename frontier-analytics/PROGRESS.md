@@ -18,11 +18,16 @@
 - 구현됨(검증 대기): 재무 주요 계정(OpenDART·SEC), 경제지표(ECOS·FRED), 마이그레이션 0010·0011.
 
 ## 테스트
+- 2026-12-23 Claude Code (Mac): AI 포함 재생 비교의 계좌·이벤트 준비, 규칙 신호 조회, context 출처 고정. 통합 포함 193 passed.
+- 2026-12-23 Mac Docker: `pytest -q` 189개, `ruff check .`, OpenAPI v1 및 `replay_e2e.py`·`worker_recovery.py` 통과. 규칙 전략 재생 재시도·출처 고정, CSV 멱등·분할·일반 조회 분리를 확인했다. 실제 OpenDART·SEC 공시 7,776건과 재무 453건을 저장했다.
+- 2026-12-23 Mac Docker: `pytest -q` 184개와 `ruff check .` 통과. 실제 OpenDART 국내 8종목 공시·재무를 로컬 DB에 저장했고 최근 공시 재수집에서 중복 행과 이벤트가 생기지 않았다. 자회사·종속회사 증자 제목의 모회사 신호 제외를 단위 테스트로 확인했다.
+- 2026-12-23 Mac Docker, 통합·OpenAPI 계약 포함 184 passed. `ruff check .`, Alembic 오프라인 SQL, 별도 Compose의 `replay_e2e.py` 통과. 실제 KIS·OpenDART 자료는 상위 T48 대기.
 - 2026-12-22 Windows Docker, 통합 포함: 140 passed. 위의 "검증 대기"는 이 확인 이전 표기이며 남은 항목은 상위 PROGRESS §3.
 - Windows 임시 venv: `pytest -q` → 116 passed, 24 skipped(통합). ruff 통과. alembic 오프라인 SQL 정상.
 - 대기: 통합 포함 140개 전체, 워크포워드(T23), 이벤트 E2E·성능 → 상위 PROGRESS §3 T12~T13, T16~T17, T19~T20.
 
 ## 이력
+- 2026-12-23 Codex: `capital_raise_pause` v1, 공시 세부 분류·OpenDART 날짜 구간 수집·수집 누락 경고. 단일·다종목·워크포워드 백테스트와 재생 모의 계좌 확인.
 - 2026-12-23 Claude Code: 과거 재생 전용 모의 계좌(마이그레이션 0018). 통합 포함 175 passed.
 - 2026-12-23 Claude Code: 다음 장 시가 체결, 비교 그룹 평가(마이그레이션 0017), 부분 체결(0016). 통합 포함 173 passed.
 - 2026-12-23 Claude Code: 거래일 조회 API. 통합 포함 159 passed.

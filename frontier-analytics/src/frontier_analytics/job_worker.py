@@ -59,7 +59,7 @@ def run_once(sessions: SessionFactory, settings: Settings) -> bool:
     try:
         spec = JOB_KINDS[job.kind]
         with _heartbeat(sessions, job.id, job.lease_token, settings.job_lease_seconds), sessions() as session:
-            result = spec.run(session, spec.schema.model_validate(job.params), settings)
+            result = spec.run(session, spec.schema.model_validate(job.params), settings, job.id)
     except DomainError as exc:
         error, retryable = f"{exc.code}: {exc.message}", isinstance(exc, UpstreamError)
     except Exception as exc:

@@ -8,6 +8,7 @@ from frontier_analytics.config import get_settings
 from frontier_analytics.db import _session_factory
 from frontier_analytics.job_worker import run_once
 from frontier_analytics.jobs import service
+from frontier_analytics.paper_trading import replay_comparison
 
 URL = "/api/v1/jobs"
 INGEST = {"kind": "ingest_instruments", "params": {"provider": "fixture"}}
@@ -100,3 +101,79 @@ def test_expired_lease_cannot_be_extended_or_finished(client):
         assert service.claim(s, 60) is None
     done = client.get(f"{URL}/{job_id}").json()
     assert (done["status"], done["attempts"], done["result"]) == ("failed", 1, None)
+
+
+def test_strategy_comparison_reuses_accounts_after_interruption(client, monkeypatch):
+    client.post("/api/v1/ingestion/instruments", json=INGEST["params"])
+    client.post("/api/v1/ingestion/daily-bars", json={
+        "provider": "fixture", "instrument_ids": ["XKRX:005930"], "start": "2024-10-01", "end": "2025-02-14"})
+    sessions = _session_factory()
+    with sessions() as session:
+        # 요청한 시세가 없는 마지막 날에 다른 출처의 가격이 있어도 평가에는 섞이지 않는다.
+        session.execute(text("""
+            INSERT INTO daily_bars (instrument_id, trade_date, open, high, low, close, volume, currency,
+                                    adjusted, source, available_at, observed_at, revision)
+            SELECT instrument_id, DATE '2025-02-18', open*10, high*10, low*10, close*10, volume, currency,
+                   adjusted, 'another-source', TIMESTAMPTZ '2025-02-18T07:00Z', observed_at, 1
+            FROM daily_bars WHERE trade_date = '2025-02-14' AND instrument_id = 'XKRX:005930'
+        """))
+        session.commit()
+    body = {"kind": "replay_strategy_comparison", "params": {
+        "currency": "KRW", "start": "2025-01-01", "end": "2025-02-18", "data_source": "fixture-synthetic",
+        "initial_cash": "10000000", "instrument_ids": ["XKRX:005930"], "allow_synthetic": True,
+        "strategies": [{"name": "기준", "strategy": "buy_and_hold"}, {"name": "모멘텀", "strategy": "momentum"}],
+    }}
+    key = {"Idempotency-Key": "strategy-comparison"}
+    endpoint = "/api/v1/replay/strategy-comparisons"
+    request = client.post(endpoint, json=body["params"], headers=key)
+    job_id = request.json()["id"]
+    assert request.status_code == 202 and client.post(URL, json=body, headers=key).json()["id"] == job_id
+    assert client.post(endpoint, json=body["params"], headers=key).status_code == 200
+
+    original_advance = replay_comparison.advance
+    advanced = []
+
+    def interrupt_once(session, account_id, *args):
+        if advanced:
+            raise ConnectionError("작업 중단 재현")
+        advanced.append(str(account_id))
+        return original_advance(session, account_id, *args)
+
+    replay_accounts = "/api/v1/paper/accounts"
+    with monkeypatch.context() as patch:
+        patch.setattr(replay_comparison, "advance", interrupt_once)
+        assert _work()
+    assert client.get(f"{URL}/{job_id}").json()["status"] == "queued"
+    created = client.get(replay_accounts, params={"replay": "true"}).json()
+    assert len(created) == 2
+    ids = {row["id"] for row in created}
+    with sessions() as session:
+        session.execute(text("UPDATE analytics_jobs SET run_after = now() WHERE id = :id"), {"id": job_id})
+        session.commit()
+
+    assert _work()
+    done = client.get(f"{URL}/{job_id}").json()
+    assert done["status"] == "succeeded" and done["attempts"] == 2
+    report = done["result"]
+    assert report["synthetic"] is True and report["comparison"]["days"] > 20
+    assert {case["account_id"] for case in report["cases"]} == ids
+    assert {row["start_equity"] for row in report["comparison"]["accounts"]} == {"10000000"}
+    assert client.get(replay_accounts).json() == []
+    assert {row["id"] for row in client.get(replay_accounts, params={"replay": "true"}).json()} == ids
+    benchmark_id = report["cases"][0]["account_id"]
+    positions = client.get(f"{replay_accounts}/{benchmark_id}").json()["positions"]
+    assert positions[0]["price_date"] == "2025-02-14"
+    orders = client.get(f"{replay_accounts}/{benchmark_id}/orders").json()
+    assert any(order["status"] in {"filled", "partially_filled"} for order in orders)
+    assert all(order["price_source"] == "fixture-synthetic" for order in orders if order["price_source"] is not None)
+
+
+def test_strategy_comparison_rejects_synthetic_without_opt_in(client):
+    params = {"currency": "KRW", "start": "2025-01-01", "end": "2025-02-18", "data_source": "fixture-synthetic",
+              "initial_cash": 10000, "instrument_ids": ["XKRX:005930"],
+              "strategies": [{"name": "기준", "strategy": "buy_and_hold"}, {"name": "모멘텀", "strategy": "momentum"}]}
+    job_id = client.post(URL, json={"kind": "replay_strategy_comparison", "params": params}).json()["id"]
+    assert _work()
+    done = client.get(f"{URL}/{job_id}").json()
+    assert done["status"] == "failed" and "allow_synthetic" in done["error"]
+    assert client.get("/api/v1/paper/accounts", params={"replay": "true"}).json() == []

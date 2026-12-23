@@ -7,7 +7,7 @@
 - `GET /api/v1/instruments/{instrument_id}/bars/daily?start=&end=&as_of=&include_synthetic=` — 일봉 (합성 데이터 기본 제외, 금액은 문자열)
 - `GET /api/v1/providers` — 공급자 목록 (구현 여부·이용 조건 검증 여부)
 - `POST /api/v1/ingestion/instruments`, `POST /api/v1/ingestion/daily-bars`, `GET /api/v1/ingestion/runs/{id}` — 수집 실행·기록
-- `GET /api/v1/news` — 뉴스·공시 목록 (수집은 `POST /api/v1/jobs` kind=ingest_news)
+- `GET /api/v1/news` — 뉴스·공시 목록. 공시의 `category_detail`은 유상·무상증자, 자기주식 취득·처분 등을 구분한다.
 - `python -m frontier_analytics.check_providers --env-file ../.env --provider sec_edgar` — 지정 공급자 연결 점검. `--provider`를 생략하면 설정된 공급자를 점검
 - `GET /api/v1/instruments/{instrument_id}/context?as_of=` — 시점 기준 Market Context 및 자료가 충분할 때의 유통 주식 수·시가총액·PER·PBR
 - `GET /api/v1/market-regime?as_of=` — 국내·미국 시장 상태 추정 / `GET /api/v1/screener?currency=KRW` — 유동성·품질을 통과한 종목 후보
@@ -20,8 +20,56 @@
 - `GET /api/v1/paper/comparison` — 비교 그룹 계좌와 시장 지수를 같은 날짜 구간으로 비교
 - 과거 재생 계좌: `replay_start`로 만들고 `POST /api/v1/paper/accounts/{id}/advance`로 가상 시계를 옮긴다. 목록·비교는 `replay=true`로 따로 조회한다
 - `GET /api/v1/paper/accounts/{id}/equity` — 일일 평가액, 기준 ETF 수익률 및 초과수익률
+- `POST /api/v1/replay/decision-comparisons` — AI 포함 비교의 계좌·이벤트 준비 (core `/replay-comparisons`가 호출)
+- `GET /api/v1/paper/accounts/{id}/signals/{종목}?as_of=` — 전략 계좌의 규칙 신호 (주문 없음)
 - `POST /api/v1/replay/runs`, `GET /api/v1/replay/runs/{id}` — 과거 이벤트 재생 (core에 가상 시각 업무 생성)
+- `POST /api/v1/replay/strategy-comparisons` — 같은 구간·시세·초기 자본으로 규칙 전략 모의 계좌를 만들고 비동기로 비교
 - `/health`, `/ready`, `/metrics`, `/api/v1/status`
+
+### 과거 공시 수집과 모의 전략
+
+종목 마스터를 준비하고 `POST /api/v1/jobs`에 아래처럼 날짜를 지정한다. 한국 시간으로 이미 끝난 날짜를 양쪽 모두 포함하며 한 번에 최대 366일을 받는다. 수집은 유가증권·코스닥 시장에서 종목 마스터와 연결되는 공시를 저장하고, 업무를 만드는 이벤트는 발행하지 않는다. 최근분 수집에는 기존 `lookback_days`를 쓰고, 자료만 채울 때는 `publish_events=false`를 지정한다.
+
+```json
+{"kind":"ingest_news","params":{"provider":"opendart","start":"2025-01-01","end":"2025-03-31"}}
+```
+
+`capital_raise_pause` v1을 백테스트 또는 KRW 모의 계좌의 전략으로 지정한다. 국내 상장 주식의 유상증자 원결정이 알려진 한국 날짜부터 `pause_days` 동안 보유 수량을 유지하고 새 주문을 쉰다. 기본값은 5일(허용 범위 1~90일)이며 연구용 가정이다. 신호는 일봉의 공개 시각에 결정하고 다음 거래일 시가에 체결한다. 조회 범위에는 실험 시작 전 대기 일수만큼의 날짜를 포함한다. 수집이 확인되지 않은 구간은 `missing_disclosure_coverage`로 표시되며 전략은 저장된 공시를 기준으로 계산한다. 여러 대기 기간을 비교하려면 워크포워드를 쓴다.
+
+OpenDART 재무를 넓게 모을 때 `ingest_financials`에 `provider=opendart`, `include_share_counts=false`, `instrument_ids`를 넘기면 주요계정부터 받는다. 작업당 종목은 200개까지 지정할 수 있고 공급자 호출은 회사 100개 단위로 묶는다. 주식 수가 필요한 종목은 기본 옵션으로 다시 수집한다. 기존에 저장한 주식 수는 보존한다. [OpenDART 다중회사 주요계정](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS003&apiId=2019017)
+
+### 자체 모의 전략 재생 비교
+
+이미 저장한 일봉의 `data_source`를 지정해 `POST /api/v1/replay/strategy-comparisons`에 아래처럼 보낸다. `Idempotency-Key`를 붙여 재요청하면 같은 작업을 조회한다. 응답의 `id`로 `GET /api/v1/jobs/{id}`에서 계좌, 공통 평가일, 체결·비용, 낙폭과 공시 누락 경고를 확인한다. 한국 날짜 기준 최대 400일, 비교할 전략은 2~8개다.
+
+```json
+{
+  "currency": "KRW",
+  "start": "2025-01-02",
+  "end": "2025-03-31",
+  "data_source": "kis",
+  "initial_cash": "10000000",
+  "instrument_ids": ["XKRX:005930"],
+  "strategies": [
+    {"name": "기준", "strategy": "buy_and_hold"},
+    {"name": "모멘텀", "strategy": "momentum"},
+    {"name": "평균회귀", "strategy": "mean_reversion"}
+  ]
+}
+```
+
+합성 시세 시험은 테스트 DB에 `fixture` 일봉을 수집한 뒤 `data_source=fixture-synthetic`, `allow_synthetic=true`를 명시한다. 일반 모의 계좌와 재생 모의 계좌는 각각의 조회 화면에서 확인한다.
+
+#### KIS 키 없이 과거 일봉 사용
+
+사용 권한과 출처가 확인된 원주가 파일을 UTF-8 CSV로 준비한다. 필수 열은 `instrument_id,trade_date,open,high,low,close,volume,split_adjusted_close`다. `split_adjusted_close`는 액면분할 등 주식 수 단위를 맞춘 종가이며 현금배당만으로 재조정한 총수익 종가는 사용하지 않는다. 선택 열 `available_at`은 시간대가 포함된 공급자 공개 시각이다. 날짜만 있으면 거래소 현지 기준 다음 날 0시부터 사용한다. 종목은 Analytics에 먼저 등록한다.
+
+```bash
+docker compose -f compose.yaml -f compose.local.yaml exec -T analytics \
+  python -m frontier_analytics.import_prices - --label dataset-name --source-ref '공급자와 다운로드 출처' < prices.csv
+```
+
+명령이 출력하는 `data_source`를 비교 요청에 넣는다. 동일 파일과 출처를 다시 넣으면 기존 실행을 반환한다. 파일별 출처를 분리하고 가격 관계·거래일·공개 시각을 모두 검사한 뒤 일괄 저장한다. CSV는 명시한 과거 연구에서 사용하며 일반 시장 조회 및 일반 모의 계좌는 정기 공급자의 시세를 사용한다.
 
 인증: `/api/`는 `Authorization: Bearer $ANALYTICS_API_TOKEN` 필요 (단독 compose는 AUTH_DISABLED).
 

@@ -27,6 +27,18 @@ DISCLOSURE_CATEGORIES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("inquiry", ("조회공시", "풍문또는보도")),
 )
 
+CAPITAL_DETAILS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("paid_capital_increase", ("유상증자", "유무상증자")),
+    ("bonus_issue", ("무상증자",)),
+    ("capital_reduction", ("감자",)),
+    ("treasury_share_acquisition", ("자기주식취득",)),
+    ("treasury_share_disposal", ("자기주식처분",)),
+    ("treasury_share_retirement", ("자기주식소각",)),
+    ("equity_linked_debt", ("전환사채", "신주인수권부사채", "교환사채")),
+    ("stock_split", ("주식분할",)),
+    ("reverse_stock_split", ("주식병합",)),
+)
+
 
 def normalized(title: str) -> str:
     return _NON_WORD.sub("", _BRACKETS.sub("", title)).lower()
@@ -55,6 +67,22 @@ def same_story(kind: str, title: str, other: str) -> bool:
 def disclosure_category(title: str) -> str | None:
     compact = "".join(title.split())
     return next((name for name, words in DISCLOSURE_CATEGORIES if any(w in compact for w in words)), None)
+
+
+def capital_detail(title: str) -> str | None:
+    compact = normalized(title).replace("ㆍ", "")
+    return next((name for name, words in CAPITAL_DETAILS if any(w in compact for w in words)), None)
+
+
+def is_paid_capital_decision(title: str) -> bool:
+    """공시한 회사의 유상증자 원결정만 신호에 쓴다. 자회사 공시, 정정·첨부와 철회는 제외한다."""
+    compact = normalized(title).replace("ㆍ", "")
+    return (
+        not is_correction(title) and "[첨부추가]" not in title
+        and not any(word in title for word in ("철회", "취소"))
+        and not any(word in compact for word in ("자회사의주요경영사항", "종속회사의주요경영사항"))
+        and any(word in compact for word in ("유상증자결정", "유무상증자결정"))
+    )
 
 
 def find_instruments(title: str, names: Sequence[tuple[str, str]]) -> list[str]:
