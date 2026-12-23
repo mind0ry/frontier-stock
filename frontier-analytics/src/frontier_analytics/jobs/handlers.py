@@ -19,7 +19,9 @@ from frontier_analytics.api.schemas import (
     FinancialsIngestRequest,
     InstrumentIngestRequest,
     MacroIngestRequest,
+    MarketBarsIngestRequest,
     NewsIngestRequest,
+    PatternStudyRequest,
     PortfolioBacktestRequest,
     ReplayRequest,
     ReplayStrategyComparisonRequest,
@@ -28,6 +30,7 @@ from frontier_analytics.api.schemas import (
 from frontier_analytics.backtest import service as backtests
 from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.collectors.batch import ingest_daily_bars, ingest_instruments
+from frontier_analytics.collectors.market import ingest_market_bars
 from frontier_analytics.collectors.models import IngestionRun
 from frontier_analytics.config import Settings, event_thresholds
 from frontier_analytics.fundamentals.service import ingest_financials
@@ -36,6 +39,7 @@ from frontier_analytics.news_intelligence.service import ingest_news
 from frontier_analytics.paper_trading.replay_comparison import run_comparison
 from frontier_analytics.paper_trading.service import PAPER_COSTS, list_accounts
 from frontier_analytics.paper_trading.strategy_runner import run_strategy
+from frontier_analytics.pattern_research.service import run_study
 from frontier_analytics.pipelines.daily import run_daily
 from frontier_analytics.providers.registry import SYNTHETIC_SOURCES, get_provider
 from frontier_analytics.replay import service as replay
@@ -138,6 +142,16 @@ def _macro(session: Session, body: MacroIngestRequest, settings: Settings, _job_
     return _ingestion_result(ingest_macro(session, get_provider(body.provider, settings, "macro"), body.lookback_days))
 
 
+def _market_bars(session: Session, body: MarketBarsIngestRequest, settings: Settings, _job_id: uuid.UUID) -> dict[str, Any]:
+    return _ingestion_result(ingest_market_bars(session, get_provider(body.provider, settings, "market_bars"), body.max_days))
+
+
+def _pattern_study(session: Session, body: PatternStudyRequest, settings: Settings, job_id: uuid.UUID) -> dict[str, Any]:
+    record = run_study(session, job_id, body.data_source, body.horizons, body.split_date, PAPER_COSTS,
+                       body.data_source in SYNTHETIC_SOURCES)
+    return {"resource": "pattern-studies", "id": str(record.id), "counts": record.summary["counts"]}
+
+
 @dataclass(frozen=True)
 class JobKind:
     schema: type[BaseModel]
@@ -158,4 +172,6 @@ JOB_KINDS: dict[str, JobKind] = {
     "ingest_news": JobKind(NewsIngestRequest, _news),
     "ingest_financials": JobKind(FinancialsIngestRequest, _financials),
     "ingest_macro": JobKind(MacroIngestRequest, _macro),
+    "ingest_market_bars": JobKind(MarketBarsIngestRequest, _market_bars),
+    "pattern_study": JobKind(PatternStudyRequest, _pattern_study),
 }

@@ -1,0 +1,142 @@
+"""전 종목 일봉 수집: 마지막으로 저장한 날 다음부터 하루씩 이어 받는다. 하루가 한 트랜잭션이라 중간에 멈춰도 이어진다.
+
+분할·권리락은 직전 저장 종가와 거래소 기준가격을 비교해 찾으므로 날짜 순서대로만 저장한다(시작일을 되돌릴 수 없다).
+전 종목이라 시장 이벤트는 만들지 않는다. 분석 업무가 하루 수백 건씩 쏟아지는 것을 막기 위해서다.
+"""
+
+import logging
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from frontier_analytics.collectors.batch import MAX_RECORDED_ISSUES, finish_run, start_run
+from frontier_analytics.collectors.models import IngestionRun
+from frontier_analytics.data_quality.bars import check_bar
+from frontier_analytics.instruments.calendar import is_session
+from frontier_analytics.instruments.models import Instrument
+from frontier_analytics.normalization.bars import DailyBar
+from frontier_analytics.providers.base import ProviderError
+from frontier_analytics.providers.data_go_kr import FIRST_DAY, SOURCE, DataGoKrProvider, MarketRow
+from frontier_analytics.storage.adjustments import Adjustment
+from frontier_analytics.storage.adjustments import store as store_adjustments
+from frontier_analytics.storage.market_data import DailyBarRecord, upsert_bars
+
+logger = logging.getLogger(__name__)
+KST = ZoneInfo("Asia/Seoul")
+PUBLISHED_AT = time(13, 0)
+# 거래일인데 자료가 없을 때: 최근이면 아직 안 나온 것으로 보고 멈추고, 오래됐으면 임시 휴장으로 보고 넘어간다
+LATE = timedelta(days=7)
+# ETF는 분배락도 기준가격에 반영된다. 분배금은 수량을 바꾸는 조정이 아니므로 큰 변화(분할·병합)만 조정으로 본다
+ETF_MIN_CHANGE = Decimal("0.1")
+KR = ("XKRX", "XKOS")
+
+
+def published_at(day: date) -> datetime:
+    """기준일 다음 거래일 13시. 그 전에는 이 값을 알 수 없었던 것으로 본다."""
+    following = day + timedelta(days=1)
+    while not is_session("XKRX", following):
+        following += timedelta(days=1)
+    return datetime.combine(following, PUBLISHED_AT, KST).astimezone(timezone.utc)
+
+
+def adjustment(row: MarketRow, previous: Decimal | None, day: date) -> Adjustment | None:
+    if previous is None or row.base_price <= 0 or row.base_price == previous:
+        return None
+    ratio = row.base_price / previous
+    if row.asset_type == "etf" and abs(ratio - 1) < ETF_MIN_CHANGE:
+        return None
+    return Adjustment(day, ratio, 1 / min(row.base_price, previous))
+
+
+def _store_instruments(session: Session, rows: list[MarketRow]) -> None:
+    """처음 보는 종목은 비활성으로 넣고, 최신 날짜까지 따라잡았을 때 상장 여부를 정한다. 기존 종목은 이름만 바꾼다."""
+    stmt = insert(Instrument).values([
+        {"instrument_id": r.instrument_id, "exchange": r.exchange, "symbol": r.symbol, "name": r.name, "currency": "KRW",
+         "asset_type": r.asset_type, "is_active": False, "external_ids": {}, "source": SOURCE} for r in rows])
+    session.execute(stmt.on_conflict_do_update(
+        index_elements=["instrument_id"], set_={"name": stmt.excluded.name, "updated_at": func.now()},
+        where=Instrument.name != stmt.excluded.name))
+
+
+def _store_day(session: Session, day: date, rows: list[MarketRow], last_close: dict[str, Decimal], now: datetime,
+               run: IngestionRun) -> list[dict]:
+    _store_instruments(session, rows)
+    available = min(published_at(day), now)
+    bars, issues = [], []
+    for row in rows:
+        if not row.traded:
+            continue
+        bar = DailyBar(row.instrument_id, day, row.open, row.high, row.low, row.close, row.volume, "KRW", False, SOURCE,
+                       available, now)
+        errors = [i for i in check_bar(bar) if i.severity == "error"]
+        if errors:
+            run.rows_rejected += 1
+            issues += [vars(i) for i in errors]
+            continue
+        bars.append(bar)
+        if found := adjustment(row, last_close.get(row.instrument_id), day):
+            store_adjustments(session, row.instrument_id, SOURCE, [found])
+        last_close[row.instrument_id] = row.close
+    upsert_bars(session, bars, ingestion_run_id=str(run.id))
+    run.rows_received += len(rows)
+    run.rows_stored += len(bars)
+    return issues
+
+
+def _mark_listed(session: Session, rows: list[MarketRow]) -> None:
+    listed = {r.instrument_id for r in rows}
+    known = session.execute(select(Instrument.instrument_id, Instrument.is_active).where(
+        Instrument.exchange.in_(KR), Instrument.asset_type.in_(("stock", "etf")))).all()
+    for active in (True, False):
+        changed = [i for i, now_active in known if (i in listed) is active and now_active is not active]
+        if changed:
+            session.execute(update(Instrument).where(Instrument.instrument_id.in_(changed)).values(is_active=active))
+
+
+def ingest_market_bars(session: Session, provider: DataGoKrProvider, max_days: int, now: datetime | None = None,
+                       first_day: date = FIRST_DAY) -> IngestionRun:
+    now = now or datetime.now(timezone.utc)
+    today = now.astimezone(KST).date()
+    last = session.scalar(select(func.max(DailyBarRecord.trade_date)).where(DailyBarRecord.source == SOURCE))
+    day = last + timedelta(days=1) if last else first_day
+    run = start_run(session, provider, "market_bars", {"start": day.isoformat(), "max_days": max_days})
+    issues: list[dict] = []
+    try:
+        latest = select(DailyBarRecord.instrument_id, DailyBarRecord.close).where(DailyBarRecord.source == SOURCE).distinct(
+            DailyBarRecord.instrument_id).order_by(DailyBarRecord.instrument_id, DailyBarRecord.trade_date.desc())
+        last_close = dict(session.execute(latest).tuples().all())
+        rows: list[MarketRow] = []
+        stored_days, waiting = 0, False
+        while day < today and stored_days < max_days:
+            if is_session("XKRX", day):
+                if received := provider.fetch_market_day(day):
+                    rows = received
+                    issues += _store_day(session, day, rows, last_close, now, run)
+                    stored_days += 1
+                    run.params = {**run.params, "end": day.isoformat(), "days": stored_days}
+                    run.issues = issues[:MAX_RECORDED_ISSUES]
+                    session.commit()
+                elif today - day <= LATE:
+                    waiting = True
+                    break
+                else:
+                    issues.append({"severity": "warning", "code": "missing_market_day", "trade_date": day.isoformat(),
+                                   "message": "no prices on an expected session"})
+            day += timedelta(days=1)
+        caught_up = waiting or day >= today
+        if rows and caught_up:
+            _mark_listed(session, rows)
+        run.params = {**run.params, "caught_up": caught_up}
+        run.issues = issues[:MAX_RECORDED_ISSUES]
+        return finish_run(session, run, "partial" if run.rows_rejected else "succeeded")
+    except ProviderError as exc:
+        session.rollback()
+        return finish_run(session, run, "failed", str(exc))
+    except Exception as exc:
+        session.rollback()
+        logger.exception("market bar ingestion failed")
+        return finish_run(session, run, "failed", type(exc).__name__)

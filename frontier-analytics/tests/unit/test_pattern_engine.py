@@ -1,0 +1,79 @@
+"""조건별 모의 매매 연구 계산 테스트: 심어 둔 효과 찾기, 무작위 시장의 오탐, 미래 정보 차단, 통계 함수."""
+
+import numpy as np
+import pytest
+
+from frontier_analytics.pattern_research.engine import (
+    SIGNAL_LAG,
+    Panel,
+    _lag,
+    excess_returns,
+    price_signals,
+    student_tail,
+    study,
+    universe,
+)
+
+DAYS, STOCKS, SPLIT = 1000, 260, 600
+
+
+def _market(seed: int, drift_after_jump: float = 0.0) -> Panel:
+    """무작위 시장. 8% 넘게 오른 종목은 살 수 있는 날부터 5일 동안 하루 drift만큼 더 움직이게 심을 수 있다."""
+    rng = np.random.default_rng(seed)
+    steps = rng.normal(0, 0.02, (DAYS, STOCKS)) + rng.normal(0, 0.01, (DAYS, 1))
+    jumps = rng.random((DAYS, STOCKS)) < 0.01
+    steps[jumps] += 0.13
+    for day, stock in zip(*np.nonzero(jumps)):
+        steps[day + SIGNAL_LAG + 1:day + SIGNAL_LAG + 6, stock] += drift_after_jump
+    close = 10000 * np.exp(np.cumsum(steps, axis=0))
+    opened = np.vstack([close[:1], close[:-1]])
+    volume = rng.integers(200_000, 400_000, close.shape).astype(float)
+    return Panel(opened, np.maximum(opened, close) * 1.001, np.minimum(opened, close) * 0.999, close, volume)
+
+
+def _run(panel: Panel, horizons=(5,)) -> dict:
+    eligible, large = universe(panel)
+    signals = {k: _lag(v, SIGNAL_LAG) for k, v in price_signals(panel, eligible).items()}
+    results = study(panel, signals, _lag(eligible, SIGNAL_LAG), _lag(large, SIGNAL_LAG), list(horizons), SPLIT, 0.0031)
+    return {(r["signal"], r["group"], r["horizon"]): r for r in results}
+
+
+@pytest.mark.parametrize(("drift", "direction"), [(0.01, "up"), (-0.01, "down")])
+def test_finds_planted_effect(drift, direction):
+    found = _run(_market(1, drift))["jump_up", "all", 5]
+    assert (found["status"], found["direction"]) == ("confirmed", direction)
+    assert abs(found["holdout"]["mean"]) == pytest.approx(0.04, abs=0.015)
+    assert (found["net_return"] is not None) == (direction == "up")
+
+
+def test_random_markets_rarely_confirm_anything():
+    confirmed = sum(any(r["status"] == "confirmed" for r in _run(_market(seed), (5, 20)).values()) for seed in range(2, 12))
+    assert confirmed <= 2  # 시장 하나에서 하나라도 잘못 확인할 확률은 약 5%로 설계했다
+
+
+def test_signals_ignore_the_future():
+    panel = _market(3, 0.01)
+    eligible, _ = universe(panel)
+    before = price_signals(panel, eligible)
+    cut = 500
+    for name in ("open", "high", "low", "close", "volume"):
+        getattr(panel, name)[cut:] *= 3
+    after_eligible, _ = universe(panel)
+    after = price_signals(panel, after_eligible)
+    assert (eligible[:cut] == after_eligible[:cut]).all()
+    assert all((before[k][:cut] == after[k][:cut]).all() for k in before)
+
+
+def test_delisted_stock_keeps_its_last_price():
+    ones = np.ones((10, 2)) * 100.0
+    panel = Panel(ones.copy(), ones + 1, ones - 1, ones.copy(), ones * 0 + 10)
+    for values in (panel.open, panel.high, panel.low, panel.close):
+        values[5:, 0] = np.nan
+    panel.close[4, 0] = 40.0
+    result = excess_returns(panel, ~np.isnan(panel.open), 3)
+    assert result[4, 0] == pytest.approx(-0.6 - (-0.6 + 0) / 2)
+
+
+def test_student_tail_matches_known_values():
+    assert student_tail(2.042, 30) == pytest.approx(0.025, abs=1e-4)
+    assert student_tail(-1.812, 10) == pytest.approx(0.95, abs=1e-3)

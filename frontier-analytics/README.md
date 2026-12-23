@@ -76,6 +76,15 @@ docker compose -f compose.yaml -f compose.prod.yaml exec -T analytics \
 이벤트 계약: `contracts/events/market-event-v1.schema.json`. outbox publisher: `python -m frontier_analytics.outbox_worker` (통합 compose의 `analytics-outbox`). 장기 작업: `POST /api/v1/jobs`(202)로 등록하고 `python -m frontier_analytics.job_worker`(통합 compose의 `analytics-worker`)가 실행한다.
 
 단독 개발: `docker compose up -d --build` (통합 환경과 동시 실행하지 말 것).
+## 전 종목 수집과 모의 매매 연구
+
+1. `POST /api/v1/jobs` `{"kind": "ingest_market_bars", "params": {}}` — 금융위원회 자료로 국내 전 종목·ETF 일봉을 2020-01-02부터 이어 받는다. 하루 단위로 저장하므로 멈춰도 다음 실행이 이어 간다. 하루 1회 일정으로 등록할 수 있다(13시 이후).
+2. `POST /api/v1/jobs` `{"kind": "pattern_study", "params": {"horizons": [5, 20]}}` — 가격·거래량·공시 조건을 전 종목에 적용해 모의로 사고판다. 앞 60% 기간에서 찾고 뒤 40%에서 한 번 확인한다.
+3. `GET /api/v1/pattern-studies/{id}` — 조건별 결과. `confirmed`(재확인됨), `inconclusive`, `refuted`(뒤 기간에 반대), `no_effect`, `insufficient`(사례 부족).
+4. core `POST /api/v1/learning/pattern-studies/{id}/memories` — `confirmed`만 기억 후보로 보낸다.
+
+수익은 같은 날 살 수 있었던 전 종목 평균과의 차이다. 시세가 다음 거래일 13시에 나오므로 신호 이틀 뒤 시가에 산 것으로 계산한다. 같은 자료로 조건을 바꿔 가며 반복하면 우연히 통과하는 규칙이 늘어난다.
+
 테스트: `uv run pytest` (통합: `docker compose --profile test up -d --wait test-db` 후 `ANALYTICS_TEST_DATABASE_URL=postgresql://test:test@127.0.0.1:55434/test uv run pytest`). 마이그레이션: `uv run alembic upgrade head`. API: http://localhost:8002/docs.
 
 ## AI 개발 인수인계

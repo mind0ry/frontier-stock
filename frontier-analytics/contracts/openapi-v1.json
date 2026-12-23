@@ -2156,6 +2156,98 @@
         }
       }
     },
+    "/api/v1/pattern-studies": {
+      "get": {
+        "tags": [
+          "pattern-studies"
+        ],
+        "summary": "List Studies",
+        "operationId": "list_studies_api_v1_pattern_studies_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PatternStudySummary"
+                  },
+                  "title": "Response List Studies Api V1 Pattern Studies Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pattern-studies/{study_id}": {
+      "get": {
+        "tags": [
+          "pattern-studies"
+        ],
+        "summary": "Get Study",
+        "operationId": "get_study_api_v1_pattern_studies__study_id__get",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Study Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatternStudyOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/replay/runs": {
       "post": {
         "tags": [
@@ -2462,7 +2554,9 @@
                     "ingest_news",
                     "ingest_financials",
                     "ingest_macro",
-                    "replay_strategy_comparison"
+                    "replay_strategy_comparison",
+                    "ingest_market_bars",
+                    "pattern_study"
                   ],
                   "type": "string"
                 },
@@ -4124,7 +4218,9 @@
               "ingest_news",
               "ingest_financials",
               "ingest_macro",
-              "replay_strategy_comparison"
+              "replay_strategy_comparison",
+              "ingest_market_bars",
+              "pattern_study"
             ],
             "title": "Kind"
           },
@@ -4163,7 +4259,9 @@
               "ingest_news",
               "ingest_financials",
               "ingest_macro",
-              "replay_strategy_comparison"
+              "replay_strategy_comparison",
+              "ingest_market_bars",
+              "pattern_study"
             ],
             "title": "Kind"
           },
@@ -4365,7 +4463,8 @@
               "ingest_news",
               "ingest_financials",
               "ingest_macro",
-              "run_strategy"
+              "run_strategy",
+              "ingest_market_bars"
             ],
             "title": "Kind"
           },
@@ -5549,6 +5648,99 @@
           "unrealized_pnl"
         ],
         "title": "PaperPositionOut"
+      },
+      "PatternStudyOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "data_source": {
+            "type": "string",
+            "title": "Data Source"
+          },
+          "synthetic": {
+            "type": "boolean",
+            "title": "Synthetic"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Summary"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "results": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Results"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "data_source",
+          "synthetic",
+          "params",
+          "summary",
+          "created_at",
+          "results"
+        ],
+        "title": "PatternStudyOut"
+      },
+      "PatternStudySummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "data_source": {
+            "type": "string",
+            "title": "Data Source"
+          },
+          "synthetic": {
+            "type": "boolean",
+            "title": "Synthetic"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Summary"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "data_source",
+          "synthetic",
+          "params",
+          "summary",
+          "created_at"
+        ],
+        "title": "PatternStudySummary"
       },
       "PortfolioBacktestRequest": {
         "properties": {

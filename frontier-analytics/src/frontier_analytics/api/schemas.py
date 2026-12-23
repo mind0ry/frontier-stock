@@ -611,6 +611,7 @@ class ScreenerOut(BaseModel):
 JobKindName = Literal[
     "ingest_instruments", "ingest_daily_bars", "backtest", "walk_forward", "portfolio_backtest", "replay", "run_strategy",
     "daily_pipeline", "ingest_news", "ingest_financials", "ingest_macro", "replay_strategy_comparison",
+    "ingest_market_bars", "pattern_study",
 ]
 
 
@@ -621,6 +622,36 @@ class DailyPipelineRequest(BaseModel):
     instrument_ids: list[str] = Field(default_factory=list, max_length=200)
     lookback_days: int = Field(default=10, ge=1, le=366)
     run_strategies: bool = True
+
+
+class MarketBarsIngestRequest(BaseModel):
+    """국내 전 종목 일봉 수집 입력. 마지막으로 저장한 날 다음부터 이어 받는다."""
+
+    provider: Literal["data_go_kr"] = "data_go_kr"
+    max_days: int = Field(default=2500, ge=1, le=5000, description="이번 작업에서 받을 최대 거래일 수")
+
+
+class PatternStudyRequest(BaseModel):
+    """전 종목 조건별 모의 매매 연구 입력."""
+
+    data_source: str = Field(default="data_go_kr", min_length=1, max_length=50)
+    horizons: list[Annotated[int, Field(ge=1, le=60)]] = Field(default=[5, 20], min_length=1, max_length=4)
+    split_date: date | None = Field(default=None, description="이 날부터를 확인 기간으로 쓴다. 비우면 앞 60%에서 찾고 뒤 40%에서 확인")
+
+
+class PatternStudySummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    data_source: str
+    synthetic: bool
+    params: dict[str, Any]
+    summary: dict[str, Any]
+    created_at: datetime
+
+
+class PatternStudyOut(PatternStudySummary):
+    results: list[dict[str, Any]]
 
 
 class NewsIngestRequest(BaseModel):
@@ -711,7 +742,8 @@ class JobCreate(BaseModel):
 
 class JobSchedulePut(BaseModel):
     # 매번 같은 입력으로 다시 실행해도 의미가 있는 작업만 일정으로 등록한다
-    kind: Literal["daily_pipeline", "ingest_instruments", "ingest_news", "ingest_financials", "ingest_macro", "run_strategy"]
+    kind: Literal["daily_pipeline", "ingest_instruments", "ingest_news", "ingest_financials", "ingest_macro", "run_strategy",
+                  "ingest_market_bars"]
     params: dict[str, Any]
     weekdays: list[Annotated[int, Field(ge=0, le=6)]] = Field(default=[0, 1, 2, 3, 4], min_length=1)
     local_time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")

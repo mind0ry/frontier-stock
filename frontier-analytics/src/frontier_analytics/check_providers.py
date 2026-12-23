@@ -16,7 +16,7 @@ from frontier_analytics.providers.base import ProviderError
 from frontier_analytics.providers.registry import REAL_PROVIDERS, get_provider, is_configured
 
 # .env에서 읽을 항목 (DB 비밀번호 등 다른 값은 읽지 않는다)
-KEYS = ("KIS_APP_KEY", "KIS_APP_SECRET", "KIS_ENV", "OPENDART_API_KEY", "NEWS_RSS_FEEDS", "SEC_USER_AGENT", "ECOS_API_KEY", "FRED_API_KEY")
+KEYS = ("KIS_APP_KEY", "KIS_APP_SECRET", "KIS_ENV", "OPENDART_API_KEY", "NEWS_RSS_FEEDS", "SEC_USER_AGENT", "ECOS_API_KEY", "FRED_API_KEY", "DATA_GO_KR_API_KEY")
 
 
 def read_env(path: str) -> dict[str, str]:
@@ -39,6 +39,13 @@ def check(name: str, settings: Settings) -> str:
         if not us:
             raise ProviderError("kis: no US daily bars returned")
         return f"삼성전자 일봉 {len(bars)}건, 최근 {bars[-1].trade_date}, 애플 일봉 {len(us)}건, 종목 {len(provider.list_instruments())}개"
+    if name == "data_go_kr":
+        provider = get_provider(name, settings, "market_bars")
+        for back in range(1, 11):
+            if rows := provider.fetch_market_day(today - timedelta(days=back)):
+                stocks = sum(r.asset_type == "stock" for r in rows)
+                return f"{today - timedelta(days=back)} 주식 {stocks}종목, ETF {len(rows) - stocks}종목"
+        raise ProviderError("data_go_kr: no prices in the last 10 days")
     if "macro" in REAL_PROVIDERS[name].datasets:
         points = get_provider(name, settings, "macro").fetch_macro(today - timedelta(days=70), today)
         found = {p.series_id: p for p in points}

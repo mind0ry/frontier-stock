@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     # 발급받은 앱키의 종류: paper(모의투자) | real(실전). 어느 쪽이든 시세 조회만 한다.
     kis_env: Literal["paper", "real"] = "paper"
     opendart_api_key: SecretStr = SecretStr("")
+    # 금융위원회 전 종목 시세 (공공데이터포털, 무료)
+    data_go_kr_api_key: SecretStr = SecretStr("")
     # 경제지표: 한국은행 ECOS, 미국 FRED (둘 다 무료)
     ecos_api_key: SecretStr = SecretStr("")
     fred_api_key: SecretStr = SecretStr("")

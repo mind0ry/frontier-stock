@@ -14,6 +14,7 @@ from frontier_analytics.paper_trading.corporate_actions import PaperCorporateAct
 from frontier_analytics.paper_trading.dividends import PaperDividendPayment
 from frontier_analytics.paper_trading.models import PaperAccount, PaperOrder, PaperPosition
 from frontier_analytics.paper_trading.snapshots import PaperEquitySnapshot
+from frontier_analytics.pattern_research.models import PatternStudy
 from frontier_analytics.replay.models import ReplayRun
 from frontier_analytics.storage.adjustments import PriceAdjustment
 from frontier_analytics.storage.base import Base
@@ -40,6 +41,7 @@ __all__ = [
     "PaperEquitySnapshot",
     "PaperOrder",
     "PaperPosition",
+    "PatternStudy",
     "PriceAdjustment",
     "ReplayRun",
 ]

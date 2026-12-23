@@ -9,6 +9,8 @@ from typing import Any
 from frontier_analytics.config import Settings
 from frontier_analytics.errors import Conflict, DomainError, NotFound
 from frontier_analytics.providers.base import ProviderInfo
+from frontier_analytics.providers.data_go_kr import INFO as DATA_GO_KR_INFO
+from frontier_analytics.providers.data_go_kr import DataGoKrProvider
 from frontier_analytics.providers.ecos import INFO as ECOS_INFO
 from frontier_analytics.providers.ecos import EcosProvider
 from frontier_analytics.providers.fixture import INFO as FIXTURE_INFO
@@ -30,7 +32,7 @@ SYNTHETIC_SOURCES: tuple[str, ...] = (FIXTURE_SOURCE,)
 
 # 구현된 실제 공급자
 REAL_PROVIDERS: dict[str, ProviderInfo] = {"kis": KIS_INFO, "opendart": DART_INFO, "rss": RSS_INFO, "sec_edgar": SEC_INFO, "ecos": ECOS_INFO,
-                                             "fred": FRED_INFO}
+                                             "fred": FRED_INFO, "data_go_kr": DATA_GO_KR_INFO}
 
 
 def list_providers() -> list[tuple[ProviderInfo, bool]]:
@@ -44,6 +46,7 @@ def is_configured(name: str, settings: Settings) -> bool:
         "fixture": settings.allow_synthetic_providers,
         "kis": bool(settings.kis_app_key.get_secret_value() and settings.kis_app_secret.get_secret_value()),
         "opendart": bool(settings.opendart_api_key.get_secret_value()),
+        "data_go_kr": bool(settings.data_go_kr_api_key.get_secret_value()),
         "rss": bool(settings.news_rss_feeds),
         "ecos": bool(settings.ecos_api_key.get_secret_value()),
         "fred": bool(settings.fred_api_key.get_secret_value()),
@@ -67,6 +70,8 @@ def get_provider(name: str, settings: Settings, dataset: str, *, include_share_c
                            settings.kis_env)
     if name == "opendart":
         return OpenDartProvider(settings.opendart_api_key.get_secret_value(), include_share_counts=include_share_counts)
+    if name == "data_go_kr":
+        return DataGoKrProvider(settings.data_go_kr_api_key.get_secret_value())
     if name == "ecos":
         return EcosProvider(settings.ecos_api_key.get_secret_value())
     if name == "fred":
