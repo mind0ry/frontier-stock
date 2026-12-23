@@ -4525,6 +4525,24 @@
             "title": "Allow Synthetic",
             "default": false
           },
+          "event_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "price_jump",
+                "volume_spike",
+                "disclosure"
+              ]
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Event Types",
+            "default": [
+              "price_jump",
+              "volume_spike"
+            ]
+          },
           "max_events": {
             "type": "integer",
             "maximum": 200.0,

@@ -203,7 +203,7 @@ async def _feed(session: AsyncSession, run: ReplayComparison, analytics: Analyti
     event = MarketEventIn.model_validate(run.events[run.next_event])
     run.next_event += 1
     # 이벤트 기록·분석 업무·진행 위치를 함께 저장한다
-    _, duplicate = await receive_event(session, event, process_synthetic=True, comparison=True)
+    _, duplicate = await receive_event(session, event, process_synthetic=True, price_source=run.request["data_source"])
     if duplicate:
         await session.commit()
     return True

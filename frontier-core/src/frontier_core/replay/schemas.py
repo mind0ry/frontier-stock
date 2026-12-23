@@ -24,6 +24,9 @@ class ReplayComparisonCreate(BaseModel):
     strategy: str = Field(min_length=1, max_length=50)
     params: dict[str, Any] = Field(default_factory=dict)
     allow_synthetic: bool = False
+    # 판단을 시작시킬 이벤트. disclosure는 이미 수집한 중요 공시만 쓴다
+    event_types: list[Literal["price_jump", "volume_spike", "disclosure"]] = Field(
+        default=["price_jump", "volume_spike"], min_length=1, max_length=3)
     # 이벤트 하나마다 AI 호출이 최소 3번(분석 1, 판단 2) 든다. 넘으면 실행하지 않는다
     max_events: int = Field(default=50, ge=1, le=200)
     employee_id: str = Field(default="cio", min_length=1, max_length=50)
@@ -34,6 +37,8 @@ class ReplayComparisonCreate(BaseModel):
             raise ValueError("end must be after start")
         if len(set(self.instrument_ids)) != len(self.instrument_ids):
             raise ValueError("instrument_ids must be unique")
+        # 순서만 다른 요청은 같은 요청이다
+        self.event_types = sorted(set(self.event_types))
         return self
 
 

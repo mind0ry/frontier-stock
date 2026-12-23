@@ -30,7 +30,7 @@ class StrategyDisclosures:
     warnings: tuple[dict[str, Any], ...] = ()
 
 
-def _missing_dates(session: Session, instrument_id: str, start: date, end: date, synthetic: bool) -> list[date]:
+def missing_dates(session: Session, instrument_id: str, start: date, end: date, synthetic: bool) -> list[date]:
     days = {start + timedelta(days=offset) for offset in range((end - start).days + 1)}
     if not synthetic:
         coverage = IngestionRun.params["disclosure_coverage"]
@@ -60,7 +60,7 @@ def load_strategy_disclosures(
     first_day = min(dates) - pause
     previous_day = timedelta(days=1)
     # 과거 날짜로만 접수된 공시는 자정부터 알 수 있으므로, 신호일 전날까지의 접수 자료를 확인한다.
-    missing = _missing_dates(session, instrument.instrument_id, first_day, max(dates) - previous_day, synthetic)
+    missing = missing_dates(session, instrument.instrument_id, first_day, max(dates) - previous_day, synthetic)
     uncovered = []
     for day in dates:
         ix = bisect_left(missing, day - pause)

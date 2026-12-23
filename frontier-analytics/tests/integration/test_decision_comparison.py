@@ -99,3 +99,31 @@ def test_index_account_buys_market_etf_when_bars_exist(client, migrated_db):
     report = client.get("/api/v1/paper/comparison", params={"account_id": list(accounts.values()), "replay": "true",
                                                             "include_synthetic": "true"}).json()
     assert len(report["accounts"]) == 4 and report["market"]["instrument_id"] == "XKRX:069500" and report["excluded"] == []
+
+
+def _disclosure(conn, title: str, available: str, category: str | None, case: str | None = None, synthetic: bool = True) -> str:
+    item = str(uuid.uuid4())
+    conn.execute(text(
+        "INSERT INTO news_items (id, kind, source, external_id, title, url, publisher, category, case_id, published_at, date_only, "
+        "available_at, observed_at, synthetic) VALUES (:id, 'disclosure', 'opendart', gen_random_uuid()::text, :t, 'https://example.invalid', '회사', :c, :case, "
+        ":a, false, :a, now(), :s)"), {"id": item, "t": title, "a": available, "c": category, "case": case or item, "s": synthetic})
+    conn.execute(text("INSERT INTO news_item_instruments VALUES (:id, 'XKRX:005930')"), {"id": item})
+    return item
+
+
+def test_disclosures_start_decisions_only_when_requested(client, migrated_db):
+    _ingest(client)
+    with migrated_db.begin() as conn:
+        used = _disclosure(conn, "단일판매ㆍ공급계약체결", "2025-06-10T06:00:00Z", "contract")
+        _disclosure(conn, "[기재정정]단일판매ㆍ공급계약체결", "2025-06-12T06:00:00Z", "contract", case=used)
+        _disclosure(conn, "임원ㆍ주요주주특정증권등소유상황보고서", "2025-06-11T06:00:00Z", None)
+        _disclosure(conn, "유상증자결정", "2024-06-11T06:00:00Z", "capital")  # 기간 밖
+        _disclosure(conn, "유상증자결정", "2025-06-13T06:00:00Z", "capital", synthetic=False)  # 합성 시세와 섞지 않는다
+        _disclosure(conn, "배당결정", "2024-12-31T16:00:00Z", "dividend")  # 구간 안이지만 첫 일봉보다 먼저 공개
+    default = client.post(URL, json=_body()).json()
+    assert {e["type"] for e in default["events"]} <= {"price_jump", "volume_spike"}
+    body = _body(event_types=["disclosure"])
+    result = client.post(URL, json=body).json()
+    assert [(e["type"], e["payload"]["item_id"], e["data_source"]) for e in result["events"]] == [("disclosure", used, "opendart")]
+    assert "disclosures_before_prices" in {w["code"] for w in result["warnings"]}
+    assert client.post(URL, json=body).json() == result

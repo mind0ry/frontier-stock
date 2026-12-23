@@ -291,6 +291,9 @@ class ReplayDecisionComparisonRequest(ReplayComparisonInput):
     comparison_id: uuid.UUID
     strategy: StrategyName
     params: dict[str, Any] = Field(default_factory=dict)
+    # 판단을 시작시킬 이벤트. disclosure는 저장된 공시 중 중요 분류의 새 사건만 쓴다
+    event_types: list[Literal["price_jump", "volume_spike", "disclosure"]] = Field(
+        default=["price_jump", "volume_spike"], min_length=1, max_length=3)
     # 이벤트가 이보다 많으면 일부만 쓰지 않고 거절한다 (이벤트마다 AI 호출이 생긴다)
     max_events: int = Field(default=50, ge=1, le=200)
 

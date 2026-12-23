@@ -48,6 +48,8 @@ class Fake:
                        "type": "price_jump", "instrument_id": SAMSUNG, "trade_date": day, "occurred_at": f"{day}T07:00:00Z",
                        "available_at": f"{day}T07:00:00Z", "synthetic": False, "data_source": SOURCE, "payload": {}, "trace_id": run,
                        "mode": "replay", "replay_run_id": run, "as_of": f"{day}T07:00:00Z"} for day in DAYS]
+            if "disclosure" in body["event_types"]:
+                events[1] |= {"type": "disclosure", "data_source": "opendart", "payload": {"title": "단일판매ㆍ공급계약체결", "category": "contract"}}
             return httpx.Response(200, json={"replay_run_id": run, "start_at": "2025-02-28T15:00:00+00:00", "end_at": END,
                                              "synthetic": False, "accounts": accounts, "events": events, "warnings": []})
         if path.endswith("/paper/comparison"):
@@ -198,3 +200,17 @@ def test_cancel_stops_remaining_work(client):
     assert [t["status"] for t in client.get("/api/v1/tasks").json()] == ["cancelled"]
     assert _cycle(fake, Provider()) is None and client.post(f"{URL}/{run_id}/cancel").status_code == 409
     assert client.post(URL, json={**BODY, "employee_id": "market-analyst"}).status_code == 403
+
+
+def test_disclosure_uses_price_source_of_the_comparison(client, migrated_db):
+    run_id, fake, provider = _start(client, event_types=["volume_spike", "disclosure", "price_jump"]), Fake(), _answers()
+    for _ in range(24):
+        _cycle(fake, provider)
+    done = client.get(f"{URL}/{run_id}").json()
+    assert done["status"] == "succeeded" and done["request"]["event_types"] == ["disclosure", "price_jump", "volume_spike"]
+    with migrated_db.begin() as conn:
+        rows = conn.execute(text("SELECT employee_id, params->>'data_source' FROM tasks WHERE kind = 'analysis' ORDER BY as_of")).tuples().all()
+    # 공시의 출처는 opendart지만 시세는 비교 요청의 출처로 본다
+    assert rows == [("market-analyst", SOURCE), ("company-analyst", SOURCE)]
+    contexts = [params for _, path, params, _ in fake.log if path.endswith("/context")]
+    assert contexts and all(p["data_source"] == SOURCE for p in contexts)

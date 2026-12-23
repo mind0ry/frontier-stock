@@ -112,7 +112,7 @@ async def plan_decisions(session: AsyncSession) -> int:
             target = DecisionTarget(instrument_id=event.instrument_id, paper_account_id=route.paper_account_id)
             params = target.model_dump(mode="json")
             if route.replay_run_id is not None:
-                params |= {"data_source": event.payload["data_source"]}
+                params["data_source"] = analysis.params["data_source"]
                 if route.signal_account_id:
                     params["signal_account_id"] = route.signal_account_id
             try:
