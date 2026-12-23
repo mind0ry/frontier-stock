@@ -49,9 +49,9 @@ OpenDART 공시·재무 수집이 끝나면 `python3 infra/scripts/seed_dart_mem
 
 백업 파일을 먼저 검증하려면 `restic restore <스냅샷 ID> --verify --target <새 디렉터리>`로 받은 다음 `make restore-verify BACKUP=<복구한 백업 디렉터리>`를 실행한다. Restic 보관 대상은 세 DB 덤프, 역할 파일과 manifest다. [Restic 복원 문서](https://restic.readthedocs.io/en/stable/050_restore.html)
 
-### DBeaver에서 운영 DB 조회
+### DB 프로그램으로 운영 DB 조회
 
-운영 스택을 켠 뒤 `bash infra/scripts/setup_dbeaver.sh`를 실행한다. DBeaver의 PostgreSQL 연결 주소는 `127.0.0.1:55430`, 사용자는 `frontier_dbeaver`, 비밀번호는 최상위 `.env`의 `DBEAVER_DB_PASSWORD`다. 볼 자료에 따라 데이터베이스를 `frontier_analytics`(공시·재무·모의투자), `frontier_memory`(검색용 자료·기억), `frontier_core`(업무·판단)로 지정한다. 기존 Memory 서비스 계정으로 연결할 때는 사용자 `frontier_memory`와 `.env`의 `MEMORY_DB_PASSWORD`를 쓴다. 포트는 이 컴퓨터에서만 접속된다. 개발 DB는 `127.0.0.1:55431`이며 `.env.dev`의 서비스 계정을 쓴다. [Docker 포트 공개 범위](https://docs.docker.com/engine/network/port-publishing/)
+운영 스택을 켠 뒤 `127.0.0.1:55430`(PostgreSQL)에 서비스 계정으로 접속한다. 데이터베이스와 사용자 이름이 같다: `frontier_core`(업무·판단, `CORE_DB_PASSWORD`), `frontier_analytics`(시세·공시·모의투자, `ANALYTICS_DB_PASSWORD`), `frontier_memory`(기억·문서, `MEMORY_DB_PASSWORD`). 비밀번호는 `.env`에 있다. 이 계정은 수정·삭제도 할 수 있으므로 조회할 때는 프로그램의 읽기 전용 연결을 켠다. 개발 DB는 `127.0.0.1:55431`과 `.env.dev`를 쓴다.
 
 ## Git
 단일 저장소(monorepo): `https://github.com/mind0ry/frontier-stock` (main). 세 앱은 하위 디렉터리이며 코드 import·DB 공유 없이 독립성을 유지한다.

@@ -16,7 +16,7 @@
 - 자체 모의 비교는 `POST /api/v1/replay/strategy-comparisons` → `GET /api/v1/jobs/{id}`를 사용한다. 규칙 전략 2~8개를 공통 시세로 재생하고 재시도 시 같은 계좌를 쓴다. `frontier_analytics.import_prices`는 출처를 확인한 일봉 CSV를 별도 연구용 `data_source`로 저장한다. 합성 시세와 CSV 체결 테스트는 전용 DB에서 수행했다. 실제 가격 데이터 입수 후 검증이 남았다.
 - AI 포함 비교는 core `POST /api/v1/replay-comparisons` → `GET /{id}`를 쓴다. 지수·정량·AI·정량+AI 계좌를 만들고 worker가 이벤트를 하나씩 처리한다. 사용법은 core README, 규칙은 DECISIONS. 지금은 mock AI라 AI 계좌의 성과에 의미가 없다.
 - 첫 적재에서는 엑셀세라퓨틱스·지슨의 정정 연결과 삼성전자·SK하이닉스 주식 수를 공식 자료와 대조했다. 이후 ONNX 한국어 검색과 core 업무의 문서 참조를 확인했다. 실제 AI 공급자는 보류이며, 이 자료는 직원 업무의 검색에 사용된다.
-- DBeaver 주소는 `127.0.0.1:55430`이다. 앱 DB와 서비스 계정 이름은 `frontier_memory`, `frontier_analytics`, `frontier_core`이며 암호는 `.env`의 `MEMORY_DB_PASSWORD`, `ANALYTICS_DB_PASSWORD`, `CORE_DB_PASSWORD`다. 읽기 전용 계정 `frontier_dbeaver`도 준비했다. 비밀값을 로그나 문서로 옮기지 않는다.
+- 운영 DB 조회 주소는 `127.0.0.1:55430`이다. 앱 DB와 서비스 계정 이름은 `frontier_memory`, `frontier_analytics`, `frontier_core`이며 암호는 `.env`의 `MEMORY_DB_PASSWORD`, `ANALYTICS_DB_PASSWORD`, `CORE_DB_PASSWORD`다. 비밀값을 로그나 문서로 옮기지 않는다.
 - 서버 이전 계획과 전용 코드는 삭제했다. Mac에서 운영한다. 기존 볼륨 `frontier-stock_pgdata`·`frontier-stock_memory-models`는 새 운영 볼륨으로 복사한 뒤 남겨 둔 원본이다. 사용자 확인 없이 지우지 않는다.
 - 재생 비교는 `event_types: ["disclosure"]`로 공시에서도 판단을 시작한다. 격리 DB의 합성 자료로만 확인했다.
 - 구현 약 71%, 검증 약 60%. Mac 로컬 세 API·워커를 기동했다. 규칙 전략 모의 비교와 작업자 복구를 격리 Compose에서 확인했다.

@@ -6,7 +6,7 @@ x-logging: &logging
   options: {max-size: 10m, max-file: "3"}
 services:
   postgres:
-    # DBeaver 조회용
+    # DB 프로그램 조회용
     ports: ["127.0.0.1:55430:5432"]
     logging: *logging
   web:

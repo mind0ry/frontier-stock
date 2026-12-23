@@ -45,7 +45,6 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `infra/scripts/restore.sh` | 백업 체크섬 검증과 운영 DB별 복원·행 수 대조 |
 | `infra/scripts/rotate_service_token.py` | Compose 내부 API 토큰 교체, 관련 컨테이너 인증 검증 및 실패 시 복구 |
 | `infra/scripts/check_telegram.py` | 최상위 `.env`로 Telegram 봇과 개인 대화 `/start` 발신자 ID 조회 |
-| `infra/scripts/setup_dbeaver.sh` | 루프백에 공개된 로컬 PostgreSQL에 DBeaver 읽기 계정을 구성하며 비밀번호는 `.env`에 보관 |
 | `infra/scripts/seed_dart_memory.py` | Analytics API에 저장된 OpenDART·SEC EDGAR 공시 제목·재무 주요계정을 페이지별로 읽어 Memory API에 출처 있는 공용 참고 문서로 적재 |
 | `infra/tests/replay_e2e.py` | 자체 모의매매의 가상 시계·체결·비교와 가짜 AI 복기·교훈 재확인 흐름을 격리 프로젝트에서 검증 |
 | `infra/tests/test_operational_scripts.py` | 토큰 교체 범위·복구·충돌 방지 및 Telegram 준비 점검의 단위 테스트 |
