@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from frontier_core.academy.models import MemoryOutbox
+from frontier_core.academy.pattern_memory import SOURCE as PATTERN_SOURCE
 from frontier_core.academy.review import review_task_for
 from frontier_core.clients.memory import MemoryClient, MemoryClientError
 from frontier_core.errors import Conflict
@@ -87,7 +88,8 @@ async def publish_batch(
             created = await client.propose(idempotency_key=row.idempotency_key, **row.payload)
             row.status, row.sent_at, row.memory_id, row.last_error = "sent", now, created.get("id"), None
             counts["sent"] += 1
-            if create_reviews and row.payload.get("mode") != "dev" and row.memory_id:
+            if (create_reviews and row.payload.get("mode") != "dev" and row.memory_id
+                    and row.payload.get("source") != PATTERN_SOURCE):
                 try:
                     await create_task(
                         session, review_task_for(row.memory_id, row.payload), origin="employee",

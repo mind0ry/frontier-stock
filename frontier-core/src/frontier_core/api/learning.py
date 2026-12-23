@@ -1,4 +1,5 @@
 """학습 루프 API: 후보 전달 상태(`GET /api/v1/learning/outbox/stats`), 복기 교훈(`GET /lessons`), 기억 후보 목록(memory 조회 대행),
+조건별 모의 매매 연구에서 확인된 규칙 등록(`POST /pattern-studies/{id}/memories`),
 후보 승인·거절(`POST /api/v1/learning/candidates/{memory_id}/approve|reject`, CEO 또는 memory:verify 권한 직원)."""
 
 import uuid
@@ -9,7 +10,7 @@ from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from frontier_core.academy import lesson_checks, review
+from frontier_core.academy import lesson_checks, pattern_memory, review
 from frontier_core.academy.models import MemoryOutbox
 from frontier_core.api.deps import RequestIdDep, SessionDep
 from frontier_core.clients.memory import MemoryClient, MemoryClientError
@@ -67,6 +68,21 @@ async def list_lessons(
 ):
     """복기에서 나온 교훈과 다른 기간에서 재확인한 결과. confirmed만 기억 후보가 된다."""
     return await lesson_checks.list_lessons(session, status, limit)
+
+
+class PatternImportOut(BaseModel):
+    # 재확인된 규칙 수와 이번에 새로 대기열에 넣은 수
+    confirmed: int
+    queued: int
+
+
+@router.post("/pattern-studies/{study_id}/memories", response_model=PatternImportOut)
+async def import_patterns(study_id: uuid.UUID, request: Request, session: SessionDep, request_id: RequestIdDep):
+    """analytics 연구에서 뒤 기간까지 확인된 규칙만 공용 기억 후보로 보낸다. 승격은 따로 승인한다."""
+    try:
+        return await pattern_memory.import_study(session, request.app.state.analytics_client, str(study_id), request_id)
+    except DomainError as exc:
+        raise to_http(exc)
 
 
 @router.get("/candidates", response_model=list[dict[str, Any]])

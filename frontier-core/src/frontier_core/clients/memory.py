@@ -145,6 +145,7 @@ class MemoryClient:
         source_ref: str | None = None,
         metadata: dict[str, Any] | None = None,
         request_id: str | None = None,
+        valid_until: str | None = None,
     ) -> dict[str, Any]:
         """기억 후보 등록. 검증(verified 승격)은 별도 절차로만 한다."""
         body = {
@@ -156,6 +157,7 @@ class MemoryClient:
             "observed_at": observed_at,
             "source_ref": source_ref,
             "metadata": metadata or {},
+            **({"valid_until": valid_until} if valid_until else {}),
         }
         headers = {"Idempotency-Key": idempotency_key, "X-Request-ID": request_id or uuid.uuid4().hex}
         return await self._call("/api/v1/memories/candidates", body, headers)

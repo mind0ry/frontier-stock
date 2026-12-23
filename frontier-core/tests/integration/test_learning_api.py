@@ -83,3 +83,40 @@ def test_publish_creates_review_task_for_non_dev(client, migrated_db):
         _session_factory.cache_clear()
     reviews = client.get("/api/v1/tasks", params={"employee_id": "risk-manager"}).json()
     assert len(reviews) == 1 and reviews[0]["kind"] == "review"
+
+
+def test_confirmed_patterns_become_candidates_once(client, migrated_db):
+    from sqlalchemy import text
+
+    from frontier_core.academy.learning import publish_batch
+    from frontier_core.clients.analytics import AnalyticsClient
+
+    study_id, period = str(uuid.uuid4()), {"events": 900, "blocks": 40, "mean": 0.012, "t": 5.0, "win_rate": 0.55}
+    result = {"signal": "week_losers", "group": "all", "horizon": 5, "direction": "up", "probability": 0.0001, "net_return": 0.009,
+              "discovery": period, "holdout": period, "statement": "규칙 문장"}
+    study = {"id": study_id, "data_source": "data_go_kr", "synthetic": False, "created_at": "2026-12-23T00:00:00Z",
+             "summary": {"start": "2020-01-02", "split_date": "2024-01-02", "end": "2026-12-22"},
+             "results": [{**result, "status": "confirmed"}, {**result, "horizon": 20, "status": "refuted"}]}
+    app.state.analytics_client = AnalyticsClient("http://analytics", transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, json=study) if r.url.path.endswith(study_id) else httpx.Response(404, json={})))
+    url = "/api/v1/learning/pattern-studies/{}/memories"
+    assert client.post(url.format(study_id)).json() == {"confirmed": 1, "queued": 1}
+    assert client.post(url.format(study_id)).json() == {"confirmed": 1, "queued": 0}
+    assert client.post(url.format(uuid.uuid4())).status_code == 404
+    with migrated_db.connect() as conn:
+        payload = conn.scalar(text("SELECT payload FROM memory_outbox"))
+    assert (payload["namespace"], payload["mode"], payload["valid_until"][:10]) == ("shared", "replay", "2027-06-21")
+    assert "규칙 문장" in payload["content"] and "900건" in payload["content"]
+
+    async def run():
+        async with _session_factory()() as session:
+            return await publish_batch(session, _fake_memory())
+
+    get_engine.cache_clear()
+    _session_factory.cache_clear()
+    try:
+        assert asyncio.run(run())["sent"] == 1
+    finally:
+        get_engine.cache_clear()
+        _session_factory.cache_clear()
+    assert client.get("/api/v1/tasks", params={"employee_id": "risk-manager"}).json() == []  # AI 검증 업무는 만들지 않는다

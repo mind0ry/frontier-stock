@@ -15,6 +15,7 @@ AI 직원 및 업무 조정. 직원 5명·대화·업무 큐·worker·정기 일
 - `GET /api/v1/decisions/routes`, `PUT /routes/{account_id}` — 이벤트 분석을 이 모의 계좌의 판단으로 이어 간다(`auto_execute`는 재생 계좌만)
 - `POST/GET /api/v1/replay-comparisons`, `GET /{id}`, `POST /{id}/cancel` — 지수·정량·AI·정량+AI를 같은 과거 구간에서 비교 (`Idempotency-Key`)
 - `GET /api/v1/learning/lessons` — 복기에서 나온 교훈과 다른 기간에서 재확인한 결과
+- `POST /api/v1/learning/pattern-studies/{id}/memories` — analytics 모의 매매 연구에서 재확인된 규칙을 공용 기억 후보로 등록
 - `GET /api/v1/market/paper-comparison` — 비교 그룹 평가에 계좌별 AI 토큰 사용량을 붙여 준다(`replay=true`면 과거 재생 계좌)
 - `GET /api/v1/market/execution` — CEO 화면용 모의 주문 현황(계좌·주문·긴급 정지). execution이 꺼져 있으면 `available=false`
 - `GET /api/v1/learning/outbox/stats` — 업무 결과 → memory 기억 후보 전달 상태

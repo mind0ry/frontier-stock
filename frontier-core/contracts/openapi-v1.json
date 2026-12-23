@@ -1198,6 +1198,50 @@
         }
       }
     },
+    "/api/v1/learning/pattern-studies/{study_id}/memories": {
+      "post": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Import Patterns",
+        "description": "analytics 연구에서 뒤 기간까지 확인된 규칙만 공용 기억 후보로 보낸다. 승격은 따로 승인한다.",
+        "operationId": "import_patterns_api_v1_learning_pattern_studies__study_id__memories_post",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Study Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatternImportOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/learning/candidates": {
       "get": {
         "tags": [
@@ -4315,6 +4359,24 @@
           "violations"
         ],
         "title": "OrderFinishedPayload"
+      },
+      "PatternImportOut": {
+        "properties": {
+          "confirmed": {
+            "type": "integer",
+            "title": "Confirmed"
+          },
+          "queued": {
+            "type": "integer",
+            "title": "Queued"
+          }
+        },
+        "type": "object",
+        "required": [
+          "confirmed",
+          "queued"
+        ],
+        "title": "PatternImportOut"
       },
       "PolicyActivate": {
         "properties": {
