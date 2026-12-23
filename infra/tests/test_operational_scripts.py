@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 
 from infra.scripts import check_telegram
 from infra.scripts import rotate_service_token as rotation
+from infra.scripts import seed_dart_memory as market_memory
 
 
 class RotationTests(unittest.TestCase):
@@ -69,6 +70,19 @@ class RotationTests(unittest.TestCase):
     def test_rejects_duplicate_dotenv_definition(self):
         with self.assertRaises(rotation.RotationError):
             rotation.replace_token(self.original + b"MEMORY_API_TOKEN=duplicate\n", "MEMORY_API_TOKEN", "value")
+
+
+class MarketMemoryTests(unittest.TestCase):
+    def test_sec_reference_requires_public_filing_url(self):
+        row = {"source": "sec_edgar", "synthetic": False, "category": "earnings", "title": "Example 10-Q",
+               "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000001/0000320193-26-000001-index.htm",
+               "published_at": "2026-03-26T21:00:00Z", "observed_at": "2026-03-27T00:00:00Z",
+               "available_at": "2026-03-26T21:03:00Z", "case_id": "case", "date_only": False}
+        document = market_memory.disclosure(row, "XNAS:AAPL", "sec_edgar")
+        self.assertEqual(document["source_ref"], row["url"])
+        self.assertIn("공시 접수일 2026-03-26", document["text"])
+        self.assertIsNone(market_memory.disclosure({**row, "url": row["url"].replace("www.sec.gov", "example.invalid")},
+                                                   "XNAS:AAPL", "sec_edgar"))
 
 
 class TelegramTests(unittest.TestCase):

@@ -1,5 +1,8 @@
 # 로컬 개발 오버레이. 127.0.0.1 포트 공개, 소스 bind mount, uvicorn --reload.
 services:
+  postgres:
+    # DBeaver 조회용 포트는 로컬 오버레이에서 Mac/PC 자신에게만 공개한다.
+    ports: ["127.0.0.1:55430:5432"]
   core:
     ports: ["127.0.0.1:8001:8000"]
     volumes: ["./frontier-core/src:/app/src:ro"]
