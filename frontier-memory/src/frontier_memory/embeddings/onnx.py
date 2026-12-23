@@ -14,7 +14,6 @@ from frontier_memory.config import EMBEDDING_DIM
 QUERY_PREFIX = "query: "
 PASSAGE_PREFIX = "passage: "
 MAX_TOKENS = 512
-BATCH_SIZE = 16
 
 
 def mean_pool_normalize(hidden: np.ndarray, mask: np.ndarray) -> np.ndarray:
@@ -65,11 +64,12 @@ class OnnxE5Embedder:
         self.model_name = f"multilingual-e5-small:{file_digest(model_file)[:12]}"
 
     def _encode(self, texts: list[str]) -> list[list[float]]:
+        # CPU에서는 길이가 다른 문장을 묶으면 채움(padding)까지 계산해 더 느리므로 하나씩 추론한다
         vectors: list[list[float]] = []
-        for start in range(0, len(texts), BATCH_SIZE):
-            batch = self.tokenizer.encode_batch(texts[start : start + BATCH_SIZE])
-            ids = np.array([e.ids for e in batch], dtype=np.int64)
-            mask = np.array([e.attention_mask for e in batch], dtype=np.int64)
+        for text in texts:
+            encoded = self.tokenizer.encode(text)
+            ids = np.array([encoded.ids], dtype=np.int64)
+            mask = np.array([encoded.attention_mask], dtype=np.int64)
             feeds = {"input_ids": ids, "attention_mask": mask}
             if "token_type_ids" in self.input_names:
                 feeds["token_type_ids"] = np.zeros_like(ids)
@@ -77,7 +77,7 @@ class OnnxE5Embedder:
             pooled = mean_pool_normalize(hidden, mask)
             if pooled.shape[1] != EMBEDDING_DIM:
                 raise ValueError(f"model dimension {pooled.shape[1]} != {EMBEDDING_DIM}")
-            vectors.extend(pooled.astype(float).tolist())
+            vectors.append(pooled[0].astype(float).tolist())
         return vectors
 
     def embed_query(self, text: str) -> list[float]:

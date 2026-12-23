@@ -3,6 +3,7 @@
 import hashlib
 import json
 import uuid
+from datetime import datetime
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -155,8 +156,24 @@ def change_status(session: Session, memory_id: uuid.UUID, req: StatusChangeReque
     return memory
 
 
+def _status_at(as_of: datetime):
+    """as_of 당시의 상태. 아직 등록되지 않았으면 NULL이라 어떤 상태 조건에도 맞지 않는다."""
+    return (
+        select(MemoryStatusChange.to_status)
+        .where(MemoryStatusChange.memory_id == Memory.id, MemoryStatusChange.created_at <= as_of)
+        .order_by(MemoryStatusChange.created_at.desc())
+        .limit(1)
+        .correlate(Memory)
+        .scalar_subquery()
+    )
+
+
+def _status(req: SearchRequest):
+    return _status_at(req.as_of) if req.point_in_time else Memory.status
+
+
 def _filters(req: SearchRequest) -> list:
-    filters = [Memory.namespace.in_(req.namespaces), Memory.status.in_(req.statuses)]
+    filters = [Memory.namespace.in_(req.namespaces), _status(req).in_(req.statuses)]
     if req.kinds:
         filters.append(Memory.kind.in_(req.kinds))
     if req.modes:
@@ -174,8 +191,8 @@ def _filters(req: SearchRequest) -> list:
 
 def search(
     session: Session, req: SearchRequest, embedder: Embedder | None
-) -> list[tuple[Memory, float, int | None, int | None]]:
-    """키워드(FTS + trigram) + 벡터 검색을 RRF로 결합. 반환: (기억, 점수, 키워드 순위, 벡터 순위)."""
+) -> list[tuple[Memory, str, float, int | None, int | None]]:
+    """키워드(FTS + trigram) + 벡터 검색을 RRF로 결합. 반환: (기억, 검색 시점의 상태, 점수, 키워드 순위, 벡터 순위)."""
     filters = _filters(req)
     pool = req.limit * CANDIDATE_POOL_FACTOR
 
@@ -207,5 +224,6 @@ def search(
     fused = rrf_fuse([keyword_ids, vector_ids])[: req.limit]
     if not fused:
         return []
-    by_id = {m.id: m for m in session.scalars(select(Memory).where(Memory.id.in_([f[0] for f in fused])))}
-    return [(by_id[mid], score, ranks[0], ranks[1]) for mid, score, ranks in fused]
+    rows = session.execute(select(Memory, _status(req)).where(Memory.id.in_([f[0] for f in fused])))
+    by_id = {memory.id: (memory, status) for memory, status in rows}
+    return [(*by_id[mid], score, ranks[0], ranks[1]) for mid, score, ranks in fused]

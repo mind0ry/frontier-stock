@@ -48,7 +48,7 @@ def _body(data: DocumentCreate) -> tuple[str, dict]:
 
 
 def ingest(session: Session, data: DocumentCreate, embedder: Embedder | None) -> tuple[Document, bool]:
-    """반환: (문서, 새로 생성 여부)."""
+    """embedder가 None이면 임베딩 없이 저장한다. 반환: (문서, 새로 생성 여부)."""
     text, meta = _body(data)
     if not text:
         raise InvalidDocument("empty document")
@@ -115,6 +115,13 @@ def get_document(session: Session, document_id: uuid.UUID) -> Document:
     if document is None:
         raise DocumentNotFound(document_id)
     return document
+
+
+def pending_chunks(session: Session, document_id: uuid.UUID) -> int:
+    return session.scalar(
+        select(func.count()).select_from(DocumentChunk)
+        .where(DocumentChunk.document_id == document_id, DocumentChunk.embedding_model.is_(None))
+    )
 
 
 def chunks_of(session: Session, document_id: uuid.UUID) -> list[DocumentChunk]:

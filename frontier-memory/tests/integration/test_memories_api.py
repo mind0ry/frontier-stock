@@ -1,6 +1,7 @@
 """기억 API 통합 테스트 (실제 PostgreSQL+pgvector 필요): 후보 등록·멱등성·상태 전이·검색 필터·as_of·한국어 검색."""
 
 import uuid
+from datetime import datetime, timezone
 
 BASE = {
     "namespace": "employee:market-analyst",
@@ -78,6 +79,29 @@ def test_as_of_blocks_future_and_expired(client):
         _verify(client, memory_id)
     hits = _search(client, "금리 인하", as_of="2026-03-01T00:00:00Z").json()["hits"]
     assert {h["memory"]["id"] for h in hits} == {past}
+
+
+def test_point_in_time_uses_status_of_that_moment(client):
+    def now():
+        return datetime.now(timezone.utc).isoformat()
+
+    before = now()
+    memory_id = _create(client, "금리 인하 기대").json()["id"]
+    as_candidate = now()
+    _verify(client, memory_id)
+    as_verified = now()
+    client.post(f"/api/v1/memories/{memory_id}/verify", json={"status": "superseded", "actor": "ceo", "reason": "새 사실"})
+
+    def found(as_of, **extra):
+        hits = _search(client, "금리 인하", as_of=as_of, point_in_time=True, **extra).json()["hits"]
+        return [(h["memory"]["id"], h["memory"]["status"]) for h in hits]
+
+    assert found(as_verified) == [(memory_id, "verified")]  # 지금은 대체됐지만 그때는 유효했다
+    assert found(now()) == [] and found(now(), statuses=["superseded"]) == [(memory_id, "superseded")]
+    assert found(as_candidate) == [] and found(as_candidate, statuses=["candidate"]) == [(memory_id, "candidate")]
+    assert found(before, statuses=["candidate", "verified", "superseded"]) == []  # 아직 등록되지 않았다
+    assert _search(client, "금리 인하", as_of=as_verified).json()["hits"] == []  # 기본값은 현재 상태
+    assert _search(client, "금리 인하", point_in_time=True).status_code == 422
 
 
 def test_namespace_and_mode_filters(client):

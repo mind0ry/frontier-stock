@@ -10,11 +10,11 @@
 
 ## API (계약: contracts/openapi-v1.json)
 - `POST /api/v1/memories/candidates` — 기억 후보 등록 (`Idempotency-Key` 헤더 지원)
-- `POST /api/v1/memories/search` — 하이브리드 검색 (namespace 필수, 기본 verified만, `as_of` 시점 필터)
+- `POST /api/v1/memories/search` — 하이브리드 검색 (namespace 필수, 기본 verified만, `as_of` 시점 필터, `point_in_time=true`면 그 시점의 상태로 검색)
 - `GET /api/v1/memories/{id}` — 단건 조회
 - `POST /api/v1/memories/{id}/verify` — 상태 변경 (verified/rejected/superseded, 이력 보존)
 - `GET /api/v1/memories?status=&namespace=&mode=` — 목록 (검증 대기 후보 조회 등)
-- `POST /api/v1/documents`, `GET /api/v1/documents[/{id}]`, `POST /api/v1/documents/search` — 문서 수집(텍스트·HTML·PDF)·청크 검색 (결과는 untrusted)
+- `POST /api/v1/documents`, `GET /api/v1/documents[/{id}]`, `POST /api/v1/documents/search` — 문서 수집(텍스트·HTML·PDF)·청크 검색 (결과는 untrusted). 큰 문서는 `POST /documents?defer_embedding=true`로 등록하면 202로 바로 답하고 임베딩은 뒤에서 채운다. 진행은 단건 조회의 `pending_chunks`
 
 인증: `/api/`는 `Authorization: Bearer $MEMORY_API_TOKEN` 필요 (단독 compose는 AUTH_DISABLED).
 

@@ -73,8 +73,9 @@ def search(body: SearchRequest, session: SessionDep, embedder: EmbedderDep):
     results = service.search(session, body, embedder)
     return SearchResponse(
         hits=[
-            SearchHit(memory=MemoryOut.model_validate(m), score=s, keyword_rank=kr, vector_rank=vr)
-            for m, s, kr, vr in results
+            SearchHit(memory=MemoryOut.model_validate(m).model_copy(update={"status": state}),
+                      score=s, keyword_rank=kr, vector_rank=vr)
+            for m, state, s, kr, vr in results
         ],
         embedding_model=embedder.model_name if embedder else None,
     )

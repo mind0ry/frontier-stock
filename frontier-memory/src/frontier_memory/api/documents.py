@@ -31,13 +31,18 @@ def _error(code: int, error: str, message: str) -> HTTPException:
 
 
 @router.post("", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
-def create_document(body: DocumentCreate, response: Response, session: SessionDep, embedder: EmbedderDep):
+def create_document(
+    body: DocumentCreate, response: Response, session: SessionDep, embedder: EmbedderDep, defer_embedding: bool = False,
+):
+    """defer_embedding=true면 본문만 저장하고 202로 바로 답한다. 임베딩은 보조 스레드가 채운다(진행은 단건 조회의 pending_chunks)."""
     try:
-        document, created = service.ingest(session, body, embedder)
+        document, created = service.ingest(session, body, None if defer_embedding else embedder)
     except service.InvalidDocument as exc:
         raise _error(400, "invalid_document", str(exc))
     if not created:
         response.status_code = status.HTTP_200_OK
+    elif defer_embedding:
+        response.status_code = status.HTTP_202_ACCEPTED
     return document
 
 
@@ -74,6 +79,7 @@ def get_document(document_id: uuid.UUID, session: SessionDep, include_chunks: bo
     except service.DocumentNotFound:
         raise _error(404, "not_found", "document not found")
     detail = DocumentDetail.model_validate(document)
+    detail.pending_chunks = service.pending_chunks(session, document_id)
     if include_chunks:
         detail.chunks = [ChunkOut.model_validate(c) for c in service.chunks_of(session, document_id)]
     return detail

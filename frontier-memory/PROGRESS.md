@@ -7,7 +7,7 @@
 - 구현됨: Alembic 0001 마이그레이션, uv.lock + uv Dockerfile, compose `migrate`·`test-db`(test 프로필), 계약 `contracts/openapi-v1.json`.
 - 구현됨(모델 검증 대기): multilingual-e5-small ONNX 임베더, 모델 다운로드(manifest), 재임베딩 스크립트, 모델 볼륨. JSON 로그·/metrics.
 - 구현됨: 내부 토큰 인증.
-- 미구현: 시점별 기억 상태 조회(R7), 검색 품질 평가.
+- 시점별 기억 상태 조회(`point_in_time`) 구현·통합 테스트 통과 (2026-12-23).
 
 - 구현됨(검증 대기): 기억 목록 조회, 문서 수집(텍스트·HTML·PDF, 청크·색인·임베딩, 중복 방지)·청크 검색.
 - 구현됨(검증 대기): 지식 그래프(마이그레이션 0003).
@@ -19,8 +19,10 @@
 - 대기: 통합 포함 51개 전체, 이미지 ARM64 빌드, 한국어 검색 품질, ONNX 모델 → 상위 PROGRESS §3 T6~T8, T14.
 
 ## 이력
+- 2026-12-23 Claude Code: ONNX 임베딩을 한 문장씩 추론해 속도 개선, 실제 한국어 PDF 등록·검색 확인. 통합·모델 포함 54 passed.
 - 2026-12-22 Claude Code: 기억 통합(유사 묶음 제안·병합), 그래프 mentions.
 - 2026-12-22 Claude Code: 지식 그래프(마이그레이션 0003).
+- 2026-12-23 Claude Code: 문서 지연 임베딩(`defer_embedding`, `pending_chunks`), 마이그레이션 0004.
 - 2026-12-22 Claude Code: 학습 루프 2단계·문서·replay 관련 기능 추가.
 - 2026-12-22 Claude Code: 내부 인증.
 - 2026-12-22 Claude Code: ONNX 임베딩·다운로드·재임베딩, 관측성.

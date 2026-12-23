@@ -364,7 +364,20 @@
           "documents"
         ],
         "summary": "Create Document",
+        "description": "defer_embedding=true면 본문만 저장하고 202로 바로 답한다. 임베딩은 보조 스레드가 채운다(진행은 단건 조회의 pending_chunks).",
         "operationId": "create_document_api_v1_documents_post",
+        "parameters": [
+          {
+            "name": "defer_embedding",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Defer Embedding"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1356,6 +1369,11 @@
             },
             "type": "array",
             "title": "Chunks"
+          },
+          "pending_chunks": {
+            "type": "integer",
+            "title": "Pending Chunks",
+            "default": 0
           }
         },
         "type": "object",
@@ -2612,6 +2630,11 @@
               }
             ],
             "title": "As Of"
+          },
+          "point_in_time": {
+            "type": "boolean",
+            "title": "Point In Time",
+            "default": false
           },
           "limit": {
             "type": "integer",

@@ -62,6 +62,8 @@ class ChunkOut(BaseModel):
 
 class DocumentDetail(DocumentOut):
     chunks: list[ChunkOut] = Field(default_factory=list)
+    # 아직 임베딩하지 않은 청크 수. 0이 될 때까지 그 청크는 키워드로만 검색된다
+    pending_chunks: int = 0
 
 
 class DocumentSearchRequest(BaseModel):

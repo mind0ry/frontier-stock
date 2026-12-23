@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     embedding_model_dir: str = "/data/models/multilingual-e5-small"
     embedding_model_base_url: str = "https://huggingface.co/Xenova/multilingual-e5-small/resolve/main"
     embedding_threads: int = 2
+    # 임베딩을 미룬 문서 청크를 확인하는 간격(초). 0이면 보조 스레드를 켜지 않는다
+    embedding_backfill_poll_seconds: float = 2.0
 
     @property
     def sqlalchemy_url(self) -> str:

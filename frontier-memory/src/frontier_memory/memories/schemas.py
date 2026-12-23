@@ -75,7 +75,15 @@ class SearchRequest(BaseModel):
     sources: list[str] | None = None
     # 지정 시 해당 시점에 관측·유효했던 기억만 반환 (REPLAY 미래 정보 차단용).
     as_of: AwareDatetime | None = None
+    # true면 as_of 당시에 등록돼 있던 기억을 그때의 상태로 검색한다. 나중에 등록·검증된 기억은 빠지고, 나중에 대체된 기억은 나온다.
+    point_in_time: bool = False
     limit: int = Field(default=10, ge=1, le=50)
+
+    @model_validator(mode="after")
+    def _point_in_time_needs_as_of(self):
+        if self.point_in_time and self.as_of is None:
+            raise ValueError("point_in_time requires as_of")
+        return self
 
 
 class SearchHit(BaseModel):
