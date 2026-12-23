@@ -11,12 +11,13 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 ├── frontier-core/              AI 직원·업무·판단 서비스 (독립 Git 예정)        — 직원·대화·업무 큐·이벤트 수신·투자 판단 구현
 ├── frontier-analytics/         금융 데이터·정량 분석·모의투자 서비스 (독립 Git 예정) — 수집·이벤트·outbox·백테스트·모의투자 구현
 ├── frontier-memory/            RAG·기억 저장/검색 서비스 (독립 Git 예정)         — 기억 API·임베딩(ONNX 코드) 구현
+├── frontier-execution/         주문 검증·모의 체결 서비스                    — 시뮬레이션 증권사만 지원
 ├── infra/                      DB 초기화, 운영 스크립트
 ├── docs/                       설계·진행·인수인계 문서
 └── backups/                    DB 백업 출력 (Git 제외)
 ```
 
-포트: 로컬 `127.0.0.1:8001`(core) `8002`(analytics) `8003`(memory), 컨테이너 내부는 모두 8000. DB는 외부 미공개.
+포트: 로컬 `127.0.0.1:8001`(core) `8002`(analytics) `8003`(memory) `8004`(execution, 선택 프로필), 컨테이너 내부는 모두 8000. DB는 외부 미공개.
 
 ## 2. 최상위 (frontier-stock)
 
@@ -26,7 +27,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `CLAUDE.md` | Claude Code용 진입 파일. `@AGENTS.md`를 import만 한다 |
 | `README.md` | 시작 방법(Mac/Windows), Git 구성 절차, 교대 개발 안내 |
 | `Makefile` | 통합 운영 명령 (기동·백업·복원·서비스 토큰 교체) |
-| `compose.yaml` | 통합 기본 Compose: postgres, core/analytics/memory API, 각 `*-migrate`, `core-worker`(업무 큐), `analytics-outbox`(이벤트 전달), `analytics-worker`(장기 작업), `memory-models` 볼륨 |
+| `compose.yaml` | 통합 기본 Compose: postgres, core/analytics/memory API, 각 `*-migrate`, `core-worker`(업무 큐), `analytics-outbox`(이벤트 전달), `analytics-worker`(장기 작업), `memory-models` 볼륨. `execution` 프로필: `execution-db-init`, `execution-migrate`, `execution`, `execution-worker`, `execution-outbox`(결과 이벤트 전달) |
 | `compose.monitoring.yaml` | 모니터링 오버레이(선택): VictoriaMetrics, vmalert, node-exporter, Grafana |
 | `infra/monitoring/` | 수집 대상(`scrape.yaml`), 경고 규칙(`alerts.yaml`), Grafana 자동 설정·대시보드, 사용법(README) |
 | `compose.local.yaml` | 로컬 오버레이: API 포트 공개, src bind mount(API·worker), API `--reload` |
@@ -35,13 +36,17 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `.gitattributes` / `.gitignore` | LF 강제 / Git 제외 목록 |
 | `infra/database/Dockerfile` | pgvector 이미지에 DB 초기화 파일을 담아 통합 Compose에서 빌드 |
 | `infra/database/init/01-init.sh` | 빈 볼륨 최초 기동 시 서비스별 DB·계정 생성, PUBLIC 접속 차단, memory DB에 vector 확장 |
+| `infra/database/execution-init.sh` | execution DB·계정을 준비하는 1회성 작업. 기존 볼륨에도 여러 번 실행 가능 |
 | `infra/scripts/bootstrap.sh` | `.env`가 없으면 무작위 DB 비밀번호 생성 |
-| `infra/scripts/backup.sh` | worker 일시 정지 후 역할·세 DB 덤프 + manifest.json(alembic 버전·행 수·sha256·git 커밋) → `backups/<UTC시각>/` |
+| `infra/scripts/backup.sh` | worker 일시 정지 후 역할·서비스별 DB 덤프(execution은 있을 때만) + manifest.json(alembic 버전·행 수·sha256·git 커밋) → `backups/<UTC시각>/` |
 | `infra/scripts/archive_backup.sh` | 체크섬과 파일 구성을 확인한 DB 백업을 기존 Restic 저장소에 보관 |
 | `infra/scripts/restore.sh` | 백업 체크섬 검증 → `RESTORE` 확인 → 앱 중지 → pg_restore → 행 수 대조 → 재시작 (`--verify-only`, `--yes`) |
 | `infra/scripts/rotate_service_token.py` | Compose 내부 API 토큰 교체, 관련 컨테이너 인증 검증 및 실패 시 복구 |
 | `infra/scripts/check_telegram.py` | 최상위 `.env`로 Telegram 봇과 개인 대화 `/start` 발신자 ID 조회 |
 | `infra/tests/test_operational_scripts.py` | 토큰 교체 범위·복구·충돌 방지 및 Telegram 준비 점검의 단위 테스트 |
+| `infra/tests/execution_e2e.py` | 모의 주문 전체 흐름, 전송 중 강제 종료, core가 멈춘 동안의 결과 이벤트 재전달, execution DB 백업·복원을 격리 프로젝트에서 확인 (Docker 필요) |
+| `infra/tests/worker_recovery.py` | core·analytics worker를 처리 중 강제 종료하고 임대 만료 후 재실행·최종 상태를 확인하는 도구 (Docker 필요) |
+| `infra/tests/compose.recovery.yaml` | 위 도구 전용 오버레이: 이미지·포트 분리, tmpfs DB, 짧은 임대 |
 | `infra/monitoring/README.md`, `infra/nginx/README.md` | 후속 구현 자리 표시 |
 | `backups/.gitkeep` | 백업 디렉터리 유지용 |
 
@@ -94,6 +99,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `migrations/versions/0001_memories.py` | 구현 | memories·memory_status_changes 테이블, FTS(GIN)·trigram(GIN)·HNSW 인덱스, pg_trgm 확장 |
 | `migrations/versions/0002_documents.py` | 구현 | documents·document_chunks (내용 해시 고유, 청크 FTS·trigram·HNSW) |
 | `migrations/versions/0003_knowledge_graph.py` | 구현 | kg_nodes·kg_edges |
+| `migrations/versions/0004_unembedded_chunks.py` | 구현 | 임베딩 대기 청크 부분 인덱스 |
 
 ### src/frontier_memory/
 | 파일 | 상태 | 역할 |
@@ -102,6 +108,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `api/memories.py` | 구현 | `POST /candidates`(멱등), `GET `(목록: namespace·status·mode·kind), `POST /search`, `GET /{id}`, `POST /{id}/verify` |
 | `api/documents.py` | 구현 | `POST /api/v1/documents`, `GET` 목록·단건(청크 포함 옵션), `POST /api/v1/documents/search` |
 | `documents/models.py`, `schemas.py`, `service.py` | 구현 | 문서·청크 모델, 요청(text/base64), 등록(추출→해시 중복→청크→색인·임베딩)·청크 하이브리드 검색 |
+| `documents/backfill.py` | 구현 | 임베딩을 미룬 청크를 채우는 보조 스레드 |
 | `parsers/extract.py` | 구현 | 텍스트·마크다운·HTML(trafilatura→표준 파서)·PDF(pypdf) 본문 추출, 정규화, 크기 제한 |
 | `chunking/splitter.py` | 구현 | 문단 우선·문장·고정 길이 분할, 겹침, 원문 오프셋 |
 | `storage/models.py` | 구현 | 전체 모델 등록 (Alembic용) |
@@ -146,7 +153,8 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `migrations/versions/0006_meetings_policies.py` | 구현 | meetings·meeting_messages·policies |
 | `migrations/versions/0007_decision_evaluations.py` | 구현 | decision_evaluations |
 | `migrations/versions/0008_market_return.py` | 구현 | decision_evaluations에 시장 기준 ETF 수익률 추가 |
-| `src/frontier_core/session.py`, `api/session.py`, `api/market.py` | 구현 | CEO 로그인 쿠키, 로그인 API, 화면용 조회 대행 |
+| `migrations/versions/0009_schedule_calendar.py` | 구현 | 정기 업무의 거래소 달력 |
+| `src/frontier_core/session.py`, `api/session.py`, `api/market.py` | 구현 | CEO 로그인 쿠키, 로그인 API, 화면용 조회 대행(analytics, execution) |
 | `src/frontier_core/context/market_context.py` | 구현 | 업무에 붙일 시세·재무·경제지표 문장 |
 
 ### src/frontier_core/
@@ -227,6 +235,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `migrations/versions/0012_equity_market_benchmark.py` | 구현 | 평가액 스냅샷에 시장 ETF 거래일·출처·원종가 추가 |
 | `migrations/versions/0013_financial_shares.py` | 구현 | 재무 보고서 유통 주식 수·관측 시각·회사 범위 추가 |
 | `migrations/versions/0014_cash_dividends.py` | 구현 | 현금배당 공시와 모의 계좌 지급 이력 |
+| `migrations/versions/0015_schedule_calendar.py` | 구현 | 정기 일정의 거래소 달력 |
 
 ### src/frontier_analytics/
 | 파일 | 상태 | 역할 |
@@ -235,6 +244,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `outbox_worker.py` | 구현 | outbox publisher 프로세스 (`python -m frontier_analytics.outbox_worker`) |
 | `storage/base.py`, `storage/models.py`, `storage/market_data.py` | 구현 | Base, 모델 등록, daily_bars 저장·조회 |
 | `instruments/models.py`, `schemas.py`, `service.py` | 구현 | 종목 마스터 |
+| `instruments/calendar.py`, `api/market_calendar.py` | 구현 | 거래일 판단, 일봉이 빠진 거래일 계산 (exchange_calendars) / `GET /api/v1/market-calendar/{calendar}/{day}` |
 | `normalization/bars.py` | 구현 | 일봉 정규화 계약 DailyBar |
 | `data_quality/bars.py` | 구현 | 일봉 품질 검사 |
 | `providers/base.py`, `fixture.py`, `registry.py` | 구현 | 공급자 인터페이스, 합성 공급자(일봉·뉴스), 레지스트리(키 설정 여부·데이터 종류 확인) |
@@ -301,6 +311,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `unit/test_adjustments.py`, `integration/test_adjustments_api.py` | 조정 비율·적용·수량 조정 / 분할 전체 흐름 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
 | `unit/test_financials.py`, `integration/test_financials_api.py` | 재무 해석·비율 / 정정 보고서 시점 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
 | `unit/test_macro.py`, `integration/test_macro_api.py` | 경제지표 해석·개정 / 수집·시점 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
+| `unit/test_calendar.py` | 거래일·휴장일 건너뛰기·누락 거래일 | 항상 |
 | `unit/test_significance_and_metrics.py` | 통계 보정, 대기열 지표와 DB 장애 | 항상 |
 | `unit/test_news_and_strategies.py`, `integration/test_news_api.py` | 뉴스 규칙·추가 전략 / 수집 작업·사건 묶음·이벤트 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
 | `unit/test_jobs.py`, `integration/test_jobs_api.py` | 작업 입력 검증·worker 분류·임대 연장 / 등록·실행·재시도·임대 인계 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
@@ -315,10 +326,40 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | 파일 | 역할 |
 |---|---|
 | `src/main.tsx`, `App.tsx` | 진입점, 로그인과 메뉴 |
-| `src/pages.tsx`, `ui.tsx`, `EquityChart.tsx`, `styles.css` | 화면 5개, 공통 조각, 평가액 그래프, 스타일 |
+| `src/pages.tsx`, `ui.tsx`, `EquityChart.tsx`, `styles.css` | 화면 6개, 공통 조각, 평가액 그래프, 스타일 |
 | `src/api.ts`, `format.ts`, `chart.ts` | core 호출·타입, 표시 형식, 그래프 계산 |
 | `mock/server.mjs` | 화면 개발용 가짜 core |
 | `Dockerfile`, `Caddyfile` | 정적 빌드와 웹 서버(`/api`는 core로 전달) |
 | `tests/format.test.ts` | 형식·그래프 계산 테스트 |
 
 core 테스트 추가: `tests/test_web_session.py`(로그인·조회 전용), `tests/unit/test_market_lines.py`(업무 시장 자료).
+
+## 8. frontier-execution
+
+| 파일 (`src/frontier_execution/`) | 역할 |
+|---|---|
+| `config.py`, `db.py`, `errors.py`, `security.py`, `observability.py` | 설정(실거래 차단), 세션, 오류 형식, 내부 인증, 로그·지표. 다른 앱과 같은 구조의 복사본 |
+| `main.py`, `api/routes.py`, `api/schemas.py`, `export_openapi.py` | 앱 진입점, API와 스키마, 계약 내보내기 |
+| `risk/rules.py` | 위험 검증 규칙(순수 함수), 거래소별 통화·정규장 시간 |
+| `orders/service.py` | 계좌·정책·긴급 정지, 주문 의도 접수(멱등·계좌 잠금·검증)·취소 요청 |
+| `orders/executor.py` | 전송 직전 확인, 전송, 증권사 기록과 대조해 체결 반영 |
+| `orders/ledger.py`, `orders/reconcile.py` | 체결 1회 반영(현금·보유·실현손익) / 계좌 대조와 차단·해제 |
+| `brokers/base.py`, `brokers/sim.py` | 증권사 인터페이스 / 시뮬레이션 증권사 |
+| `clients/analytics.py` | 최근 종가·거래일 조회. 실패는 None |
+| `worker.py` | 전송·대조 worker, DB 잠금으로 하나만 활동 |
+| `events.py`, `outbox_worker.py` | core로 보낼 이벤트 대기열·전달 / 전달 프로세스. 계약은 `contracts/events/execution-event-v1.schema.json` |
+| `audit.py`, `queue_metrics.py`, `storage/models.py` | 감사 기록, 지표, 전체 테이블 |
+
+`migrations/versions/0001_orders.py`는 전체 테이블과 감사 기록 수정 금지 트리거를, `0002_event_outbox.py`는 이벤트 대기열과 평균 체결가를 만든다. 테스트: `unit/test_rules.py`, `unit/test_analytics_client.py`, `test_auth.py`, `contract/test_openapi_contract.py`(항상), `integration/test_orders.py`(`EXECUTION_TEST_DATABASE_URL`).
+
+core의 execution 연동: `clients/execution.py`(HTTP 클라이언트), `decisions/orders.py`(정책 고정·전송·결과 반영), `events/execution.py`(이벤트 처리), `migrations/versions/0010_execution_decisions.py`, `tests/integration/test_execution_decisions_api.py`.
+
+analytics의 시장 전체 분석: `market_regime/rules.py`(시장 상태 규칙), `market_regime/service.py`(시장 ETF 조회), `screening/service.py`(종목 스크리닝), `api/market.py`(두 기능의 API), `tests/unit/test_market_regime.py`, `tests/integration/test_market_api.py`. execution의 선택 한도: `migrations/versions/0003_optional_limits.py`. core의 시점별 기억 검색 테스트: `tests/unit/test_memory_point_in_time.py`.
+
+부분 체결: analytics `migrations/versions/0016_paper_partial_fills.py`, execution `migrations/versions/0004_sim_order_day.py`.
+
+판단 지연·비교 그룹: analytics `migrations/versions/0017_paper_fill_timing.py`, `src/frontier_analytics/paper_trading/comparison.py`(비교 그룹 평가), `tests/integration/test_paper_timing_api.py`.
+
+과거 재생 모의 체결: analytics `migrations/versions/0018_replay_accounts.py`, `src/frontier_analytics/paper_trading/replay.py`(가상 시계·재생 주문), core `migrations/versions/0011_decision_as_of.py`, `src/frontier_core/evaluation/usage.py`(계좌별 AI 사용량), `infra/tests/replay_e2e.py`(컨테이너 전체 흐름).
+
+AI 판단과 복기·교훈(core): `src/frontier_core/tasks/structured.py`(정해진 형식 답변의 공통 틀), `decisions/ai.py`(답변 → 판단 제안, 수량 계산), `decisions/routes.py`(판단 계좌 연결, 이벤트 분석 → 판단 업무), `decisions/knowledge.py`(모델 학습 종료일 구분), `academy/retrospective.py`(결과 공개와 복기), `academy/lesson_checks.py`(다른 기간에서 교훈 재확인), `migrations/versions/0012_ai_decisions_lessons.py`, `tests/unit/test_ai_answers.py`, `tests/integration/test_ai_decisions_api.py`.

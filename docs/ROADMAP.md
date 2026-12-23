@@ -31,11 +31,11 @@
 ## Phase 3 — 전략 연구 및 PAPER/REPLAY (Market Context·단일 종목 백테스트·모의 계좌 구현, replay·워크포워드 남음)
 시점 일관성(가상 시계, 미래 정보 누출 테스트), 가상 체결(비용·슬리피지), 벤치마크 비교, 백테스트 비동기 API(202 + 작업 ID).
 
-## Phase 4 — AI 연동 및 학습 (투자 판단 흐름 구현, 실제 AI·학습 루프·Telegram 남음)
+## Phase 4 — AI 연동 및 학습 (투자 판단·복기·교훈 재확인을 mock AI로 구현, 실제 AI·Telegram 남음)
 허용된 AI Provider 연동(이용 조건 검증 후, 사용자 승인), 근거 기반 분석, 기억 후보 → 검증 → 승격, Telegram(허용 목록).
 
 ## Phase 5 — 통합 운영 및 이전
 부하 측정, 백업/복원 자동화(manifest, Restic), 새 환경 상태 동일성 검증.
 
 ## Phase 6 — WEB 및 모니터링 / Phase 7 — EXECUTION mock/shadow / Phase 8 — 제한적 LIVE
-별도 저장소. 실전 주문은 EXECUTION 검증 + 사용자 명시 승인 전까지 금지.
+단일 저장소의 하위 디렉터리 `frontier-execution`(DECISIONS 2026-12-23). DB·계정·토큰은 분리. 실전 주문은 EXECUTION 검증 + 사용자 명시 승인 전까지 금지.

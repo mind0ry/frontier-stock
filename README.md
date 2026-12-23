@@ -1,6 +1,6 @@
 # Frontier Stock
 
-3개 독립 서비스(core·analytics·memory)와 CEO 조회 화면(frontier-web) + 최상위 통합 운영 저장소. 별도 frontier-infra 저장소 없음.
+3개 독립 서비스(core·analytics·memory), 선택 실행하는 모의 주문 서비스(execution)와 CEO 조회 화면(frontier-web) + 최상위 통합 운영 저장소. 별도 frontier-infra 저장소 없음.
 
 ## 시작 (Mac Docker Desktop 실행 필요)
 ```bash
@@ -17,7 +17,7 @@ bash infra/scripts/backup.sh                                            # make b
 ```
 앱 테스트는 `uv run pytest`(uv 설치: `winget install astral-sh.uv`). 줄바꿈은 `.gitattributes`로 LF 강제된다. 콘솔 한글이 깨지면 `PYTHONIOENCODING=utf-8`. 테스트는 주로 Mac에서 진행하며 대기 목록은 `docs/PROGRESS.md` §3.
 
-API: http://localhost:8001/docs (core), 8002 (analytics), 8003 (memory). CEO 화면: http://127.0.0.1:8080 (비밀번호는 `.env`의 `CEO_PASSWORD`). DB는 내부 전용. `make down`은 볼륨을 보존한다. `down -v` 금지. `make backup`은 DB만 백업한다. 복원은 `make restore`(DB를 덮어쓰므로 확인 문구 필요).
+API: http://localhost:8001/docs (core), 8002 (analytics), 8003 (memory). 모의 주문 서비스는 `docker compose -f compose.yaml -f compose.local.yaml --profile execution up -d --build`로 켠다(8004, 실제 주문 없음). CEO 화면: http://127.0.0.1:8080 (비밀번호는 `.env`의 `CEO_PASSWORD`). DB는 내부 전용. `make down`은 볼륨을 보존한다. `down -v` 금지. `make backup`은 DB만 백업한다. 복원은 `make restore`(DB를 덮어쓰므로 확인 문구 필요).
 
 외부 데이터 API 키 발급과 Telegram 토큰 입력·사용자 ID 확인은 [설정 안내](docs/USER_ACTIONS.md)를 따른다. Telegram 봇 토큰을 추가한 뒤 최상위에서 `python3 infra/scripts/check_telegram.py`로 연결을 확인할 수 있다.
 

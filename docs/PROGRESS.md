@@ -10,11 +10,11 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | `IN_PROGRESS` |
-| 작업자 | Codex |
-| 머신 | Mac |
-| 시작 시각 (KST) | 2026-12-22 22:36 |
-| 작업 범위 (저장소/파일) | core·analytics worker 복구와 임대 소유권 검증 |
+| 상태 | `IDLE` |
+| 작업자 | - |
+| 머신 | - |
+| 시작 시각 (KST) | - |
+| 작업 범위 (저장소/파일) | - |
 
 규칙
 - 작업 시작 시 상태를 `IN_PROGRESS`로 바꾸고 작업자(`Claude Code` / `Codex`), 머신(`Mac` / `Windows`), 시각, 범위를 적는다. 종료 시 `IDLE`로 되돌린다.
@@ -25,17 +25,17 @@
 
 ## 1. 현재 스냅샷 (매 세션 종료 시 갱신)
 
-- **현재 단계**: Phase 1 거의 완료, Phase 2·3 기반 구현, Phase 4 일부 (Windows Docker에서 통합 테스트·주요 E2E 통과)
-- **마지막 갱신**: 2026-12-22, Codex (Mac)
-- **한 줄 요약**: Mac Docker에서 가치평가·현금배당·ONNX·Restic에 이어 서비스 토큰 교체·복구와 빈 볼륨 첫 기동을 확인했다. SEC 실제 수집과 Telegram 봇 토큰 점검을 마쳤다. KIS·OpenDART·경제지표 키와 Telegram 개인 사용자 ID는 확인 대기다.
-- **다음 작업**: `docs/NEXT_TASK.md`
+- **현재 단계**: Phase 1 거의 완료, Phase 2·3 기반 구현, Phase 4 일부, Phase 7 모의 주문 절반 (Windows Docker에서 통합 테스트·주요 E2E 통과)
+- **마지막 갱신**: 2026-12-23, Claude Code (Windows)
+- **한 줄 요약**: 이벤트 분석 → AI 판단 제안 → 결과 공개·복기 → 다른 기간에서 교훈 재확인까지 mock AI로 이어진다. 확인된 교훈만 기억 후보가 되고, 모델 학습 종료일 이전의 재생 판단은 참고용으로 따로 집계한다. 모니터링·화면 작업은 사용자 지시로 보류 중이다. KIS·OpenDART·경제지표 키와 Telegram 개인 사용자 ID는 확인 대기다.
+- **다음 작업**: `docs/NEXT_TASK.md` (방향: 실제 수집과 규칙 매매 먼저, AI 모델은 보류)
 - **이어받을 때**: `docs/HANDOFF.md` 먼저 읽기
 - **Docker가 있으면 할 일**: §3에 남은 항목
 - **사용자 할 일**: `docs/USER_ACTIONS.md`
 
 ### 전체 진행률 (대략적 추정, 매 세션 갱신)
 
-**전체: 구현 기준 약 59% / 검증 기준 약 42%** (2026-12-22)
+**전체: 구현 기준 약 70% / 검증 기준 약 56%** (2026-12-23)
 
 - 단계 비중은 작업량 추정치다(실측 아님). 구현 = 코드 작성 완료(검증 대기 포함), 검증 = Docker/DB에서 실제 확인 완료.
 - 진행률 = Σ(단계 비중 × 단계 내 완료율). 단계 내 완료율은 ROADMAP 작업 단위 기준으로 어림한다.
@@ -43,22 +43,23 @@
 | 단계 | 비중 | 구현 | 검증 | 비고 |
 |---|---|---|---|---|
 | 0 통합 환경·기반 | 5% | 95% | 94% | Git·내부 인증 완료, Mac에서 빈 볼륨 첫 기동·DB 격리와 앱 ARM64 빌드 확인 |
-| 1 MEMORY·CORE 기본 | 15% | 97% | 80% | 1-A~G, 문서·지식 그래프·기억 통합·ONNX 자동 선택. 한국어 문서 평가·재임베딩·ARM64 추론 확인 |
-| 2 ANALYTICS 수집 | 15% | 90% | 50% | 시세·공시·뉴스·재무·경제지표·주식 수 어댑터. SEC 실제 확인, KIS·OpenDART·경제지표·배당 자동 수집·장중 시세 남음 |
-| 3 전략 연구·PAPER/REPLAY | 15% | 91% | 67% | 백테스트·워크포워드·전략 4종·평가액·ETF 비교·가치평가·현금배당·replay. 실제 배당 자료·손실 한도(U6) 남음 |
-| 4 AI 연동·학습·Telegram | 15% | 42% | 30% | 투자 판단·사후 평가, 학습 루프, 기억·문서·관계·시장 자료 컨텍스트, 회의, 정책. 실제 공급자·Telegram 남음 |
+| 1 MEMORY·CORE 기본 | 15% | 98% | 85% | 1-A~G, 문서·지식 그래프·기억 통합·ONNX 자동 선택. 한국어 문서 평가·재임베딩·ARM64 추론 확인 |
+| 2 ANALYTICS 수집 | 15% | 92% | 51% | 시세·공시·뉴스·재무·경제지표·주식 수 어댑터. SEC 실제 확인, KIS·OpenDART·경제지표·배당 자동 수집·장중 시세 남음 |
+| 3 전략 연구·PAPER/REPLAY | 15% | 98% | 80% | 백테스트(시장 상태별 성과·부분 체결)·워크포워드·전략 4종·시장 상태·스크리닝·평가액·ETF 비교·가치평가·현금배당·replay. 실제 배당 자료·손실 한도(U6) 남음 |
+| 4 AI 연동·학습·Telegram | 15% | 56% | 46% | AI 답변의 판단 제안 변환·사후 평가·복기·교훈 재확인(mock AI로 확인), 학습 루프, 기억(시점별 상태)·문서·관계·시장 자료 컨텍스트, 회의, 정책. 실제 공급자·Telegram 남음 |
 | 5 통합 운영·이전 | 10% | 29% | 22% | DB 백업·복원, Restic 보관, 서비스 토큰 교체·복구 검증. 운영 백업 저장 위치와 서버 이전 남음 |
-| 6 WEB·모니터링 | 10% | 35% | 15% | 지표·경고 규칙·Grafana 대시보드, CEO 조회 화면 초안. 화면 확인·알림 전송 남음 |
-| 7 EXECUTION mock/shadow | 10% | 0% | 0% | core 판단은 paper 전용 |
+| 6 WEB·모니터링 | 10% | 37% | 30% | 지표·경고 규칙·Grafana 대시보드, CEO 조회 화면(가짜 데이터로 브라우저 확인). 통합 실행 화면·알림 전송 남음 |
+| 7 EXECUTION mock/shadow | 10% | 71% | 68% | 위험 검증(거래량·총손실·호가 단위 포함)·부분 체결과 당일 만료·중복 차단·장애 복구·계좌 대조와 core 판단 연동을 시뮬레이션 증권사로 확인. 증권사 모의 API, 실제 계좌 읽기(SHADOW) 남음 |
 | 8 제한적 LIVE | 5% | 0% | 0% | 사용자 승인 전 착수 불가 |
 
 | 서비스 | 대략 진행 | 상태 |
 |---|---|---|
 | frontier-stock (운영) | 61% | 통합 Compose 11개 서비스, 모니터링 4개, 백업·복원·Restic, 신규 DB 준비 검사·토큰 교체 |
 | frontier-memory | 70% | 기억·문서·지식 그래프·기억 통합, ONNX 자동 선택·한국어 검색 평가 |
-| frontier-core | 69% | 직원·업무·이벤트·판단·학습·정책·시장 자료와 가치평가 첨부·CEO 로그인. Telegram·실제 AI 미구현 |
+| frontier-core | 74% | 직원·업무·이벤트·판단·학습·정책·시장 자료와 가치평가 첨부·CEO 로그인. Telegram·실제 AI 미구현 |
 | frontier-analytics | 89% | 데이터 수집·가격 조정·주식 수·가치평가·배당·시장 ETF·백테스트·모의투자·replay·작업 큐 |
-| frontier-web | 40% | CEO 조회 화면 5개 초안 (브라우저 확인 전) |
+| frontier-web | 45% | CEO 조회 화면 6개. 가짜 데이터로 넓은 화면·휴대폰 폭·로그인·로그아웃 확인 |
+| frontier-execution | 65% | 모의 전용. 주문 의도·위험 정책·시뮬레이션 증권사·대조·긴급 정지·감사 기록, core 판단 연동과 결과 이벤트 |
 
 > 아래 "구현됨(검증 대기)" 표시는 2026-12-22 통합 테스트 이전에 적은 것이다. 실제 공급자 호출, CEO 화면, §3에 남은 항목을 빼고는 통합 테스트 또는 합성 데이터 E2E로 확인됐다.
 
@@ -111,6 +112,8 @@
 | analytics: 현금배당 API·백테스트·모의 계좌 | Docker 통합 확인. 실제 공시를 통한 배당 자료 등록 검증 대기 |
 | 운영: Restic 보관 | 임시 로컬 저장소에 보관·복원·체크섬·재실행 검증. 운영 목적지 U8 대기 |
 | 운영: 서비스 토큰 교체·자동 복구 | 별도 Compose에서 토큰 3개, 이전 토큰 거부, 중지 컨테이너 상태 보존 및 테스트 오류 복구 확인 |
+| core·analytics: worker 강제 종료 복구·임대 소유권 | 격리 Compose에서 SIGKILL 후 재실행·최종 실패 확인, 회귀 테스트 추가 |
+| analytics: 거래소 달력(XKRX·XNYS) — 일정 휴장일 제외, 누락 거래일 경고 | Docker 테스트 DB 통합 테스트 확인. 실제 KIS 일봉으로는 T37에서 확인 |
 | 운영: PostgreSQL 초기화·준비 검사 | 초기화 파일 내장 이미지로 빈 볼륨의 DB 3개·vector 및 앱 기동 확인 |
 | Telegram: 봇 연결 준비 | 실제 봇 토큰을 확인했다. 개인 대화 `/start`, 허용 사용자 ID와 runtime worker 구현이 남아 있다 |
 | analytics: 경제지표 8종(ECOS·FRED) | 구현됨(검증 대기, ECOS 응답은 공개 시험 키로 확인) |
@@ -162,12 +165,12 @@
 - [x] 다종목 백테스트·전략별 다계좌 비교·성과 지표 — 통합 확인 2026-12-22
 - [x] 모의 계좌의 시장 ETF 비교 — Mac Docker analytics 테스트 DB 확인 2026-12-22
 - [x] 시점 기준 유통 주식 수와 가치평가, 현금배당 — Mac Docker 통합 테스트 확인 2026-12-22
-- [x] 장기 작업 큐 (`POST /api/v1/jobs` 202 + worker) — 기본 동작 확인, 남은 확인 T29
+- [x] 장기 작업 큐 (`POST /api/v1/jobs` 202 + worker) — 강제 종료 복구 확인 2026-12-23
 
 ### Phase 4 — AI 연동 및 학습
 - [x] 투자 판단 흐름 (제안 → 독립 검토 → paper 실행) — 통합 확인 2026-12-22
 - [x] 업무 결과 → 기억 후보 (core memory_outbox) — 통합 확인 2026-12-22
-- [x] 후보 검증 업무·승인/거절 — 기본 동작 확인, 남은 확인 T25
+- [x] 후보 검증 업무·승인/거절 — general 후보 승인까지 통합 확인 2026-12-23
 - [x] 제한된 직원 회의, CEO 승인 정책(버전·risk.paper 한도) — 통합 확인 2026-12-22
 - [ ] 실제 AI 공급자 (사용자 승인 U4), Telegram (U5)
 
@@ -180,22 +183,19 @@
 
 | ID | 대상 | 실행 명령 | 기대 결과 |
 |---|---|---|---|
-| T18 | worker 강제 종료 (남은 업무 재개는 확인함. 실행 중이던 업무의 임대 만료 후 재실행은 미확인) | 업무 실행 중 `docker compose kill core-worker` → 재기동 | 임대 만료 후 재실행, 최대 시도 초과 시 failed |
-| T25 | 학습 승격 중 general 후보 승인 (dev 차단·거절은 확인함) | worker 실행 후 `GET :8001/api/v1/learning/candidates` → dev 후보 approve 시 409, 거절 가능 / mode=general 후보(실제 AI 도입 후 또는 memory에 직접 등록)를 risk-manager로 approve | verified 전환, memory 상태 이력 기록, 검증 업무 생성 |
-| T27 | 실제 PDF 수집 (HTML은 확인함) | 실제 PDF(텍스트 PDF)·뉴스 HTML 1건씩 base64로 `POST :8003/api/v1/documents` → 청크 수·검색 결과 확인 | 추출 성공(스캔 PDF는 400), 한국어 검색 결과 관찰 기록 |
-| T29 | 실행 중 강제 종료 (큐 실행은 확인함) | `POST :8002/api/v1/jobs`(walk_forward) → 202 → `GET /jobs/{id}` / 실행 중 `docker compose kill analytics-worker` → 재기동 | succeeded + 결과 id, 강제 종료 시 임대(120초) 만료 후 재실행. replay는 재실행 없이 failed |
 | T34 | 판단 평가 | 7일 이상 지난 판단이 있는 DB에서 `POST :8001/api/v1/evaluations/run` → `GET /summary?include_synthetic=true` | 평가 기록 생성, worker 로그에 1시간마다 실행. 합성 데이터는 기본 집계에서 제외 |
 | T35 | 실제 공급자 키 점검 | `.env`에 키 입력 후 `docker compose -f compose.yaml -f compose.local.yaml run --rm analytics python -m frontier_analytics.check_providers` (Docker 없이: `frontier-analytics`에서 `PYTHONPATH=src uv run python -m frontier_analytics.check_providers --env-file ../.env`) | kis·opendart `[정상]`, 키 값은 출력되지 않음. 삼성전자 최근 일봉을 증권사 화면과 대조 |
 | T36 | 공시 → 업무 | 종목 수집(provider=kis) → `POST :8002/api/v1/jobs` {"kind":"ingest_news","params":{"provider":"opendart","instrument_ids":["XKRX:005930"],"lookback_days":3}} → `GET :8002/api/v1/news` | 공시 목록 저장, 중요 공시가 있으면 company-analyst 업무 1건. 재실행해도 늘지 않음 |
-| T37 | 실제 일봉 이력 | `ingest_daily_bars`(provider=kis)로 1년치 수집 → `GET /ingestion/runs/{id}` | 기간 누락 없음(130일 단위 분할 확인), 거래정지일은 rows_rejected로 기록 |
+| T37 | 실제 일봉 이력 | `ingest_daily_bars`(provider=kis)로 1년치 수집 → `GET /ingestion/runs/{id}` | `issues`에 `missing_sessions` 경고 없음(130일 단위 분할 확인). 있으면 거래정지·임시 휴장인지 대조. 거래정지일은 rows_rejected로 기록 |
 | T38 | 실제 액면분할 | KIS로 분할 이력이 있는 종목을 분할일 전후로 수집(예: 삼성전자 2018-05-04 전후, `ingest_daily_bars` 2018-04-01~2018-06-30) → `GET /instruments/{id}/context?as_of=2018-05-31T00:00:00Z` | price_adjustments에 2018-05-04, ratio 0.02. 그날 price_jump 이벤트 없음 |
-| T39 | 경고 발생·해소 (수집 대상 4개, 규칙 7개, 대시보드는 확인함) | `infra/monitoring/README.md`대로 실행 → Grafana 대시보드 확인 → `docker compose stop core-worker`로 대기 업무가 20분 이상 밀리게 한 뒤 경고 확인 | 서비스 3개 정상 표시, QueueStalled 경고 발생·해소 |
 | T40 | KIS 미국 실제 일봉 (SEC 공시 시각은 확인함) | 키로 T35 연결 점검 → 미국 전략 계좌 등록 후 일일 작업 | Apple·SPY 저장, 마지막 거래일이 미국 시장과 일치 |
 | T41 | OpenDART 실제 재무·주식 수 (SEC는 확인함) | `ingest_financials`(opendart, 삼성전자와 보통주 단일 회사) → 재무와 Market Context 조회 | 주요 계정과 주식 수가 같은 접수번호의 공시와 일치. 복수 종류 회사는 보통주 시가총액만 표시 |
 | T42 | 실제 경제지표 (합성 데이터와 업무 첨부는 확인함) | `ingest_macro`(ecos, fred) → `GET /macro` → CEO 업무로 "XKRX:005930 분석" 등록 | 값이 한국은행·FRED 화면과 일치. 업무 결과 `result_meta`에 market_status·macro_status ok |
-| T43 | CEO 화면 (로그인·조회 전용 API는 확인함, 화면은 미확인) | `npm run mock` + `npm run dev`(비밀번호 mock)로 5개 화면·그래프·좁은 화면·로그아웃 확인 → 통합 실행 http://127.0.0.1:8080 에서 `CEO_PASSWORD`로 로그인 | 화면 깨짐·콘솔 오류 없음. 로그인 상태에서 POST 요청은 403 |
+| T43 | CEO 화면 통합 실행 (가짜 데이터로 6개 화면·휴대폰 폭·로그인·로그아웃은 확인함) | 통합 실행 http://127.0.0.1:8080 에서 `CEO_PASSWORD`로 로그인. 어두운 모드도 확인 | 화면 깨짐·콘솔 오류 없음. 로그인 상태에서 POST 요청은 403 |
 | T44 | 실제 배당 자료 | 배당락일·지급일·주당 현금액이 모두 공식 확인된 종목을 선택해 `PUT /api/v1/instruments/{id}/dividends/{ex_date}` → 테스트 백테스트·모의 계좌 실행 | 공시와 지급액·시점이 일치하고, 배당락 전 보유분에 한 번 지급 |
 | T45 | 운영 Restic 목적지 | U8 이후 `make backup-archive BACKUP=<검증된 백업>` → 대상 저장소에서 새 디렉터리에 `restic restore --verify` → `make restore-verify` | 세 덤프·역할 파일이 원본과 일치 |
+| T46 | 지연 임베딩을 실제 모델로 | ONNX 모델이 있는 통합 환경에서 172쪽 안팎 PDF를 `defer_embedding=true`로 등록 → 채워지는 동안 검색 요청 시간 측정 | 등록은 본문 추출 시간만 걸림, `pending_chunks`가 0이 됨, 검색이 눈에 띄게 느려지지 않음 |
+| T47 | 다음 장 시가 체결 전체 흐름 | 통합 환경에서 장 마감 뒤 판단 승인·실행(`submitted`) → 다음 거래일 `daily_pipeline` 실행 → 1시간 안에 `GET /api/v1/decisions/{id}` 확인 | 다음 거래일 시가에 슬리피지를 더한 값으로 체결되고 판단이 `executed`가 됨 |
 
 ---
 
@@ -208,7 +208,7 @@
 | R4 | alembic.ini를 OS 기본 인코딩으로 읽음 (Windows cp949) | 설정은 `pyproject.toml [tool.alembic]` |
 | R5 | kiwipiepy에 Linux ARM64 휠 없음 | 한글 bigram |
 | R6 | 모델 파일이 준비되기 전에는 `auto`가 hash를 사용하므로 의미 검색 품질이 낮음 | 준비한 뒤 ONNX 재임베딩·재시작 절차는 memory README 참조 |
-| R7 | memory `as_of` 검색의 status는 현재 값 | 시점 상태 조회는 후속 |
+| R7 | memory 과거 재현 검색에 나중 기억이 섞임 | 해결(2026-12-23): `point_in_time=true`면 그 시점의 상태로 찾는다. core의 재현 업무가 사용 |
 | R8 | CEO 화면은 조회 전용 쿠키를 쓴다. CEO 비밀번호·core 서비스 토큰을 바꾸면 기존 로그인은 무효 | 서비스 토큰 교체·복구 검증 완료. 화면 쓰기 기능 도입 전 추가 인증 설계 |
 | R23 | 검증 업무 결과(AI 텍스트)는 자동으로 승인/거절되지 않는다 — 최종 결정은 API 호출(CEO 또는 risk-manager 이름으로) | 실제 AI 도입 후 구조화 출력으로 자동 권고 반영 검토 |
 | R25 | 백업 중에도 API 쓰기는 가능 (worker만 정지) → 서비스 간 완전한 일관 스냅샷은 아님 | 서버 이전 시 API도 정지하는 절차 추가 |
@@ -224,7 +224,7 @@
 | R28 | 장기 작업 worker는 한 번에 1건, 실행 중 취소·작업별 시간 제한 없음 | 부하 측정 후 worker 수·제한 추가 |
 | R29 | risk.paper 한도는 1회 매수 금액만 검사하고 판단 당시 종가 기준. 전략 계좌 주문(analytics)에는 적용되지 않음 | 일일 손실·종목 비중 한도는 U6 결정 후 설계 |
 | R31 | 판단 평가와 모의 계좌 시장 비교는 같은 거래일·출처의 ETF 일봉을 사용한다. 각 평가 시점에 ETF 일봉이 없으면 비교값은 비어 있다. 두 비교 모두 배당 미반영 | 일일 작업이 기준 ETF를 함께 수집. 배당 총수익률은 R38 |
-| R32 | 정기 일정은 요일만 보고 거래소 휴일을 모름 (휴일에도 실행되지만 새 일봉이 없으면 같은 기준일이라 주문 없음) | 거래소 달력 도입 시 반영 |
+| R32 | 정기 일정은 `calendar`를 지정해야 휴장일을 건너뛴다(core `daily-market-review`는 XKRX 지정됨). 임시 휴장처럼 exchange_calendars에 아직 없는 휴일이나 core가 analytics에 연결하지 못한 때에는 그대로 실행된다 | 라이브러리를 주기적으로 갱신. 달력에 없는 휴장일은 `missing_sessions` 경고로 드러남 |
 | R33 | 참고 자료 구역 분리는 지시 주입 위험을 줄일 뿐 막지 못함 | AI 직원에게 주문 권한을 주지 않는 원칙 유지 |
 | R34 | KIS·OpenDART·RSS의 저장·이용 조건과 KIS 호출 한도를 공식 약관으로 확인하지 못함 (`verified=false`) | 키 발급 시 약관 확인 후 ProviderInfo 갱신. 재배포 금지 |
 | R35 | 가격 조정은 KIS 수정주가 종가로 역산한 값이라 반올림 오차 이내의 작은 조정은 놓칠 수 있음. 공급자가 나중에 정정한 조정을 지우지는 않음 | T38로 실제 분할 검증 |
@@ -236,8 +236,14 @@
 | R41 | KIS의 "아멕스" ETF를 모두 ARCX로 표기해 실제 상장 거래소와 다를 수 있음(시세 조회에는 영향 없음). 미국 일봉의 원주가·수정주가 구분과 응답 건수는 공식 예제만 보고 구현 | T40 |
 | R42 | 결산기가 12월이 아닌 국내 회사와 일부 계정·주식 수의 자료가 비어 있을 수 있다. SEC 다중 티커의 회사 주식 수는 종목별로 배분하지 않는다. TTM 필수 기간과 양의 분모가 빠지면 비율은 null | OpenDART 실검증 T41 |
 | R43 | 경제지표 발표 시각을 주지 않는 ECOS는 일별 다음 날, 월별은 다음 달 11일부터 알 수 있었던 것으로 근사. 과거분은 개정 전 값이 아닐 수 있음 | 과거 재현 해석 시 유의 |
+| R44 | analytics 작업이 결과를 커밋한 뒤 완료 기록 전에 죽으면 재실행으로 백테스트 결과가 한 건 더 남을 수 있음 | 작업의 `result.id`가 가리키는 행을 기준으로 삼는다. 필요하면 결과에 작업 ID를 연결 |
+| R45 | 문서 등록의 기본 동작은 요청 안에서 임베딩까지 끝낸다. `defer_embedding=true`면 바로 응답하지만 임베딩이 끝날 때까지 해당 청크는 키워드로만 검색된다. 실제 ONNX 모델로 대기 청크를 채우는 동안의 검색 지연은 재지 않았다 | 큰 문서는 `defer_embedding=true` 사용, 진행은 `pending_chunks`로 확인 |
+| R46 | PDF의 표는 숫자와 항목 이름이 떨어져 추출돼 수치 질의에는 부정확할 수 있음 | 수치는 analytics의 구조화 자료를 사용 |
+| R47 | execution의 손실 한도는 당일 실현손익(비용 포함)만 센다. 보유 종목의 평가손실, 유동성, 호가 단위, 조기 폐장은 검증하지 않는다. 시세는 최근 일봉 종가라 장중 급변을 모른다 | 장중 시세와 한도 값(U6)이 정해지면 확장. 실전 전환 전 필수 |
+| R48 | execution의 `actor`·`approved_by`는 호출자가 적은 값이라 서비스 토큰이 있으면 정책 등록·긴급 정지 해제가 가능 | 실전 전환 전 CEO 인증 연동 필요 |
+| R49 | 긴급 정지는 새 주문과 미전송 주문을 막는다. 이미 증권사에 있는 미체결 주문은 자동 취소하지 않는다 | 주문별 취소 API 사용 |
 | R30 | 정책 활성화의 `ceo`는 요청 본문 이름으로만 확인 (서비스 토큰 보유자면 가능) | R8과 함께 CEO 인증 설계 |
-| R15 | fixture 휴일은 주말만 | 실제 공급자·거래소 달력 도입 시 반영 |
+| R15 | fixture 휴일은 주말만 (합성 데이터라 거래소 달력을 적용하지 않음) | 필요할 때 반영 |
 | R16 | memory 장애 시 core 대화가 재시도로 최대 ~1초 지연 | 측정 후 조정 |
 | R17 | 모의 체결은 "최근 일봉 종가 + 슬리피지" (실시간 시세 아님, 장중 가격 변동 미반영) | 실시간 공급자 도입 시 개선. 결과 해석 시 주의 |
 | R18 | 모의 주문 멱등 키 경합(동시 같은 키) 시 IntegrityError 가능 | 빈도 낮음, 필요 시 재조회 처리 추가 |
@@ -259,6 +265,92 @@
 - 미실행/실패와 사유 (→ 테스트 대기 ID):
 - 남은 일 / 다음 세션에게:
 ```
+
+### 2026-12-23 — Claude Code (Windows) — AI 답변의 판단 변환, 복기, 교훈 재확인
+- 목표: 사용자 승인 순서(AI 답변 자동 변환 → 결과 공개와 복기 → 교훈 재확인)를 mock AI로 구현.
+- 변경: core `tasks/structured.py`, `decisions/{ai,routes,knowledge}.py`, `academy/{retrospective,lesson_checks}.py`(신규), 실행기·worker·mock 공급자·집계·API, 마이그레이션 0012, `compose.yaml`·`.env.example`(`AI_MODEL_CUTOFFS`, `RETROSPECTIVE_HORIZON_DAYS`), `infra/tests/replay_e2e.py`.
+- 결과: core 131 passed, analytics 175 passed, web 5 passed·빌드 성공, ruff 통과. `replay_e2e.py`(34초)·`execution_e2e.py`·`worker_recovery.py` 통과. 0012 내림·올림 확인.
+- E2E에서 찾아 고친 결함: `RETROSPECTIVE_HORIZON_DAYS`를 환경변수로 주면 core가 시작하지 못했다. 회귀 시험을 추가했다.
+- 확인하지 못한 것: 실제 AI의 답변 품질과 형식 준수율(U4). E2E에서 교훈 재확인은 사례 3건까지만 돌렸고, 20건 판정은 통합 시험에서 기준 건수를 줄여 확인했다.
+- 이후 사용자와 방향을 정했다: 실제 수집과 규칙 매매를 먼저 하고 AI 결제는 미룬다. USER_ACTIONS·NEXT_TASK·HANDOFF를 이 기준으로 고쳤다(문서만 변경, 시험 재실행 없음).
+- 남은 일: NEXT_TASK 1순위(공시 반응 규칙 전략). 사용자 요청으로 앱별로 나눠 커밋했다(푸시는 하지 않음).
+
+### 2026-12-23 — Claude Code (Windows) — 과거 재생 판단의 모의 체결, 비교에 AI 사용량 추가
+- 한 일(analytics): `replay_start`로 만드는 과거 재생 전용 모의 계좌. 가상 시계(`replay_clock`)가 앞으로만 움직이며 평일 20시(한국 시간)마다 대기 주문 체결 → 전략 실행 → 평가액 기록을 한다. `POST /api/v1/paper/accounts/{id}/advance`로 옮기고(한 번에 400일까지), 주문이 오면 그 시각까지 자동으로 옮긴다. 이미 지나간 장의 주문은 409로 거절한다. 일반 계좌와 목록·비교·정기 작업에서 분리된다. 마이그레이션 0018.
+- 한 일(core): replay 업무(`task_id`)에서 낸 판단은 가상 시각(`as_of`)의 시장 자료로 만들고, 가상 시각 + AI 업무 처리 시간으로 주문한다. 사후 평가는 가상 시각부터 세고, 집계는 `replay=true`로 따로 본다. execution 계좌에는 낼 수 없다. 마이그레이션 0011.
+- 한 일(core): `GET /api/v1/market/paper-comparison` — analytics 비교 결과에 계좌별 `ai_usage`(판단 수, 업무 수, 토큰)를 붙인다. 화면의 재생 판단에는 "과거 재생"과 가상 시각을 표시한다.
+- 테스트(Windows, 테스트 DB 연결): core 117 passed(통합 40은 DB 두 개로 나눠 실행), analytics 175 passed, web 5 passed와 빌드 성공, ruff 통과. 0011·0018 올리기·내리기 확인(0018은 재생 계좌가 있으면 내리기를 거부함).
+- 컨테이너 확인: 새 `infra/tests/replay_e2e.py`(32초)로 재생 이벤트 8건 → 업무 → 판단·검토 → 주문 → 체결(그날 시가 + 슬리피지) → 비교 → 사후 평가를 확인했다. `execution_e2e.py`(104초), `worker_recovery.py`(75초)도 다시 통과.
+- 측정: 전략 계좌의 시계를 약 1년 옮기는 데 9.7초(종목 1개, 이 PC). core의 호출 제한 시간(5초)보다 길 수 있으므로 긴 구간은 먼저 `advance`로 나눠 옮긴다.
+- 한계: 재생 판단도 사람이나 API가 제안·승인해야 한다(AI 응답을 자동으로 판단으로 바꾸지 않는다). 나중에 등록한 과거 배당은 재생에 반영되지 않는다. AI 모델이 이미 아는 과거 사실을 쓰는 문제는 막지 못한다. 토큰은 금액으로 바꾸지 않았고, 판단으로 이어지지 않은 업무·대화·회의의 토큰은 빠진다.
+
+### 2026-12-23 — Claude Code (Windows) — 판단 지연 반영(다음 장 시가 체결), 비교 그룹 평가
+- 한 일(analytics): 모의 주문에 `fill_timing=next_open`을 추가했다. `pending`으로 접수하고, 접수 뒤 처음 열린 장의 일봉이 수집되면 그 시가로 체결한다. 매도를 먼저 처리하고, 시가가 올라 현금이 모자라면 살 수 있는 만큼만 산다. 주문과 시가 사이에 분할이 있거나 14일 안에 일봉이 없으면 거절한다. 전략 계좌도 이 방식을 쓴다. 수동 API 주문의 기본값은 기존 `last_close`다.
+- 한 일(analytics): `GET /api/v1/paper/comparison` — 계좌의 `comparison_group`(quant, ai, quant_ai, ai_memory, ai_team)과 시장 지수를 모든 계좌에 기록이 있는 날짜로만 비교한다(수익률, 최대 하락률, 시장 초과, 거래 비용, 주문 당시 가격보다 불리하게 체결된 비율). 마이그레이션 0017.
+- 한 일(core): 모의 주문이 대기 중이면 판단을 `submitted`로 두고 worker가 1시간마다(판단 평가 주기와 같음) 같은 키로 결과를 확인한다. 조회 장애는 주문 실패로 기록하지 않는다. AI 업무 시작부터 주문까지 걸린 시간(`order_delay_seconds`)을 남긴다.
+- 고친 것(analytics): 성과 계산에서 분할과 체결의 순서를 처리 시각이 아니라 거래일로 정한다(정기 작업에서 순서가 뒤바뀔 수 있었다). 전략 실행의 평가액도 실행 기준 시각의 가격만 쓴다.
+- 테스트(Windows, 테스트 DB 연결): core 116 passed(통합 39는 DB 두 개로 나눠 실행), analytics 173 passed, web 5 passed와 빌드 성공, ruff 통과. 0017은 대기 주문이 있는 상태에서 올리기·내리기 확인. `worker_recovery.py`는 테스트 여러 개와 동시에 돌렸을 때 "core 업무 종료" 시간 초과로 한 번 실패했고, 단독 재실행은 통과했다(75초). Docker가 부하로 멈칫한 것으로 추정한다(확정하지 않음).
+- 확인하지 않은 것: 실제 일봉으로 하루를 넘기는 전체 흐름(접수 → 다음 날 수집 → 체결 → 판단 반영)은 컨테이너에서 확인하지 않았다(T47). execution은 이번에 바꾸지 않아 다시 돌리지 않았다.
+- 한계: 개장이 늦춰지는 날(수능일 등)은 구분하지 않는다. replay 업무의 판단을 과거 시점 모의 주문으로 연결하는 기능은 없다. AI 호출 비용은 비교에 들어 있지 않다. execution의 시뮬레이션 증권사는 여전히 최근 가격으로 바로 체결한다.
+
+### 2026-12-23 — Claude Code (Windows) — 부분 체결 시뮬레이션, 국내 주식 호가 단위
+- 한 일(execution): 시뮬레이션 증권사가 계좌·종목별로 하루 평균 거래량의 10%(`SIM_MAX_VOLUME_RATIO`)까지만 체결한다. 나머지는 대기하다가 거래소 현지 날짜가 바뀌면 만료되고 주문은 `cancelled`(체결 수량 유지)로 끝난다. 마이그레이션 0004.
+- 한 일(execution): 국내 주식 지정가가 호가 단위에 맞지 않으면 `invalid_tick`으로 거절한다. ETF·미국 종목과 종류를 모르는 종목에는 적용하지 않는다.
+- 한 일(analytics): 모의 계좌도 기준 일봉 거래량의 10%까지만 체결하고 나머지는 취소한다(`partially_filled`, `filled_quantity`, 마이그레이션 0016). 배당·분할·성과 계산은 체결 수량을 쓴다. 백테스트는 못 채운 수량을 다음 날 이어서 체결하고 `volume_limited_orders`를 기록한다. `costs.max_volume_ratio=null`이면 제한하지 않는다. Market Context에 `asset_type` 추가.
+- 한 일(core·web): 일부만 체결된 모의 계좌 주문을 실패가 아니라 실행된 판단으로 기록하고 체결 수량을 남긴다. 화면은 체결/주문 수량을 표시한다.
+- 테스트(Windows, 테스트 DB 연결): core 115 passed, analytics 168 passed, execution 71 passed, web 5 passed와 빌드 성공, ruff 통과. 0016은 기존 데이터가 있는 상태에서 올리기·내리기 확인. `execution_e2e.py`(124초, 호가 단위 포함), `worker_recovery.py`(76초) 통과.
+- 확인하지 않은 것: 부분 체결은 통합 테스트로만 확인했고 컨테이너 E2E에는 없다. 10% 가정의 타당성, ETF·ETN 호가 단위, 호가 단위 표의 현행 여부(정부 법령 안내 페이지 기준이며 거래소 규정 원문은 확인하지 못함).
+- 주의: 백테스트 기본값이 바뀌어, 거래가 적은 종목은 이전에 저장한 결과와 수치가 다를 수 있다(저장된 `costs`에 `max_volume_ratio`가 없으면 이전 방식).
+
+### 2026-12-23 — Claude Code (Windows) — 시장 상태·스크리닝, 시점별 기억, 선택 위험 한도
+- 방침: 사용자 지시로 모니터링·화면 작업은 보류하고 기능 개발을 먼저 한다.
+- 한 일(memory): 기억 검색에 `point_in_time` 추가. `as_of` 당시 등록돼 있던 기억을 그때의 상태로 찾는다(R7 해결). 기본값은 기존과 같다.
+- 한 일(analytics): `GET /api/v1/market-regime`(국내·미국 시장 ETF 기준 상승/하락/횡보/고변동성), `GET /api/v1/screener`(유동성·품질 제외 건수 포함), 단일 백테스트 지표 `by_regime`, Market Context 지표 `avg_volume_20`.
+- 한 일(core): 재현 업무의 기억 검색에 `point_in_time` 사용. CIO·시장 분석가 업무에 시장 상태를, "스크리닝"이라고 적힌 업무에 종목 후보를 붙인다.
+- 한 일(execution): 위험 정책의 선택 한도 `max_volume_ratio`(매수 수량/20일 평균 거래량), `max_total_loss`(평가손실 포함 총손실). 비우면 적용하지 않으며 값은 넣지 않았다. 마이그레이션 0003.
+- 테스트(Windows, 테스트 DB 연결): core 114 passed, analytics 165 passed, memory 56 passed·1 skipped(실제 ONNX 모델), execution 55 passed, ruff 통과. `execution_e2e.py`(114초)와 `worker_recovery.py`(77초) 통과(동시 실행).
+- 성능: 스크리닝 2,500종목×250일에서 약 2초(이 PC). core는 이 호출만 30초까지 기다린다.
+- 확인하지 않은 것: 실제 시세로 계산한 시장 상태·스크리닝(KIS 키 필요), 규칙 기준값의 타당성, ARM 서버 속도.
+
+### 2026-12-23 — Claude Code (Windows) — core 판단과 모의 주문 연결, 화면·경고 확인 (T39, T43 일부, T47)
+- 한 일(core): 판단 `mode=execution`과 `execution_account_id`, 상태 `submitted`·`shadowed`(마이그레이션 0010). 승인할 때 유효한 위험 정책 버전을 고정해 주문에 싣는다. `POST /api/v1/events`가 execution 이벤트도 받는다. 계좌가 차단되면 리스크 관리자 업무를 만든다. paper 흐름은 그대로다.
+- 한 일(execution): 주문이 끝나거나 계좌가 차단되면 이벤트를 만들고 `execution-outbox`가 core에 전달한다(마이그레이션 0002, 계약 `execution-event-v1`).
+- 한 일(web): 새 상태 표시. 휴대폰 폭에서 마지막 메뉴가 잘리던 문제와 막힌 링크가 링크처럼 보이던 문제를 고쳤다. 가짜 서버 포트를 `MOCK_PORT`로 바꿀 수 있다.
+- 한 일(모의 주문 화면): execution `GET /api/v1/accounts`, core `GET /api/v1/market/execution`(서비스가 꺼져 있으면 `available=false`), web "모의 주문" 화면(계좌·보유·차단 사유·주문·긴급 정지, 조회 전용).
+- 테스트: core 111 passed, execution 53 passed, web 5 passed와 빌드 성공, 수정한 Python 앱 ruff 통과. `execution_e2e.py` 통과(99초, core 연동과 core가 멈춘 동안의 결과 이벤트 재전달 포함), infra 단위 테스트 7 passed, `worker_recovery.py` 통과(76초).
+- 격리 환경 확인: execution 토큰 교체(core·execution 재시작, 이전 토큰 거부), execution 지표 수집, QueueStalled 경고 발생과 해소. 첫 실행은 확인 스크립트가 경고 라벨을 잘못 읽어 실패했고, 스크립트를 고쳐 다시 실행해 통과했다(경고 규칙은 바꾸지 않음).
+- 확인하지 않은 것: 어두운 모드 화면과 모의 주문 화면의 모습(캡처 시간 초과. 모의 주문 화면은 표시 내용·가로 넘침·콘솔 오류만 넓은 폭에서 확인), 실제 core에 연결한 화면.
+
+### 2026-12-23 — Claude Code (Windows) — frontier-execution(모의 전용), 문서 임베딩 지연 등록
+- 한 일(execution): 새 서비스와 DB(마이그레이션 0001). 주문 의도 접수, 위험 규칙, 시뮬레이션 증권사, 전송 worker, 계좌 대조·차단, 긴급 정지, 수정 불가 감사 기록. Compose `execution` 프로필로만 켜지므로 기존 스택은 그대로다. bootstrap·토큰 교체·백업·복원·모니터링에 반영했다.
+- 한 일(memory): `POST /documents?defer_embedding=true`(202)와 앱 안의 임베딩 보조 스레드, 단건 조회 `pending_chunks`, 마이그레이션 0004. 기본 동작은 그대로다.
+- 한 일(운영): 백업·복원의 행 수 집계를 DB당 조회 1번으로 바꿨다. 재시작은 컨테이너가 있는 서비스만 대상으로 한다(하나라도 없으면 전부 안 켜지던 문제).
+- 발견해 고친 것: 계좌 대조가 계좌를 잠근 채 증권사 잔고를 조회해, 증권사가 느리면 주문 접수도 멈췄다. 조회를 잠금 밖으로 옮기고 회귀 테스트를 추가했다.
+- 테스트: execution 51 passed, memory 55 passed·1 skipped(실제 모델 평가), 운영 스크립트 7 passed, 수정한 두 앱 ruff 통과. `infra/tests/execution_e2e.py` 통과(82초, 강제 종료 복구와 백업·복원 포함). `infra/tests/worker_recovery.py` 통과(77초). 모니터링 설정은 vmagent·vmalert의 dry-run으로 문법만 확인.
+- 실행하지 않은 것: core·analytics는 코드 변경이 없어 전체 테스트를 다시 돌리지 않음. 토큰 교체의 실제 실행, Restic 보관, execution ARM64 빌드, 실제 ONNX 모델로 하는 임베딩 채우기.
+- 다음: core 판단을 execution 주문 의도로 연결(NEXT_TASK 1순위).
+
+### 2026-12-23 — Claude Code (Windows) — core 휴장일 처리, 실제 PDF·기억 승인 검증 (T25, T27)
+- 변경: analytics `GET /api/v1/market-calendar/{calendar}/{day}`(`api/market_calendar.py`), core 일정의 `calendar`(마이그레이션 `0009`, `PATCH /schedules/{id}`)와 실행 시각의 거래일 확인, 두 앱 OpenAPI v1. memory `embeddings/onnx.py`는 묶음 추론을 하나씩으로 변경.
+- 테스트(전용 DB): core **99 passed**, analytics **159 passed**, memory **54 passed**(실제 ONNX 모델 포함), 세 앱 ruff 통과. `worker_recovery.py` 재실행 통과(75초).
+- 격리 Compose E2E(임시 스크립트, tmpfs DB): 한글날 회차는 업무 0건, 거래일 회차는 1건, analytics를 끄면 경고를 남기고 업무 생성. general 후보는 검증 업무 1건 생성 → risk-manager 승인 200 → verified·상태 이력·검색 반영.
+- 실제 PDF: 한국은행 2026년 11월 생산자물가 보도자료(22쪽, 47청크)와 2026년 12월 금융안정보고서(172쪽, 491청크)를 등록했다. "부동산 PF 부실 위험", "자영업자 대출 연체율", "가계부채 증가" 질의에서 관련 부분이 상위 3건에 나왔다. 5개 질의를 눈으로 본 결과이며 품질 평가는 아니다. 실제 스캔 PDF의 거절은 확인하지 않았다. PDF는 저장소에 넣지 않았다.
+- 성능: 금융안정보고서 청크 80개에서 묶음 16은 12.8~14.3초, 하나씩은 8.4~8.6초(2스레드, 각 2회), 벡터 코사인 1.0. 전체 172쪽 재측정은 하지 않았다.
+
+### 2026-12-23 — Claude Code (Windows) — 거래소 달력 도입
+- 목표: 휴장일에도 정기 작업이 실행되는 문제(R32)를 줄이고, 실제 일봉 수집의 거래일 누락을 자동으로 찾는다.
+- 변경 파일(analytics): `instruments/calendar.py`(신규), `jobs/schedules.py`, `api/{schemas,job_schedules}.py`, `collectors/batch.py`, 마이그레이션 `0015`, OpenAPI v1(`calendar` 선택 항목 추가, 기존 요청 호환), `exchange-calendars==4.13.4`, 테스트.
+- 결과: 테스트 DB 연결 analytics **158 passed**, core 계약 테스트 4 passed, ruff 통과, `alembic upgrade 0014:0015 --sql` 정상. `python infra/tests/worker_recovery.py`를 새 이미지로 재실행해 통과(74초).
+- 측정(amd64 컨테이너, 1회): 이미지 385MB → 718MB(pandas·numpy). worker RSS는 달력을 처음 쓸 때 73 → 125MiB, 첫 호출 1.7초. API는 실제로 쓸 때만 불러온다. ARM64 휠은 uv.lock에서 확인했고 ARM64 이미지는 빌드하지 않았다.
+- 휴장일 목록은 라이브러리 값이며 거래소 공지와 대조하지 않았다. 정기 일정은 여전히 하나도 켜져 있지 않다.
+
+### 2026-12-23 — Claude Code (Windows) — worker 강제 종료 복구 검증 (T18, T29)
+- 이어받음: 잠금이 Codex `IN_PROGRESS`로 남아 있었다. 커밋 `a2b7b05`에 임대 소유권 코드(core `tasks/service.py`·`worker.py`, analytics `jobs/service.py`)는 있었고 전용 테스트·강제 종료 검증·기록이 없었다. 코드를 검토해 그대로 두고 나머지를 채웠다.
+- 변경 파일: core `tests/integration/test_tasks_api.py`(3건), analytics `tests/integration/test_jobs_api.py`(1건), `infra/tests/{worker_recovery.py,compose.recovery.yaml}`(신규), 문서. 앱 코드 변경 없음.
+- 결과(전용 테스트 DB 연결): core **96 passed**, analytics **145 passed**, ruff 통과, `python -m unittest discover -s infra/tests` 7건 통과.
+- `python infra/tests/worker_recovery.py` 통과(75초, 이미지 빌드 제외). worker가 테이블 잠금을 기다리는 동안 `docker compose kill`로 종료했다. core: 임대(35초) 만료 뒤 재실행 성공·시도 2회·학습 후보 1건, 시도 1회짜리는 failed. analytics: 임대를 20초로 줄여 실행, walk_forward는 재실행 성공·결과 1건, replay는 재실행 없이 failed·발행 0건.
+- 확인하지 않은 것: 결과를 DB에 저장한 직후 작업 완료를 기록하기 전에 죽는 경우(R44). memory·frontier-web은 변경이 없어 테스트하지 않았다.
+- 환경: 이 PC에는 외부 공급자 키가 없다(내부용 값만 있음). Docker Desktop을 켜자 기존 통합 스택이 자동으로 올라왔다. 이 스택의 analytics DB는 마이그레이션 `0011`인데 bind mount된 코드는 그보다 새 스키마(현재 `0015`)를 기대한다. 데이터를 건드리지 않으려고 그대로 두었으며, 쓰기 전에 README의 Windows `up -d --build` 명령으로 올려야 한다.
 
 ### 2026-12-22 — Codex (Mac) — 토큰 교체·첫 기동 복구·사용자 설정 인수인계
 - 서비스 토큰 교체 스크립트 및 `make rotate-token`을 추가했다. Compose에서 수신자와 호출자를 찾아 관련 컨테이너만 갱신하고, 중지 상태 유지·새 토큰 인증·이전 토큰 거부·실패 시 이전 환경 파일 복구를 검증한다. 격리 프로젝트의 테스트 토큰 3개로 확인했다.
