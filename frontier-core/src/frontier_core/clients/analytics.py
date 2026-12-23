@@ -5,6 +5,7 @@
 """
 
 import uuid
+from datetime import date
 from typing import Any
 
 import httpx
@@ -76,11 +77,47 @@ class AnalyticsClient:
             params["as_of"] = as_of
         return await self._call("GET", f"/api/v1/instruments/{instrument_id}/context", request_id, params=params)
 
+    async def is_session(self, calendar: str, day: date) -> bool:
+        """거래소 현지 날짜가 거래일인지."""
+        return (await self.get(f"/api/v1/market-calendar/{calendar}/{day.isoformat()}"))["is_session"]
+
     async def macro(
         self, as_of: str | None = None, include_synthetic: bool = False, request_id: str | None = None
     ) -> list[dict[str, Any]]:
         params = {"include_synthetic": str(include_synthetic).lower(), **({"as_of": as_of} if as_of else {})}
         return await self.get("/api/v1/macro", request_id, params)
+
+    async def market_regime(
+        self, as_of: str | None = None, include_synthetic: bool = False, request_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        params = {"include_synthetic": str(include_synthetic).lower(), **({"as_of": as_of} if as_of else {})}
+        return await self.get("/api/v1/market-regime", request_id, params)
+
+    async def screener(
+        self, currency: str, limit: int, as_of: str | None = None, include_synthetic: bool = False, request_id: str | None = None
+    ) -> dict[str, Any]:
+        params = {"currency": currency, "limit": limit, "include_synthetic": str(include_synthetic).lower(),
+                  **({"as_of": as_of} if as_of else {})}
+        # 전체 종목의 일봉을 읽어 계산하므로 다른 조회보다 오래 기다린다
+        return await self._call("GET", "/api/v1/screener", request_id, params=params, timeout=30)
+
+    async def paper_account(self, account_id: str, request_id: str | None = None) -> dict[str, Any]:
+        return await self._call("GET", f"/api/v1/paper/accounts/{account_id}", request_id)
+
+    async def paper_orders(self, account_id: str, request_id: str | None = None) -> list[dict[str, Any]]:
+        return await self._call("GET", f"/api/v1/paper/accounts/{account_id}/orders", request_id, params={"limit": 100})
+
+    async def advance_replay(self, account_id: str, to: str, request_id: str | None = None) -> dict[str, Any]:
+        """재생 계좌의 가상 시계를 옮기고 그 시점의 계좌 상태를 받는다. 이미 지났으면 그대로다."""
+        return await self._call("POST", f"/api/v1/paper/accounts/{account_id}/advance", request_id, json={"to": to})
+
+    async def news(
+        self, instrument_id: str, as_of: str | None = None, include_synthetic: bool = False, limit: int = 50,
+        request_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        params = {"instrument_id": instrument_id, "limit": limit, "include_synthetic": str(include_synthetic).lower(),
+                  **({"as_of": as_of} if as_of else {})}
+        return await self._call("GET", "/api/v1/news", request_id, params=params)
 
     async def place_paper_order(
         self,
@@ -91,6 +128,7 @@ class AnalyticsClient:
         idempotency_key: str,
         client_ref: str | None = None,
         request_id: str | None = None,
+        as_of: str | None = None,
     ) -> dict[str, Any]:
         body = {
             "account_id": account_id,
@@ -98,6 +136,10 @@ class AnalyticsClient:
             "side": side,
             "quantity": quantity,
             "client_ref": client_ref,
+            # 판단에 쓴 종가가 아니라 주문 뒤 처음 열리는 장의 시가로 체결한다
+            "fill_timing": "next_open",
+            # 과거 재생 판단은 재생 계좌의 가상 시각으로 주문한다
+            **({"as_of": as_of} if as_of else {}),
         }
         return await self._call(
             "POST", "/api/v1/paper/orders", request_id, json=body, headers={"Idempotency-Key": idempotency_key}

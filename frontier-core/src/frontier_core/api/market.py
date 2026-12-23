@@ -1,22 +1,27 @@
-"""CEO 화면용 조회 대행: analytics의 모의 계좌·평가액·주문·뉴스·작업 목록(`GET /api/v1/market/...`)과 서비스 상태(`GET /api/v1/system`).
+"""CEO 화면용 조회 대행: analytics의 모의 계좌·평가액·주문·비교 그룹 평가(AI 사용량 포함)·뉴스·작업 목록, execution의 모의 주문 현황(`GET /api/v1/market/...`)과 서비스 상태(`GET /api/v1/system`).
 
 브라우저는 core만 호출한다. 응답은 analytics 계약(contracts/openapi-v1.json)의 형식을 그대로 전달한다.
 """
 
 import asyncio
+import logging
 import uuid
-from typing import Annotated, Any
+from datetime import date
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
-from frontier_core.api.deps import RequestIdDep, SettingsDep
+from frontier_core.api.deps import RequestIdDep, SessionDep, SettingsDep
 from frontier_core.clients.analytics import AnalyticsClientError
+from frontier_core.clients.execution import ExecutionClientError
 from frontier_core.db import _session_factory
+from frontier_core.evaluation.usage import by_account
 from frontier_core.errors import NotFound, UpstreamError, to_http
 from frontier_core.tasks.models import Task
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["market"])
 Limit = Annotated[int, Query(ge=1, le=200)]
 
@@ -28,6 +33,13 @@ class SystemOut(BaseModel):
     services: dict[str, bool]
     # 업무 상태 → 건수. DB를 읽지 못하면 비어 있다
     tasks: dict[str, int]
+
+
+class ExecutionOverview(BaseModel):
+    available: bool
+    kill_switch: dict[str, Any] | None = None
+    accounts: list[dict[str, Any]] = []
+    orders: list[dict[str, Any]] = []
 
 
 async def _fetch(request: Request, request_id: str, path: str, **params: Any) -> Any:
@@ -54,6 +66,23 @@ async def orders(account_id: uuid.UUID, request: Request, request_id: RequestIdD
     return await _fetch(request, request_id, f"/api/v1/paper/accounts/{account_id}/orders", limit=limit)
 
 
+@router.get("/market/paper-comparison", response_model=dict[str, Any])
+async def paper_comparison(
+    request: Request, request_id: RequestIdDep, session: SessionDep, currency: Literal["KRW", "USD"] = "KRW",
+    account_id: Annotated[list[uuid.UUID] | None, Query(max_length=20)] = None, replay: bool = False,
+    include_synthetic: bool = False,
+):
+    """analytics의 비교 그룹 평가에 계좌별 AI 사용량(ai_usage: 판단 수, 업무 수, 토큰)을 붙인다."""
+    body = await _fetch(
+        request, request_id, "/api/v1/paper/comparison", currency=currency, replay=str(replay).lower(),
+        include_synthetic=str(include_synthetic).lower(), **({"account_id": [str(i) for i in account_id]} if account_id else {}))
+    if body["accounts"]:
+        usage = await by_account(session, [a["account_id"] for a in body["accounts"]],
+                                 date.fromisoformat(body["start"]), date.fromisoformat(body["end"]))
+        body["accounts"] = [{**a, "ai_usage": usage[a["account_id"]]} for a in body["accounts"]]
+    return body
+
+
 @router.get("/market/news", response_model=list[dict[str, Any]])
 async def news(request: Request, request_id: RequestIdDep, settings: SettingsDep, limit: Limit = 50):
     return await _fetch(request, request_id, "/api/v1/news", limit=limit,
@@ -63,6 +92,19 @@ async def news(request: Request, request_id: RequestIdDep, settings: SettingsDep
 @router.get("/market/jobs", response_model=list[dict[str, Any]])
 async def jobs(request: Request, request_id: RequestIdDep, limit: Limit = 50):
     return await _fetch(request, request_id, "/api/v1/jobs", limit=limit)
+
+
+@router.get("/market/execution", response_model=ExecutionOverview)
+async def execution(request: Request, request_id: RequestIdDep, limit: Limit = 50):
+    """모의 주문 서비스 현황. 선택 서비스이므로 설정하지 않았거나 응답이 없으면 available=false로 답한다."""
+    client = getattr(request.app.state, "execution_client", None)
+    if client is None:
+        return ExecutionOverview(available=False)
+    try:
+        return ExecutionOverview(available=True, **await client.overview(limit, request_id))
+    except ExecutionClientError as exc:
+        logger.warning("execution overview unavailable: %s", exc)
+        return ExecutionOverview(available=False)
 
 
 async def _task_counts() -> dict[str, int]:

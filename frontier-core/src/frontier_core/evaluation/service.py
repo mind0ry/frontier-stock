@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,7 +43,7 @@ async def _market(
     if benchmark is None or base.synthetic:
         return {}
     try:
-        start = await analytics.market_context(benchmark, as_of=decision.created_at.isoformat(), include_synthetic=False)
+        start = await analytics.market_context(benchmark, as_of=(decision.as_of or decision.created_at).isoformat(), include_synthetic=False)
         end = await analytics.market_context(benchmark, as_of=target.isoformat(), include_synthetic=False)
     except AnalyticsClientError as exc:
         if exc.status_code != 404:
@@ -87,17 +87,19 @@ async def evaluate_due(
 ) -> dict[str, int]:
     """기간이 지났고 아직 평가하지 않은 판단을 평가한다. 반환: 결과별 건수."""
     now = now or datetime.now(timezone.utc)
+    # 과거 재생 판단은 가상 시각부터 기간을 센다
+    decided_at = func.coalesce(Decision.as_of, Decision.created_at)
     counts = {"evaluated": 0, "no_data": 0, "pending": 0}
     for horizon in horizons:
         done = exists().where(DecisionEvaluation.decision_id == Decision.id, DecisionEvaluation.horizon_days == horizon)
         decisions = (await session.scalars(
             select(Decision)
-            .where(Decision.created_at <= now - timedelta(days=horizon), ~done)
-            .order_by(Decision.created_at)
+            .where(decided_at <= now - timedelta(days=horizon), ~done)
+            .order_by(decided_at)
             .limit(limit)
         )).all()
         for decision in decisions:
-            target = decision.created_at + timedelta(days=horizon)
+            target = (decision.as_of or decision.created_at) + timedelta(days=horizon)
             try:
                 values = await _outcome(analytics, decision, target, allow_synthetic, now)
             except AnalyticsClientError as exc:
@@ -128,13 +130,18 @@ async def list_evaluations(
     return list(await session.scalars(query))
 
 
-async def summary(session: AsyncSession, include_synthetic: bool = False) -> dict[str, list[dict[str, Any]]]:
-    """직원·검토자별 집계. 합성(가짜) 데이터로 평가한 것은 기본으로 제외한다."""
+async def summary(session: AsyncSession, include_synthetic: bool = False, replay: bool = False,
+                  reference: bool = False) -> dict[str, list[dict[str, Any]]]:
+    """직원·검토자별 집계. 합성(가짜) 데이터로 평가한 것은 기본으로 제외하고, 과거 재생 판단은 실시간 판단과 따로 집계한다.
+    재생 판단은 기본으로 모델 학습 종료일 뒤의 것만 센다. reference=True면 결과를 이미 알았을 수 있는 참고용 판단만 센다."""
     query = (
         select(Decision, DecisionEvaluation)
         .join(DecisionEvaluation, DecisionEvaluation.decision_id == Decision.id)
-        .where(DecisionEvaluation.status == "evaluated")
+        .where(DecisionEvaluation.status == "evaluated",
+               Decision.as_of.is_not(None) if replay else Decision.as_of.is_(None))
     )
+    if replay:
+        query = query.where(Decision.knowledge != "after_cutoff" if reference else Decision.knowledge == "after_cutoff")
     if not include_synthetic:
         query = query.where(DecisionEvaluation.synthetic.is_(False))
     return summarize(

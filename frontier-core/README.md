@@ -1,6 +1,6 @@
 # frontier-core
 
-AI 직원 및 업무 조정. 직원 5명·대화·업무 큐·worker·정기 일정·이벤트 수신·투자 판단(paper 전용) 구현됨(검증 대기). 실제 AI 호출·실제 주문 없음.
+AI 직원 및 업무 조정. 직원 5명·대화·업무 큐·worker·정기 일정·이벤트 수신·투자 판단(paper·execution 모의 계좌) 구현됨(검증 대기). 실제 AI 호출·실제 주문 없음.
 
 ## API (계약: contracts/openapi-v1.json)
 - `GET /api/v1/employees`, `GET /api/v1/employees/{id}` — AI 직원 5명 (cio, market-analyst, company-analyst, risk-manager, strategy-researcher)
@@ -10,7 +10,12 @@ AI 직원 및 업무 조정. 직원 5명·대화·업무 큐·worker·정기 일
 - `POST/GET /api/v1/tasks`, `GET /api/v1/tasks/{id}`, `POST /api/v1/tasks/{id}/cancel` — 업무 큐 (`Idempotency-Key`, `dedupe_key`)
 - `GET /api/v1/schedules`, `PATCH /api/v1/schedules/{id}` — 정기 업무 (기본 비활성)
 - `POST /api/v1/events` — analytics 시장 이벤트 수신 (event_id 중복 제거 → 업무 생성)
-- `POST/GET /api/v1/decisions`, `GET /{id}`, `POST /{id}/review`, `POST /{id}/execute` — 투자 판단 → 독립 리스크 검토 → 모의 주문
+- `POST/GET /api/v1/decisions`, `GET /{id}`, `POST /{id}/review`, `POST /{id}/execute` — 투자 판단 → 독립 리스크 검토 → 모의 주문. `mode=execution`이면 frontier-execution에 주문 의도를 보내고 결과는 이벤트로 받는다
+- `POST /api/v1/tasks`의 `kind=decision` + `decision {instrument_id, paper_account_id}` — AI 답변을 검증해 투자 판단 제안으로 저장
+- `GET /api/v1/decisions/routes`, `PUT /routes/{account_id}` — 이벤트 분석을 이 모의 계좌의 판단으로 이어 간다(`auto_execute`는 재생 계좌만)
+- `GET /api/v1/learning/lessons` — 복기에서 나온 교훈과 다른 기간에서 재확인한 결과
+- `GET /api/v1/market/paper-comparison` — 비교 그룹 평가에 계좌별 AI 토큰 사용량을 붙여 준다(`replay=true`면 과거 재생 계좌)
+- `GET /api/v1/market/execution` — CEO 화면용 모의 주문 현황(계좌·주문·긴급 정지). execution이 꺼져 있으면 `available=false`
 - `GET /api/v1/learning/outbox/stats` — 업무 결과 → memory 기억 후보 전달 상태
 - `GET /api/v1/learning/candidates`, `POST /api/v1/learning/candidates/{memory_id}/approve|reject` — 기억 후보 검증 (CEO·risk-manager, dev 승격 금지)
 - `/health`, `/ready`, `/metrics`, `/api/v1/status`

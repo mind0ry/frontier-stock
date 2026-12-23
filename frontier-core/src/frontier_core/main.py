@@ -1,4 +1,4 @@
-"""FastAPI 앱 진입점: 수명 주기(memory·analytics 클라이언트 생성·종료), 내부 토큰 인증, 관측성(요청 ID·JSON 로그·/metrics), /health·/ready·/api/v1/status, 직원·대화·업무·이벤트·투자 판단·학습·회의·정책·판단 평가·CEO 화면(로그인·조회 대행) 라우터 등록."""
+"""FastAPI 앱 진입점: 수명 주기(memory·analytics·execution 클라이언트 생성·종료), 내부 토큰 인증, 관측성(요청 ID·JSON 로그·/metrics), /health·/ready·/api/v1/status, 직원·대화·업무·이벤트·투자 판단·학습·회의·정책·판단 평가·CEO 화면(로그인·조회 대행) 라우터 등록."""
 
 from contextlib import asynccontextmanager
 
@@ -17,6 +17,7 @@ from frontier_core.api.policies import router as policies_router
 from frontier_core.api.session import router as session_router
 from frontier_core.api.tasks import router as tasks_router
 from frontier_core.clients.analytics import AnalyticsClient
+from frontier_core.clients.execution import ExecutionClient
 from frontier_core.clients.memory import MemoryClient
 from frontier_core.config import get_settings
 from frontier_core.db import get_engine
@@ -34,7 +35,12 @@ async def lifespan(app: FastAPI):
     app.state.analytics_client = AnalyticsClient(
         settings.analytics_url, settings.http_timeout_seconds, token=settings.analytics_api_token
     )
+    app.state.execution_client = ExecutionClient(
+        settings.execution_url, settings.http_timeout_seconds, token=settings.execution_api_token
+    ) if settings.execution_url else None
     yield
+    if app.state.execution_client is not None:
+        await app.state.execution_client.aclose()
     await app.state.memory_client.aclose()
     await app.state.analytics_client.aclose()
 

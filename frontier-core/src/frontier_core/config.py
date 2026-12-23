@@ -1,5 +1,6 @@
 """환경변수 기반 설정: DB URL, AI 공급자, 연동 서비스 URL, worker·일정, 이벤트 처리, 실거래 차단 플래그."""
 
+from datetime import date
 from functools import lru_cache
 from typing import Literal
 
@@ -27,6 +28,9 @@ class Settings(BaseSettings):
     ai_provider: Literal["mock"] = "mock"
     memory_url: str = "http://memory:8000"
     analytics_url: str = "http://analytics:8000"
+    # 모의 주문 서비스(선택). 주소가 비어 있으면 execution 모드 판단을 승인·실행할 수 없다
+    execution_url: str = ""
+    execution_api_token: str = ""
     http_timeout_seconds: float = 5.0
     # 대화 컨텍스트에 넣을 최근 메시지 수 (L1 계층).
     context_recent_messages: int = 20
@@ -53,9 +57,20 @@ class Settings(BaseSettings):
     task_relation_context_limit: int = 10
     # 업무에 적힌 종목 중 시세·재무를 참고 자료로 붙일 최대 종목 수 (0이면 끔)
     task_market_context_limit: int = 3
-    # 기간이 지난 투자 판단 평가 주기(초). 0이면 worker가 실행하지 않는다.
+    # 기간이 지난 투자 판단 평가와 대기 중인 모의 주문 확인 주기(초). 0이면 worker가 실행하지 않는다.
     decision_evaluation_interval_seconds: int = 3600
+    # 모델 이름 → 학습 종료일. 과거 재생 판단이 종료일 이전이면 참고용으로 표시한다 (예: {"model-a": "2026-03-31"})
+    ai_model_cutoffs: dict[str, date] = {}
+    # 판단을 며칠 뒤 결과로 복기할지. 평가 기간(7·30) 중 하나, 0이면 복기하지 않는다
+    retrospective_horizon_days: int = 30
     live_trading_enabled: bool = False
+
+    @field_validator("retrospective_horizon_days")
+    @classmethod
+    def _horizon_must_be_evaluated(cls, value: int) -> int:
+        if value not in (0, 7, 30):
+            raise ValueError("RETROSPECTIVE_HORIZON_DAYS must be 0, 7 or 30")
+        return value
 
     @field_validator("live_trading_enabled")
     @classmethod

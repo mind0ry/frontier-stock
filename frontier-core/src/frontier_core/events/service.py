@@ -1,5 +1,6 @@
 """이벤트 처리: 수신함에 저장(중복이면 기존 기록 반환) → 처리 규칙에 따라 담당 직원 업무 생성.
 
+execution 이벤트(주문 결과·계좌 차단)는 execution.py가 처리한다.
 replay 이벤트(mode=replay)는 업무를 run_mode=replay, as_of=가상 시각으로 만든다(설정으로 끌 수 있음).
 
 규칙(초기): price_jump·volume_spike → 시장 분석가 분석 업무(우선순위 7), disclosure → 기업 분석가, news → 시장 분석가. 합성 데이터 이벤트는 설정에 따라 무시한다.
@@ -11,8 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from frontier_core.context.builder import reference_block
 from frontier_core.errors import Conflict
+from frontier_core.events import execution
 from frontier_core.events.models import InboundEvent
-from frontier_core.events.schemas import MarketEventIn
+from frontier_core.events.schemas import ExecutionEventIn, MarketEventIn
 from frontier_core.tasks.schemas import TaskCreate
 from frontier_core.tasks.service import create_task
 
@@ -58,13 +60,33 @@ def task_for_event(event: MarketEventIn) -> TaskCreate | None:
 
 
 async def receive_event(
-    session: AsyncSession, event: MarketEventIn, process_synthetic: bool, process_replay: bool = True
+    session: AsyncSession, event: MarketEventIn | ExecutionEventIn, process_synthetic: bool, process_replay: bool = True
 ) -> tuple[InboundEvent, bool]:
     """반환: (수신 기록, 중복 여부)."""
     existing = await session.get(InboundEvent, event.event_id)
     if existing is not None:
         return existing, True
+    if isinstance(event, ExecutionEventIn):
+        record = await execution.handle(session, event)
+    else:
+        record = await _handle_market(session, event, process_synthetic, process_replay)
+    session.add(record)
+    try:
+        await session.commit()
+    except IntegrityError:
+        # 동시에 같은 이벤트가 들어온 경우
+        await session.rollback()
+        existing = await session.get(InboundEvent, event.event_id)
+        if existing is None:
+            raise
+        return existing, True
+    await session.refresh(record)
+    return record, False
 
+
+async def _handle_market(
+    session: AsyncSession, event: MarketEventIn, process_synthetic: bool, process_replay: bool
+) -> InboundEvent:
     record = InboundEvent(
         event_id=event.event_id,
         source_service=event.source_service,
@@ -103,15 +125,4 @@ async def receive_event(
         except Conflict as exc:
             # 대기 상한 초과 등: 이벤트는 기록하고 업무는 만들지 않는다.
             record.disposition = f"task_rejected: {exc.message}"[:30]
-    session.add(record)
-    try:
-        await session.commit()
-    except IntegrityError:
-        # 동시에 같은 이벤트가 들어온 경우
-        await session.rollback()
-        existing = await session.get(InboundEvent, event.event_id)
-        if existing is None:
-            raise
-        return existing, True
-    await session.refresh(record)
-    return record, False
+    return record

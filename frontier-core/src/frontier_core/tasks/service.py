@@ -6,19 +6,32 @@
 
 import hashlib
 import json
+import logging
 import uuid
-from collections.abc import Callable
-from datetime import datetime, timezone
+from collections.abc import Awaitable, Callable
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from frontier_core.employees.service import get_active_employee
-from frontier_core.errors import Conflict, NotFound
+from frontier_core.clients.analytics import AnalyticsClientError
+from frontier_core.employees.service import get_active_employee, has_permission
+from frontier_core.errors import Conflict, DomainError, NotFound
 from frontier_core.tasks.models import Schedule, Task
-from frontier_core.tasks.rules import MAX_QUEUED_PER_EMPLOYEE, MAX_TASK_DEPTH, next_run_at, retry_delay
+from frontier_core.tasks.rules import (
+    CALENDAR_TIMEZONE,
+    MAX_QUEUED_PER_EMPLOYEE,
+    MAX_TASK_DEPTH,
+    next_run_at,
+    retry_delay,
+)
 from frontier_core.tasks.schemas import ScheduleUpdate, TaskCreate
+
+logger = logging.getLogger(__name__)
+# (달력, 현지 날짜) → 거래일 여부
+SessionCheck = Callable[[str, date], Awaitable[bool]]
 
 # 임대 시간 = 업무 타임아웃 + 여유
 LEASE_GRACE_SECONDS = 30
@@ -29,7 +42,11 @@ def _now() -> datetime:
 
 
 def request_fingerprint(data: TaskCreate) -> str:
-    payload = json.dumps(data.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
+    body = data.model_dump(mode="json")
+    if body["decision"] is None:
+        # 이 필드가 생기기 전에 저장된 요청과 지문이 같도록 뺀다
+        del body["decision"]
+    payload = json.dumps(body, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
@@ -49,8 +66,11 @@ async def create_task(
     commit: bool = True,
     run_mode: str = "normal",
     as_of: datetime | None = None,
+    kind: str | None = None,
+    params: dict | None = None,
 ) -> tuple[Task, bool]:
-    """반환: (업무, 새로 생성 여부). dedupe_key·idempotency_key가 이미 있으면 기존 업무를 돌려준다."""
+    """반환: (업무, 새로 생성 여부). dedupe_key·idempotency_key가 이미 있으면 기존 업무를 돌려준다.
+    kind·params는 시스템이 만드는 업무(복기·교훈 재확인)에만 준다."""
     fingerprint = request_fingerprint(data)
     if (existing := await _by_key(session, Task.idempotency_key, idempotency_key)) is not None:
         if existing.result_meta.get("request_hash") != fingerprint:
@@ -59,7 +79,9 @@ async def create_task(
     if (existing := await _by_key(session, Task.dedupe_key, data.dedupe_key)) is not None:
         return existing, False
 
-    await get_active_employee(session, data.employee_id)
+    employee = await get_active_employee(session, data.employee_id)
+    if data.kind == "decision" and not has_permission(employee, "decision:propose"):
+        raise Conflict(f"{data.employee_id} cannot propose decisions")
     depth = 0
     if data.parent_id is not None:
         parent = await session.get(Task, data.parent_id)
@@ -77,7 +99,8 @@ async def create_task(
     task = Task(
         id=uuid.uuid4(),
         employee_id=data.employee_id,
-        kind=data.kind,
+        kind=kind or data.kind,
+        params=params or (data.decision.model_dump(mode="json") if data.decision else {}),
         title=data.title,
         instruction=data.instruction,
         priority=data.priority,
@@ -218,7 +241,7 @@ async def complete_task(
     result: str,
     meta: dict,
     tokens: int,
-    on_success: Callable[[Task], None] | None = None,
+    on_success: Callable[[Task], Awaitable[None] | None] | None = None,
 ) -> Task | None:
     """임대가 유효하면 결과를 저장한다. on_success는 같은 트랜잭션에서 호출한다."""
     task = await _lock_owned_task(session, task)
@@ -240,22 +263,27 @@ async def complete_task(
         task.result = result
         task.error = None
         if on_success is not None:
-            on_success(task)
+            pending = on_success(task)
+            if pending is not None:
+                await pending
     await session.commit()
     return task
 
 
-async def fail_or_retry(session: AsyncSession, task: Task, error: str, final: bool = False) -> Task | None:
-    """final=True면 재시도 없이 바로 실패 처리한다 (재시도해도 소용없는 오류)."""
+async def fail_or_retry(session: AsyncSession, task: Task, error: str, final: bool = False, tokens: int = 0,
+                        meta: dict | None = None) -> Task | None:
+    """final=True면 재시도 없이 바로 실패 처리한다 (재시도해도 소용없는 오류). 답변을 버렸어도 쓴 토큰은 센다."""
     task = await _lock_owned_task(session, task)
     if task is None:
         return None
     _release(task)
     task.error = error
+    task.tokens_used += tokens
+    task.result_meta = {**task.result_meta, **(meta or {})}
     if task.cancel_requested:
         task.status = "cancelled"
         task.finished_at = _now()
-    elif final or task.attempts >= task.max_attempts:
+    elif final or task.attempts >= task.max_attempts or task.tokens_used >= task.token_limit:
         task.status = "failed"
         task.finished_at = _now()
     else:
@@ -280,6 +308,10 @@ async def update_schedule(session: AsyncSession, schedule_id: str, data: Schedul
         schedule.weekdays = sorted(set(data.weekdays))
     if data.local_time is not None:
         schedule.local_time = data.local_time
+    if "calendar" in data.model_fields_set:
+        if data.calendar and schedule.timezone != CALENDAR_TIMEZONE[data.calendar]:
+            raise DomainError(f"calendar {data.calendar} requires timezone {CALENDAR_TIMEZONE[data.calendar]}")
+        schedule.calendar = data.calendar
     if data.enabled is not None:
         schedule.enabled = data.enabled
     schedule.next_run_at = (
@@ -290,8 +322,22 @@ async def update_schedule(session: AsyncSession, schedule_id: str, data: Schedul
     return schedule
 
 
-async def run_due_schedules(session: AsyncSession, now: datetime | None = None) -> int:
-    """활성 일정 중 시각이 된 것마다 업무를 만든다. 반환: 새로 만든 업무 수. 놓친 회차는 한 번만 실행한다."""
+async def _is_holiday(schedule: Schedule, due: datetime, is_session: SessionCheck | None) -> bool:
+    """휴장일이면 True. 확인하지 못하면 업무를 빠뜨리지 않도록 거래일로 본다."""
+    if schedule.calendar is None or is_session is None:
+        return False
+    try:
+        return not await is_session(schedule.calendar, due.astimezone(ZoneInfo(schedule.timezone)).date())
+    except AnalyticsClientError as exc:
+        logger.warning("schedule %s: calendar check failed, running anyway: %s", schedule.id, exc)
+        return False
+
+
+async def run_due_schedules(
+    session: AsyncSession, now: datetime | None = None, is_session: SessionCheck | None = None
+) -> int:
+    """활성 일정 중 시각이 된 것마다 업무를 만든다. 반환: 새로 만든 업무 수. 놓친 회차는 한 번만 실행한다.
+    is_session이 있으면 거래소 달력을 지정한 일정은 휴장일 회차를 건너뛴다."""
     now = now or _now()
     schedules = await session.scalars(
         select(Schedule).where(Schedule.enabled.is_(True)).with_for_update(skip_locked=True)
@@ -304,6 +350,10 @@ async def run_due_schedules(session: AsyncSession, now: datetime | None = None) 
         if schedule.next_run_at > now:
             continue
         due = schedule.next_run_at
+        if await _is_holiday(schedule, due, is_session):
+            logger.info("schedule %s skipped: market holiday", schedule.id)
+            schedule.next_run_at = next_run_at(schedule.weekdays, schedule.local_time, schedule.timezone, now)
+            continue
         data = TaskCreate(
             employee_id=schedule.employee_id,
             kind=schedule.kind,

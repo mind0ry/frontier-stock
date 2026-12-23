@@ -24,7 +24,7 @@ class InboundEvent(Base):
     synthetic: Mapped[bool] = mapped_column(Boolean, default=False)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     trace_id: Mapped[str | None] = mapped_column(String(64))
-    # 처리 결과: task_created | ignored_synthetic | ignored_type
+    # 처리 결과: task_created | ignored_synthetic | ignored_type | decision_updated | already_final | ignored_unknown_order
     disposition: Mapped[str] = mapped_column(String(30))
     task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id"))
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

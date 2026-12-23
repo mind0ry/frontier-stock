@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from frontier_core.agents.prompts import PROMPT_VERSION, system_prompt
-from frontier_core.providers.base import AIRequest, ChatMessage
+from frontier_core.providers.base import AIRequest, ChatMessage, ResponseFormat
 
 # DB 메시지 역할 → 공급자 메시지 역할
 _ROLE_MAP = {"ceo": "user", "employee": "assistant", "system": "system"}
@@ -22,6 +22,7 @@ def build_request(
     recent_limit: int,
     memories: Sequence[str] = (),
     metadata: dict[str, str] | None = None,
+    response_format: ResponseFormat = "text",
 ) -> AIRequest:
     system = system_prompt(employee_role)
     if memories:
@@ -33,6 +34,8 @@ def build_request(
         employee_role=employee_role,
         messages=tuple(messages),
         prompt_version=PROMPT_VERSION,
+        response_format=response_format,
+        max_output_tokens=1024 if response_format == "text" else 3000,
         metadata=metadata or {},
     )
 
@@ -56,8 +59,11 @@ def build_task_request(
     memories: Sequence[str] = (),
     as_of: str | None = None,
     references: Sequence[str] = (),
+    format_guide: str = "",
+    response_format: ResponseFormat = "text",
 ) -> AIRequest:
     """업무 실행용 요청: 역할 시스템 프롬프트(+관련 기억) + 업무 제목·지시(+참고 자료). as_of가 있으면 가상 시각 제약을 붙인다."""
     clock = f"[가상 시각 {as_of} — 이 시각 이후 정보 사용 금지]\n" if as_of else ""
-    history = [HistoryItem("ceo", f"{clock}[업무] {title}\n\n{instruction}{reference_block(references)}")]
-    return build_request(employee_role, history, recent_limit=1, memories=memories, metadata=metadata)
+    history = [HistoryItem("ceo", f"{clock}[업무] {title}\n\n{instruction}{reference_block(references)}{format_guide}")]
+    return build_request(employee_role, history, recent_limit=1, memories=memories, metadata=metadata,
+                         response_format=response_format)

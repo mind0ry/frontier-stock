@@ -34,6 +34,8 @@ class Task(Base):
     # 같은 업무 중복 생성 방지 키 (예: event:<event_id>, schedule:<id>:<시각>)
     dedupe_key: Mapped[str | None] = mapped_column(String(200), unique=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(200), unique=True)
+    # 업무 종류별 매개변수 (decision: 종목·계좌, retrospective: 판단, lesson_check: 교훈·사례)
+    params: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     max_attempts: Mapped[int] = mapped_column(Integer, default=3)
     run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -74,6 +76,8 @@ class Schedule(Base):
     local_time: Mapped[str] = mapped_column(String(5))  # "HH:MM"
     timezone: Mapped[str] = mapped_column(String(50), default="Asia/Seoul")
     priority: Mapped[int] = mapped_column(Integer, default=5)
+    # XKRX | XNYS. 있으면 실행 시각에 analytics에 거래일인지 물어 휴장일은 건너뛴다
+    calendar: Mapped[str | None] = mapped_column(String(10))
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

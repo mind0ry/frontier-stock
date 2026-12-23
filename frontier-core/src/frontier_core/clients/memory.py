@@ -97,7 +97,8 @@ class MemoryClient:
     ) -> list[MemoryHit]:
         body: dict[str, Any] = {"query": query, "namespaces": namespaces, "limit": limit}
         if as_of:
-            body["as_of"] = as_of
+            # 과거 재현: 나중에 등록·검증된 판단이 섞이지 않게 그 시점의 상태로 찾는다
+            body |= {"as_of": as_of, "point_in_time": True}
         if modes:
             body["modes"] = modes
         data = await self._call("/api/v1/memories/search", body, {"X-Request-ID": request_id or uuid.uuid4().hex})

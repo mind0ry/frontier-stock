@@ -1,13 +1,15 @@
-"""학습 루프 API: 후보 전달 상태(`GET /api/v1/learning/outbox/stats`), 기억 후보 목록(memory 조회 대행),
+"""학습 루프 API: 후보 전달 상태(`GET /api/v1/learning/outbox/stats`), 복기 교훈(`GET /lessons`), 기억 후보 목록(memory 조회 대행),
 후보 승인·거절(`POST /api/v1/learning/candidates/{memory_id}/approve|reject`, CEO 또는 memory:verify 권한 직원)."""
 
-from typing import Annotated, Any
+import uuid
+from datetime import datetime
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from frontier_core.academy import review
+from frontier_core.academy import lesson_checks, review
 from frontier_core.academy.models import MemoryOutbox
 from frontier_core.api.deps import RequestIdDep, SessionDep
 from frontier_core.clients.memory import MemoryClient, MemoryClientError
@@ -23,6 +25,28 @@ class CandidateDecision(BaseModel):
     evidence: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class LessonOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    decision_id: uuid.UUID
+    employee_id: str
+    rule: str
+    applies_when: str
+    horizon_days: int
+    run_mode: str
+    provider: str
+    synthetic: bool
+    learned_until: datetime
+    status: str
+    examined: int
+    applied: int
+    hits: int
+    chance_probability: float | None
+    concluded_at: datetime | None
+    created_at: datetime
+
+
 def _memory(request: Request) -> MemoryClient:
     client = getattr(request.app.state, "memory_client", None)
     if client is None:
@@ -34,6 +58,15 @@ def _memory(request: Request) -> MemoryClient:
 async def outbox_stats(session: SessionDep):
     rows = (await session.execute(select(MemoryOutbox.status, func.count()).group_by(MemoryOutbox.status))).all()
     return {"pending": 0, "sent": 0, "failed": 0, **{status: count for status, count in rows}}
+
+
+@router.get("/lessons", response_model=list[LessonOut])
+async def list_lessons(
+    session: SessionDep, status: Literal["testing", "confirmed", "refuted", "inconclusive"] | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+):
+    """복기에서 나온 교훈과 다른 기간에서 재확인한 결과. confirmed만 기억 후보가 된다."""
+    return await lesson_checks.list_lessons(session, status, limit)
 
 
 @router.get("/candidates", response_model=list[dict[str, Any]])

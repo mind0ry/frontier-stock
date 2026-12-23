@@ -1,4 +1,4 @@
-"""투자 판단 API: 제안(`POST /api/v1/decisions`, Idempotency-Key), 목록·조회, 리스크 검토(`/{id}/review`), 모의 주문 실행(`/{id}/execute`)."""
+"""투자 판단 API: 제안(`POST /api/v1/decisions`, Idempotency-Key), 목록·조회, 리스크 검토(`/{id}/review`), 모의 주문 실행(`/{id}/execute`), 판단 계좌 연결(`/routes`)."""
 
 import uuid
 from typing import Annotated
@@ -6,15 +6,19 @@ from typing import Annotated
 from fastapi import APIRouter, Header, Query, Request, Response, status
 
 from frontier_core.api.deps import RequestIdDep, SessionDep, SettingsDep
-from frontier_core.decisions import service
-from frontier_core.decisions.schemas import DecisionCreate, DecisionOut, DecisionReview
-from frontier_core.errors import DomainError, UpstreamError, to_http
+from frontier_core.decisions import routes, service
+from frontier_core.decisions.schemas import DecisionCreate, DecisionOut, DecisionReview, RouteIn, RouteOut
+from frontier_core.errors import DomainError, to_http
 
 router = APIRouter(prefix="/api/v1/decisions", tags=["decisions"])
 
 
 def _analytics(request: Request):
     return getattr(request.app.state, "analytics_client", None)
+
+
+def _execution(request: Request):
+    return getattr(request.app.state, "execution_client", None)
 
 
 @router.post("", response_model=DecisionOut, status_code=status.HTTP_201_CREATED)
@@ -29,7 +33,8 @@ async def propose(
 ):
     try:
         decision, created = await service.propose(
-            session, body, _analytics(request), settings.allow_synthetic_market_data, idempotency_key, request_id
+            session, body, _analytics(request), settings.allow_synthetic_market_data, idempotency_key, request_id,
+            settings.ai_model_cutoffs,
         )
     except DomainError as exc:
         raise to_http(exc)
@@ -48,6 +53,21 @@ async def list_decisions(
     return await service.list_decisions(session, status_filter, instrument_id, limit)
 
 
+@router.get("/routes", response_model=list[RouteOut])
+async def list_routes(session: SessionDep):
+    """이벤트 분석을 투자 판단으로 이어 갈 모의 계좌 목록."""
+    return await routes.list_routes(session)
+
+
+@router.put("/routes/{account_id}", response_model=RouteOut)
+async def set_route(account_id: uuid.UUID, body: RouteIn, request: Request, session: SessionDep, request_id: RequestIdDep):
+    try:
+        return await routes.set_route(session, str(account_id), body.employee_id, body.enabled, body.auto_execute,
+                                      _analytics(request), request_id)
+    except DomainError as exc:
+        raise to_http(exc)
+
+
 @router.get("/{decision_id}", response_model=DecisionOut)
 async def get_decision(decision_id: uuid.UUID, session: SessionDep):
     try:
@@ -57,19 +77,18 @@ async def get_decision(decision_id: uuid.UUID, session: SessionDep):
 
 
 @router.post("/{decision_id}/review", response_model=DecisionOut)
-async def review(decision_id: uuid.UUID, body: DecisionReview, session: SessionDep):
+async def review(
+    decision_id: uuid.UUID, body: DecisionReview, request: Request, session: SessionDep, request_id: RequestIdDep
+):
     try:
-        return await service.review(session, decision_id, body)
+        return await service.review(session, decision_id, body, _execution(request), request_id)
     except DomainError as exc:
         raise to_http(exc)
 
 
 @router.post("/{decision_id}/execute", response_model=DecisionOut)
 async def execute(decision_id: uuid.UUID, request: Request, session: SessionDep, request_id: RequestIdDep):
-    analytics = _analytics(request)
-    if analytics is None:
-        raise to_http(UpstreamError("analytics client is not configured"))
     try:
-        return await service.execute(session, decision_id, analytics, request_id)
+        return await service.execute(session, decision_id, _analytics(request), _execution(request), request_id)
     except DomainError as exc:
         raise to_http(exc)

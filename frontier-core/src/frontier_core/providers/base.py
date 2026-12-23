@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 ChatRole = Literal["system", "user", "assistant"]
+# text가 아니면 정해진 JSON 형식으로 답해야 하는 업무다. 실제 공급자는 지원하는 경우 구조화 출력 기능을 쓴다
+ResponseFormat = Literal["text", "decision", "retrospective", "lesson_check"]
 
 
 @dataclass(frozen=True)
@@ -18,6 +20,7 @@ class AIRequest:
     messages: tuple[ChatMessage, ...]
     prompt_version: str
     max_output_tokens: int = 1024
+    response_format: ResponseFormat = "text"
     # 추적용 메타데이터 (trace_id, conversation_id 등). 공급자에 그대로 전달하지 않는다.
     metadata: dict[str, str] = field(default_factory=dict)
 
@@ -38,5 +41,6 @@ class AIProviderError(Exception):
 
 class AIProvider(Protocol):
     name: str
+    model: str
 
     async def generate(self, request: AIRequest) -> AIResponse: ...

@@ -699,7 +699,22 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MarketEventIn"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MarketEventIn"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExecutionEventIn"
+                  }
+                ],
+                "title": "Body",
+                "discriminator": {
+                  "propertyName": "source_service",
+                  "mapping": {
+                    "analytics": "#/components/schemas/MarketEventIn",
+                    "execution": "#/components/schemas/ExecutionEventIn"
+                  }
+                }
               }
             }
           },
@@ -851,6 +866,85 @@
                     "$ref": "#/components/schemas/DecisionOut"
                   },
                   "title": "Response List Decisions Api V1 Decisions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/decisions/routes": {
+      "get": {
+        "tags": [
+          "decisions"
+        ],
+        "summary": "List Routes",
+        "description": "이벤트 분석을 투자 판단으로 이어 갈 모의 계좌 목록.",
+        "operationId": "list_routes_api_v1_decisions_routes_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RouteOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Routes Api V1 Decisions Routes Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/decisions/routes/{account_id}": {
+      "put": {
+        "tags": [
+          "decisions"
+        ],
+        "summary": "Set Route",
+        "operationId": "set_route_api_v1_decisions_routes__account_id__put",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteOut"
                 }
               }
             }
@@ -1025,6 +1119,78 @@
                   },
                   "type": "object",
                   "title": "Response Outbox Stats Api V1 Learning Outbox Stats Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/learning/lessons": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "List Lessons",
+        "description": "복기에서 나온 교훈과 다른 기간에서 재확인한 결과. confirmed만 기억 후보가 된다.",
+        "operationId": "list_lessons_api_v1_learning_lessons_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "testing",
+                    "confirmed",
+                    "refuted",
+                    "inconclusive"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LessonOut"
+                  },
+                  "title": "Response List Lessons Api V1 Learning Lessons Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1647,7 +1813,7 @@
           "evaluations"
         ],
         "summary": "Summary",
-        "description": "합성 데이터 평가는 기본으로 제외한다. 표본이 적으면 능력이 아니라 우연일 수 있다.",
+        "description": "합성 데이터 평가는 기본으로 제외한다. 과거 재생 판단은 replay=true로 따로 본다.\n모델 학습 종료일 이전이거나 종료일을 모르는 재생 판단은 참고용이라 reference=true로만 볼 수 있다. 표본이 적으면 능력이 아니라 우연일 수 있다.",
         "operationId": "summary_api_v1_evaluations_summary_get",
         "parameters": [
           {
@@ -1658,6 +1824,26 @@
               "type": "boolean",
               "default": false,
               "title": "Include Synthetic"
+            }
+          },
+          {
+            "name": "replay",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Replay"
+            }
+          },
+          {
+            "name": "reference",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Reference"
             }
           }
         ],
@@ -1888,6 +2074,97 @@
         }
       }
     },
+    "/api/v1/market/paper-comparison": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "Paper Comparison",
+        "description": "analytics의 비교 그룹 평가에 계좌별 AI 사용량(ai_usage: 판단 수, 업무 수, 토큰)을 붙인다.",
+        "operationId": "paper_comparison_api_v1_market_paper_comparison_get",
+        "parameters": [
+          {
+            "name": "currency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "KRW",
+                "USD"
+              ],
+              "type": "string",
+              "default": "KRW",
+              "title": "Currency"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "maxItems": 20
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "replay",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Replay"
+            }
+          },
+          {
+            "name": "include_synthetic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Synthetic"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Paper Comparison Api V1 Market Paper Comparison Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/market/news": {
       "get": {
         "tags": [
@@ -1988,6 +2265,52 @@
         }
       }
     },
+    "/api/v1/market/execution": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "Execution",
+        "description": "모의 주문 서비스 현황. 선택 서비스이므로 설정하지 않았거나 응답이 없으면 available=false로 답한다.",
+        "operationId": "execution_api_v1_market_execution_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionOverview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system": {
       "get": {
         "tags": [
@@ -2061,6 +2384,34 @@
   },
   "components": {
     "schemas": {
+      "AccountBlockedPayload": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Account Id"
+          },
+          "account_name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Account Name"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "account_name",
+          "reason"
+        ],
+        "title": "AccountBlockedPayload"
+      },
       "CandidateDecision": {
         "properties": {
           "actor": {
@@ -2249,7 +2600,10 @@
           },
           "mode": {
             "type": "string",
-            "const": "paper",
+            "enum": [
+              "paper",
+              "execution"
+            ],
             "title": "Mode",
             "default": "paper"
           },
@@ -2264,6 +2618,18 @@
               }
             ],
             "title": "Paper Account Id"
+          },
+          "execution_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Account Id"
           },
           "task_id": {
             "anyOf": [
@@ -2362,6 +2728,17 @@
             ],
             "title": "Paper Account Id"
           },
+          "execution_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Account Id"
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -2445,6 +2822,45 @@
             ],
             "title": "Trace Id"
           },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "knowledge": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "after_cutoff",
+                  "before_cutoff",
+                  "unknown"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -2463,6 +2879,7 @@
           "confidence",
           "mode",
           "paper_account_id",
+          "execution_account_id",
           "status",
           "task_id",
           "context_snapshot",
@@ -2472,6 +2889,9 @@
           "execution",
           "executed_at",
           "trace_id",
+          "as_of",
+          "model",
+          "knowledge",
           "created_at"
         ],
         "title": "DecisionOut"
@@ -2502,6 +2922,27 @@
           "note"
         ],
         "title": "DecisionReview"
+      },
+      "DecisionTarget": {
+        "properties": {
+          "instrument_id": {
+            "type": "string",
+            "pattern": "^[A-Z]{4}:[A-Z0-9.-]{1,30}$",
+            "title": "Instrument Id"
+          },
+          "paper_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Paper Account Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instrument_id",
+          "paper_account_id"
+        ],
+        "title": "DecisionTarget",
+        "description": "투자 판단 업무의 대상. 답변이 형식 검증을 통과하면 이 계좌의 판단 제안이 된다."
       },
       "EmployeeOut": {
         "properties": {
@@ -2870,6 +3311,133 @@
         "title": "ExchangeOut",
         "description": "CEO 메시지 1건과 직원 응답 1건의 묶음."
       },
+      "ExecutionEventIn": {
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event Id"
+          },
+          "schema_version": {
+            "type": "string",
+            "const": "1",
+            "title": "Schema Version"
+          },
+          "source_service": {
+            "type": "string",
+            "const": "execution",
+            "title": "Source Service"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "order_finished",
+              "account_blocked"
+            ],
+            "title": "Type"
+          },
+          "instrument_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument Id"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "synthetic": {
+            "type": "boolean",
+            "title": "Synthetic"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderFinishedPayload"
+              },
+              {
+                "$ref": "#/components/schemas/AccountBlockedPayload"
+              }
+            ],
+            "title": "Payload"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id",
+          "schema_version",
+          "source_service",
+          "type",
+          "instrument_id",
+          "occurred_at",
+          "synthetic",
+          "payload",
+          "trace_id"
+        ],
+        "title": "ExecutionEventIn"
+      },
+      "ExecutionOverview": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "kill_switch": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kill Switch"
+          },
+          "accounts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Accounts",
+            "default": []
+          },
+          "orders": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Orders",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "available"
+        ],
+        "title": "ExecutionOverview"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2882,6 +3450,118 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "LessonOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "decision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Decision Id"
+          },
+          "employee_id": {
+            "type": "string",
+            "title": "Employee Id"
+          },
+          "rule": {
+            "type": "string",
+            "title": "Rule"
+          },
+          "applies_when": {
+            "type": "string",
+            "title": "Applies When"
+          },
+          "horizon_days": {
+            "type": "integer",
+            "title": "Horizon Days"
+          },
+          "run_mode": {
+            "type": "string",
+            "title": "Run Mode"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "synthetic": {
+            "type": "boolean",
+            "title": "Synthetic"
+          },
+          "learned_until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Learned Until"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "examined": {
+            "type": "integer",
+            "title": "Examined"
+          },
+          "applied": {
+            "type": "integer",
+            "title": "Applied"
+          },
+          "hits": {
+            "type": "integer",
+            "title": "Hits"
+          },
+          "chance_probability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chance Probability"
+          },
+          "concluded_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concluded At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "decision_id",
+          "employee_id",
+          "rule",
+          "applies_when",
+          "horizon_days",
+          "run_mode",
+          "provider",
+          "synthetic",
+          "learned_until",
+          "status",
+          "examined",
+          "applied",
+          "hits",
+          "chance_probability",
+          "concluded_at",
+          "created_at"
+        ],
+        "title": "LessonOut"
       },
       "LoginRequest": {
         "properties": {
@@ -3330,6 +4010,107 @@
         ],
         "title": "MessageOut"
       },
+      "OrderFinishedPayload": {
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Order Id"
+          },
+          "account_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Account Id"
+          },
+          "client_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Ref"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ],
+            "title": "Side"
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "filled",
+              "cancelled",
+              "rejected",
+              "broker_rejected",
+              "not_at_broker",
+              "shadowed"
+            ],
+            "title": "Status"
+          },
+          "filled_quantity": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Filled Quantity"
+          },
+          "avg_fill_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Fill Price"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "violations": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Violations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order_id",
+          "account_id",
+          "client_ref",
+          "side",
+          "quantity",
+          "status",
+          "filled_quantity",
+          "avg_fill_price",
+          "error",
+          "violations"
+        ],
+        "title": "OrderFinishedPayload"
+      },
       "PolicyActivate": {
         "properties": {
           "actor": {
@@ -3528,6 +4309,77 @@
         ],
         "title": "ReviewerSummary"
       },
+      "RouteIn": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Employee Id",
+            "default": "cio"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "auto_execute": {
+            "type": "boolean",
+            "title": "Auto Execute",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "RouteIn"
+      },
+      "RouteOut": {
+        "properties": {
+          "paper_account_id": {
+            "type": "string",
+            "title": "Paper Account Id"
+          },
+          "employee_id": {
+            "type": "string",
+            "title": "Employee Id"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "run_mode": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "replay"
+            ],
+            "title": "Run Mode"
+          },
+          "auto_execute": {
+            "type": "boolean",
+            "title": "Auto Execute"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "active_since": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Active Since"
+          }
+        },
+        "type": "object",
+        "required": [
+          "paper_account_id",
+          "employee_id",
+          "currency",
+          "run_mode",
+          "auto_execute",
+          "enabled",
+          "active_since"
+        ],
+        "title": "RouteOut"
+      },
       "ScheduleOut": {
         "properties": {
           "id": {
@@ -3545,7 +4397,8 @@
               "review",
               "research",
               "report",
-              "directive"
+              "directive",
+              "decision"
             ],
             "title": "Kind"
           },
@@ -3575,6 +4428,17 @@
           "priority": {
             "type": "integer",
             "title": "Priority"
+          },
+          "calendar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar"
           },
           "enabled": {
             "type": "boolean",
@@ -3648,6 +4512,21 @@
               }
             ],
             "title": "Weekdays"
+          },
+          "calendar": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "XKRX",
+                  "XNYS"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar"
           },
           "local_time": {
             "anyOf": [
@@ -3749,7 +4628,8 @@
               "review",
               "research",
               "report",
-              "directive"
+              "directive",
+              "decision"
             ],
             "title": "Kind",
             "default": "directive"
@@ -3817,6 +4697,16 @@
             "minimum": 100.0,
             "title": "Token Limit",
             "default": 20000
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -3845,9 +4735,17 @@
               "review",
               "research",
               "report",
-              "directive"
+              "directive",
+              "decision",
+              "retrospective",
+              "lesson_check"
             ],
             "title": "Kind"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
           },
           "title": {
             "type": "string",
@@ -4038,6 +4936,7 @@
           "id",
           "employee_id",
           "kind",
+          "params",
           "title",
           "instruction",
           "priority",

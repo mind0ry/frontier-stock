@@ -5,6 +5,9 @@ worker 함수는 별도 이벤트 루프(asyncio.run)에서 실행하므로 전�
 
 import asyncio
 import uuid
+from datetime import datetime, timezone
+
+import pytest
 
 from frontier_core.db import _session_factory, get_engine
 
@@ -138,3 +141,102 @@ def test_replay_event_creates_replay_task(client):
     task = client.get(f"/api/v1/tasks/{receipt['task_id']}").json()
     assert task["run_mode"] == "replay" and task["as_of"].startswith("2025-03-03T07:00:00")
     assert task["title"].startswith("[REPLAY]")
+
+
+def _sql(engine, statement):
+    from sqlalchemy import text
+
+    with engine.begin() as conn:
+        conn.execute(text(statement))
+
+
+EXPIRE = "UPDATE tasks SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE status = 'running'"
+
+
+@pytest.mark.parametrize("late_failure", [False, True])
+def test_expired_attempt_cannot_overwrite_new_lease(client, migrated_db, late_failure):
+    """재시작한 worker는 이름이 같을 수 있다. 이전 시도의 완료·실패 저장은 새 시도를 건드리지 않아야 한다."""
+    from frontier_core.tasks import service
+
+    task_id = _create(client).json()["id"]
+    side_effects = []
+
+    async def scenario():
+        async with _session_factory()() as old, _session_factory()() as new:
+            stale = await service.claim_next(old, "same-worker")
+            assert await service.claim_next(new, "same-worker") is None  # 임대 중에는 가져가지 못한다
+            _sql(migrated_db, EXPIRE)
+            current = await service.claim_next(new, "same-worker")
+            assert (current.id, stale.attempts, current.attempts) == (stale.id, 1, 2)
+            if late_failure:
+                assert await service.fail_or_retry(old, stale, "늦은 오류", final=True) is None
+            else:
+                assert await service.complete_task(old, stale, "늦은 결과", {}, 10, side_effects.append) is None
+            done = await service.complete_task(new, current, "새 결과", {}, 10, side_effects.append)
+            assert done.status == "succeeded"
+
+    _run(scenario)
+    task = client.get(f"/api/v1/tasks/{task_id}").json()
+    assert (task["status"], task["result"], task["attempts"], task["tokens_used"]) == ("succeeded", "새 결과", 2, 10)
+    assert len(side_effects) == 1
+
+
+def test_expired_lease_is_discarded_before_takeover_and_reaped(client, migrated_db):
+    """다른 worker가 이어받기 전이라도 만료된 임대로는 저장할 수 없고, 시도를 다 쓴 업무는 failed·취소 요청은 cancelled로 끝난다."""
+    from frontier_core.tasks import service
+
+    exhausted = _create(client, priority=9, max_attempts=1).json()["id"]
+    cancelled = _create(client, priority=1).json()["id"]
+
+    async def scenario():
+        async with _session_factory()() as session:
+            task = await service.claim_next(session, "w")
+            _sql(migrated_db, EXPIRE)
+            assert await service.complete_task(session, task, "늦은 결과", {}, 10) is None
+        async with _session_factory()() as session:
+            assert str((await service.claim_next(session, "w")).id) == cancelled
+        assert client.post(f"/api/v1/tasks/{cancelled}/cancel").json()["cancel_requested"] is True
+        _sql(migrated_db, EXPIRE)
+        async with _session_factory()() as session:
+            assert await service.claim_next(session, "w") is None
+
+    _run(scenario)
+    task = client.get(f"/api/v1/tasks/{exhausted}").json()
+    assert (task["status"], task["error"], task["result"]) == ("failed", "lease expired after max attempts", None)
+    assert client.get(f"/api/v1/tasks/{cancelled}").json()["status"] == "cancelled"
+
+
+@pytest.mark.parametrize(("answer", "created"), [(True, 1), (False, 0), (None, 1)])
+def test_schedule_with_calendar_skips_holidays(client, migrated_db, answer, created):
+    """휴장일이면 건너뛰고, analytics가 응답하지 않으면(None) 업무를 빠뜨리지 않고 만든다."""
+    from datetime import date
+
+    from frontier_core.clients.analytics import AnalyticsClientError
+    from frontier_core.tasks import service
+
+    url = "/api/v1/schedules/daily-market-review"
+    assert client.patch(url, json={"calendar": "XNYS"}).status_code == 400  # 시간대가 다르다
+    assert client.patch(url, json={"calendar": None}).json()["calendar"] is None
+    assert client.patch(url, json={"enabled": True, "calendar": "XKRX"}).json()["calendar"] == "XKRX"
+    assert client.patch(url, json={"enabled": True}).json()["calendar"] == "XKRX"  # 생략하면 유지
+    _sql(migrated_db, "UPDATE schedules SET next_run_at = '2026-12-25T07:30:00Z' WHERE id = 'daily-market-review'")
+    asked = []
+
+    async def is_session(calendar, day):
+        asked.append((calendar, day))
+        if answer is None:
+            raise AnalyticsClientError("down")
+        return answer
+
+    async def scenario():
+        async with _session_factory()() as session:
+            return await service.run_due_schedules(session, datetime(2026, 12, 25, 7, 31, tzinfo=timezone.utc), is_session)
+
+    try:
+        assert _run(scenario) == created
+        assert asked == [("XKRX", date(2026, 12, 25))]
+        assert len(client.get("/api/v1/tasks").json()) == created
+        after = next(s for s in client.get("/api/v1/schedules").json() if s["id"] == "daily-market-review")
+        assert after["next_run_at"].startswith("2026-12-28T07:30:00")
+    finally:
+        client.patch(url, json={"enabled": False})

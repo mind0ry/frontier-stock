@@ -14,6 +14,9 @@ MAX_QUEUED_PER_EMPLOYEE = 50
 RETRY_BASE_SECONDS = 10
 RETRY_MAX_SECONDS = 600
 
+# 거래소 달력은 현지 날짜 기준이므로 일정의 시간대가 거래소와 같아야 한다
+CALENDAR_TIMEZONE = {"XKRX": "Asia/Seoul", "XNYS": "America/New_York"}
+
 
 def retry_delay(attempts: int) -> timedelta:
     seconds = min(RETRY_BASE_SECONDS * (2 ** max(attempts - 1, 0)), RETRY_MAX_SECONDS)

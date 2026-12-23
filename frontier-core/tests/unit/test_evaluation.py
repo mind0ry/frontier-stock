@@ -69,7 +69,7 @@ def test_outcome_compares_with_market():
         return httpx.Response(200, json=_context(close="100", day="2026-12-01") if early else _context(close="105", day="2026-12-08"))
 
     client = AnalyticsClient("http://analytics", transport=httpx.MockTransport(handler))
-    decision = SimpleNamespace(action="BUY", instrument_id="XKRX:005930", created_at=NOW - timedelta(days=7),
+    decision = SimpleNamespace(action="BUY", instrument_id="XKRX:005930", as_of=None, created_at=NOW - timedelta(days=7),
                                context_snapshot={"data": _context()})
     done = asyncio.run(_outcome(client, decision, NOW, False, NOW))
     assert (done["benchmark_id"], done["market_return"], done["price_return"]) == ("XKRX:069500", D("0.05"), D("0.2"))
@@ -103,7 +103,7 @@ def _evaluate(response, base=None, allow_synthetic=False, now=NOW):
         return response
 
     client = AnalyticsClient("http://analytics", transport=httpx.MockTransport(handler))
-    decision = SimpleNamespace(action="BUY", created_at=NOW - timedelta(days=7), instrument_id="XKRX:005930",
+    decision = SimpleNamespace(action="BUY", as_of=None, created_at=NOW - timedelta(days=7), instrument_id="XKRX:005930",
                                context_snapshot={"status": "ok", "data": base or _context()})
     return asyncio.run(_outcome(client, decision, NOW, allow_synthetic, now)), seen
 
