@@ -1,5 +1,5 @@
 #!/bin/bash
-# 통합 환경 복원: 백업 체크섬 검증 → 사용자 확인("RESTORE" 입력) → 앱·worker 중지 → 세 DB pg_restore(--clean) → 행 수 대조 → 서비스 재시작.
+# 통합 환경 복원: 백업 체크섬 검증 → 사용자 확인("RESTORE" 입력) → 앱·worker 중지 → 서비스별 DB pg_restore(--clean) → 행 수 대조 → 서비스 재시작.
 # 사용: bash infra/scripts/restore.sh backups/<시각> [--yes] [--verify-only]
 # 주의: 현재 DB 내용을 백업 시점으로 덮어쓴다(되돌릴 수 없음). 실행 전 현재 상태를 backup.sh로 한 번 더 백업할 것.
 set -euo pipefail
@@ -39,6 +39,11 @@ print(eval(sys.argv[2], {"m": m}))
 PY
 }
 
+# execution DB는 백업에 들어 있을 때만 복원한다
+if [ "$(json_get "'frontier_execution' in m['databases']" | tr -d '\r')" = True ]; then
+  DBS+=(frontier_execution)
+fi
+
 echo "== 체크섬 검증: $dir"
 for db in "${DBS[@]}"; do
   expected="$(json_get "m['databases']['$db']['sha256']")"
@@ -59,6 +64,14 @@ if [ "$YES" != 1 ]; then
   [ "$answer" = "RESTORE" ] || { echo "취소됨"; exit 1; }
 fi
 
+if [[ " ${DBS[*]} " == *" frontier_execution "* ]]; then
+  for app in execution execution-worker execution-outbox; do
+    [ -n "$(docker compose --profile execution ps -q --status running "$app")" ] && APPS+=("$app")
+  done
+  exists="$(docker compose exec -T postgres psql -U postgres -Atc "SELECT 1 FROM pg_database WHERE datname = 'frontier_execution'" | tr -d '\r')"
+  [ "$exists" = 1 ] || { echo "frontier_execution DB가 없습니다. 먼저 'docker compose --profile execution up -d'로 준비하세요." >&2; exit 1; }
+fi
+
 echo "== 앱·worker 중지 (postgres는 유지)"
 docker compose stop "${APPS[@]}" >/dev/null 2>&1 || true
 
@@ -70,18 +83,22 @@ done
 echo "== 행 수 대조"
 mismatch=0
 for db in "${DBS[@]}"; do
-  for table in $(json_get "' '.join(m['databases']['$db']['row_counts'])"); do
-    expected="$(json_get "m['databases']['$db']['row_counts']['$table']")"
-    actual="$(docker compose exec -T postgres psql -U postgres -d "$db" -Atc "SELECT count(*) FROM \"$table\"" | tr -d '\r')"
-    if [ "$expected" != "$actual" ]; then
-      echo "  MISMATCH $db.$table expected=$expected actual=$actual"
+  expected="$(json_get "'\\n'.join(f'{t} {n}' for t, n in sorted(m['databases']['$db']['row_counts'].items()))" | tr -d '\r')"
+  actual="$(docker compose exec -T postgres psql -U postgres -d "$db" -Atc "SELECT format('%s %s', tablename, (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I', tablename), false, true, '')))[1]::text) FROM pg_tables WHERE schemaname = 'public'" | tr -d '\r')"
+  # 백업에 있던 테이블만 비교한다
+  while read -r table count; do
+    [ -n "$table" ] || continue
+    if ! grep -qxF "$table $count" <<< "$actual"; then
+      echo "  MISMATCH $db.$table expected=$count actual=$(awk -v t="$table" '$1 == t {print $2}' <<< "$actual")"
       mismatch=1
     fi
-  done
+  done <<< "$expected"
 done
 [ "$mismatch" = 0 ] && echo "  모든 테이블 행 수 일치"
 
 echo "== 서비스 재시작 (make up 권장: migrate 작업 포함)"
-docker compose start "${APPS[@]}" >/dev/null 2>&1 || true
+# 컨테이너가 없는 서비스가 섞이면 나머지도 켜지지 않으므로 있는 것만 켠다
+existing="$(docker compose --profile execution ps --all --services | tr -d '\r' | grep -xF "$(printf '%s\n' "${APPS[@]}")" || true)"
+[ -z "$existing" ] || docker compose start $existing >/dev/null 2>&1 || true
 [ "$mismatch" = 0 ] || { echo "행 수 불일치가 있습니다. 서비스 사용 전에 원인을 확인하세요." >&2; exit 1; }
 echo "복원 완료. 다음 확인: make status, 기억 검색·업무 큐·모의 계좌 조회 (docs/PROGRESS.md 테스트 대기 T24)"

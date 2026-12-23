@@ -1,0 +1,159 @@
+"""실제 컨테이너에서 과거 재생 흐름을 확인한다: 재생 이벤트 → core 업무(가상 시각) → 판단·검토 → 재생 계좌 주문 → 시계 이동 → 체결 → 판단 반영·비교. 이어서 AI 답변의 자동 판단 → 복기 → 교훈 재확인도 확인한다.
+
+최상위에서 `python infra/tests/replay_e2e.py`로 실행한다. `.env`와 기존 스택은 쓰지 않는다. 합성 데이터와 mock AI라 성과 수치에는 의미가 없다.
+"""
+
+import json
+import os
+import time
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+# 격리 프로젝트 이름을 따로 쓴다 (import 전에 정해야 한다)
+os.environ["FRONTIER_TEST_PROJECT"] = "frontier-replay-e2e"
+# 이 시험에는 memory 서비스가 없다
+os.environ |= {"TEST_MEMORY_LEARNING": "false", "TEST_MEMORY_LIMIT": "0", "AI_MODEL_CUTOFFS": '{"mock-v1": "2024-01-01"}'}
+
+from worker_recovery import ENV, PROJECT, SAMSUNG, SOURCE, api, check, compose, psql, rows, wait_for  # noqa: E402
+
+SERVICES = ("core", "analytics")
+
+
+def get(service: str, path: str, **params) -> dict | list:
+    url = f"http://{compose('port', service, '8000')}/api/v1/{path}?{urlencode(params)}"
+    with urlopen(Request(url, headers={"Authorization": f"Bearer {ENV[service.upper() + '_API_TOKEN']}"}), timeout=30) as response:
+        return json.load(response)
+
+
+def scenario() -> None:
+    api("analytics", "ingestion/instruments", {"provider": "fixture"})
+    api("analytics", "ingestion/daily-bars", {"provider": "fixture", "instrument_ids": [SAMSUNG],
+                                            "start": "2024-01-01", "end": "2025-12-31"})
+    # 수집 때 생긴 일반 이벤트는 이 시험의 대상이 아니므로 격리 DB에서 전달 대상에서 뺀다
+    compose(*psql("frontier_analytics"), "-c", "DELETE FROM outbox_messages WHERE replay_run_id IS NULL")
+    events = api("analytics", "replay/runs", {
+        "instrument_ids": [SAMSUNG], "data_source": SOURCE, "start": "2025-01-01", "end": "2025-12-31"})["events_total"]
+    compose("up", "-d", "--no-build", "--no-deps", "core-worker", "analytics-outbox")
+
+    def replayed():
+        found = rows("frontier_core", "SELECT id, status, run_mode, as_of FROM tasks ORDER BY as_of")
+        return found if len(found) == events and all(t["status"] == "succeeded" for t in found) else None
+
+    tasks = wait_for("재생 업무 완료", replayed)
+    check(all(t["run_mode"] == "replay" and t["as_of"].startswith("2025-") for t in tasks), f"재생 업무 {len(tasks)}건이 가상 시각으로 실행됨")
+
+    def account(name: str, **extra) -> str:
+        return api("analytics", "paper/accounts", {"name": name, "currency": "KRW", "initial_cash": "100000000",
+                                                   "allow_synthetic": True, "replay_start": "2025-01-01T00:00:00Z", **extra})["id"]
+
+    ai = account("replay-ai", comparison_group="ai")
+    quant = account("replay-quant", comparison_group="quant", strategy="buy_and_hold", instrument_ids=[SAMSUNG], data_source=SOURCE)
+
+    def decide(task: dict) -> str:
+        path = "decisions"
+        decision = api("core", path, {"employee_id": "cio", "instrument_id": SAMSUNG, "action": "BUY", "quantity": 10,
+                                      "rationale": "E2E", "evidence": [{"type": "note", "value": "E2E"}],
+                                      "paper_account_id": ai, "task_id": task["id"]})
+        snapshot = decision["context_snapshot"]["data"]
+        check(snapshot["last_trade_date"] <= task["as_of"][:10], f"판단 자료가 가상 시각({task['as_of'][:10]}) 이전 것뿐임")
+        api("core", f"{path}/{decision['id']}/review", {"reviewer_id": "risk-manager", "approve": True, "note": "E2E"})
+        return decision["id"]
+
+    first, last = decide(tasks[0]), decide(tasks[-1])
+    submitted = api("core", f"decisions/{first}/execute", {})
+    check(submitted["status"] == "submitted", "다음 장을 기다리는 주문으로 접수")
+    started = time.monotonic()
+    second = api("core", f"decisions/{last}/execute", {})
+    took = time.monotonic() - started
+    check(second["status"] == "submitted", f"나중 시각 주문이 시계를 약 1년 안에서 옮김 ({took:.1f}초)")
+    done = api("core", f"decisions/{first}/execute", {})
+    order = done["execution"]
+    check(done["status"] == "executed" and order["price_date"] > tasks[0]["as_of"][:10], "첫 주문은 가상 시각 다음 장에 체결됨")
+    bar = rows("frontier_analytics", f"SELECT open FROM daily_bars WHERE trade_date = '{order['price_date']}' AND source = '{SOURCE}'")[0]
+    check(abs(float(order["fill_price"]) / float(bar["open"]) - 1.0005) < 1e-6, "체결가가 그날 시가 + 슬리피지와 같음")
+
+    try:
+        api("analytics", "paper/orders", {"account_id": ai, "instrument_id": SAMSUNG, "side": "buy", "quantity": 1,
+                                          "fill_timing": "next_open", "as_of": "2025-01-02T10:00:00Z"})
+        raise AssertionError("지나간 장의 주문이 접수됨")
+    except HTTPError as error:
+        check(error.code == 409, "이미 지나간 장의 주문은 거절")
+
+    for account_id in (ai, quant):
+        started = time.monotonic()
+        api("analytics", f"paper/accounts/{account_id}/advance", {"to": "2026-01-15T12:00:00Z"})
+        print(f"  시계 이동 {time.monotonic() - started:.1f}초", flush=True)
+    check(api("core", f"decisions/{last}/execute", {})["status"] in ("executed", "submitted"), "마지막 주문 상태 확인")
+    result = get("core", "market/paper-comparison", replay="true", include_synthetic="true")
+    groups = {a["comparison_group"]: a for a in result["accounts"]}
+    check(set(groups) == {"ai", "quant"} and result["days"] > 200, f"같은 {result['days']}일 구간으로 두 계좌 비교")
+    check(groups["ai"]["ai_usage"]["tasks"] == 2 and groups["ai"]["ai_usage"]["tokens"] > 0 and groups["quant"]["ai_usage"]["tokens"] == 0,
+          "AI 계좌에만 토큰 사용량이 집계됨")
+    check(get("analytics", "paper/accounts") == [], "일반 모의 계좌 목록에는 재생 계좌가 없음")
+    evaluated = api("core", "evaluations/run", {})
+    check(evaluated["evaluated"] >= 2, f"재생 판단을 바로 사후 평가 ({evaluated['evaluated']}건)")
+    check(get("core", "evaluations/summary", include_synthetic="true")["employees"] == [], "실시간 판단 집계에는 섞이지 않음")
+    automatic(account("replay-auto", comparison_group="quant_ai"), events)
+
+
+def automatic(account_id: str, events: int) -> None:
+    """이벤트 분석이 사람 손 없이 판단·주문으로 이어지고, 결과가 나온 판단은 복기와 교훈 재확인으로 이어진다."""
+    route = Request(f"http://{compose('port', 'core', '8000')}/api/v1/decisions/routes/{account_id}", method="PUT",
+                    data=json.dumps({"auto_execute": True}).encode(),
+                    headers={"Authorization": f"Bearer {ENV['CORE_API_TOKEN']}", "Content-Type": "application/json"})
+    with urlopen(route, timeout=30) as response:
+        check(json.load(response)["run_mode"] == "replay", "재생 계좌를 이벤트 분석에 연결")
+    api("analytics", "replay/runs", {"instrument_ids": [SAMSUNG], "data_source": SOURCE, "start": "2025-01-01", "end": "2025-12-31"})
+    query = f"SELECT status, error, as_of FROM tasks WHERE kind = 'decision' AND params->>'paper_account_id' = '{account_id}' ORDER BY created_at"
+
+    def decided():
+        found = rows("frontier_core", query)
+        return found if len(found) == events and all(t["status"] in ("succeeded", "failed") for t in found) else None
+
+    tasks = wait_for("자동 판단 완료", decided)
+    check(all(t["status"] == "succeeded" for t in tasks), f"판단 업무 {len(tasks)}건 성공 {[t['error'] for t in tasks if t['error']]}")
+    check([t["as_of"] for t in tasks] == sorted(t["as_of"] for t in tasks), "가상 시각 순서대로 판단")
+    decisions = rows("frontier_core", "SELECT status, action, knowledge, reviewer_id, execution FROM decisions "
+                                      f"WHERE paper_account_id = '{account_id}'")
+    orders = get("analytics", f"paper/accounts/{account_id}/orders", limit=200)
+    ordered = [d for d in decisions if d["action"] in ("BUY", "ADD", "SELL")]
+    check(len(decisions) == events and len(orders) == len(ordered) > 0, f"판단 {len(decisions)}건 중 주문 {len(orders)}건 접수")
+    check(any(o["status"] == "filled" for o in orders) and all(o["status"] != "rejected" for o in orders), "주문이 체결되고 거절된 것이 없음")
+    check(all(d["knowledge"] == "after_cutoff" and d["reviewer_id"] is None for d in decisions), "학습 종료일 뒤의 판단으로 기록")
+
+    api("core", "evaluations/run", {})
+
+    def reviewed():
+        lessons = get("core", "learning/lessons")
+        return lessons if lessons and lessons[0]["examined"] >= 3 else None
+
+    lessons = wait_for("복기와 교훈 재확인", reviewed)
+    check(len(lessons) == 1, f"같은 교훈은 한 번만 시험 (사례 {lessons[0]['examined']}건 확인)")
+    early = rows("frontier_core", "SELECT count(*) AS n FROM lesson_checks c JOIN decisions d ON d.id = c.decision_id "
+                                  "JOIN lessons l ON l.id = c.lesson_id WHERE d.as_of < l.learned_until")
+    check(early[0]["n"] == 0, "교훈을 배운 기간의 판단은 재확인에 쓰지 않음")
+
+
+def main() -> None:
+    if compose("ps", "--all", "--quiet"):
+        raise SystemExit(f"{PROJECT} 프로젝트의 컨테이너가 이미 있습니다. 다른 실행이 끝났는지 확인하세요.")
+    try:
+        compose("build", "postgres", *SERVICES)
+        started = time.monotonic()
+        compose("up", "-d", "--no-build", "--wait", *SERVICES)
+        scenario()
+        print(f"통과 ({time.monotonic() - started:.0f}초)")
+    except BaseException:
+        try:
+            print(compose("logs", "--tail", "40", "core", "analytics", "core-worker", "analytics-outbox"))
+        except RuntimeError as error:
+            print(error)
+        raise
+    finally:
+        # DB가 tmpfs이므로 컨테이너·네트워크만 내리면 된다 (볼륨 삭제 옵션은 쓰지 않는다)
+        compose("down", "--timeout", "5")
+
+
+if __name__ == "__main__":
+    main()

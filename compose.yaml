@@ -1,4 +1,4 @@
-# 통합 실행 기본 Compose. postgres 1개(서비스별 DB·계정) + core/analytics/memory API, 각 1회성 마이그레이션 작업, core-worker(업무 큐), analytics-outbox(이벤트 전달), analytics-worker(장기 작업) 정의.
+# 통합 실행 기본 Compose. postgres 1개(서비스별 DB·계정) + core/analytics/memory API, 각 1회성 마이그레이션 작업, core-worker(업무 큐), analytics-outbox(이벤트 전달), analytics-worker(장기 작업) 정의. execution(모의 주문)은 별도 프로필이다.
 name: frontier-stock
 services:
   postgres:
@@ -41,9 +41,15 @@ services:
       DATABASE_URL: postgresql://frontier_core:${CORE_DB_PASSWORD:?run bootstrap}@postgres:5432/frontier_core
       LIVE_TRADING_ENABLED: "false"
       AI_PROVIDER: mock
+      # 모델 이름 → 학습 종료일(JSON)과 판단을 며칠 뒤에 복기할지(0이면 끔)
+      AI_MODEL_CUTOFFS: '${AI_MODEL_CUTOFFS:-{}}'
+      RETROSPECTIVE_HORIZON_DAYS: ${RETROSPECTIVE_HORIZON_DAYS:-30}
       API_TOKEN: ${CORE_API_TOKEN:?run bootstrap}
       # CEO 화면 로그인 비밀번호 (비어 있으면 로그인 불가)
       CEO_PASSWORD: ${CEO_PASSWORD:-}
+      # 모의 주문 서비스는 선택 프로필이다. 꺼져 있으면 execution 모드 판단만 승인·실행할 수 없다
+      EXECUTION_URL: http://execution:8000
+      EXECUTION_API_TOKEN: ${EXECUTION_API_TOKEN:-}
       MEMORY_API_TOKEN: ${MEMORY_API_TOKEN:?run bootstrap}
       ANALYTICS_API_TOKEN: ${ANALYTICS_API_TOKEN:?run bootstrap}
       ANALYTICS_URL: http://analytics:8000
@@ -76,6 +82,9 @@ services:
       DATABASE_URL: postgresql://frontier_core:${CORE_DB_PASSWORD:?run bootstrap}@postgres:5432/frontier_core
       LIVE_TRADING_ENABLED: "false"
       AI_PROVIDER: mock
+      # 모델 이름 → 학습 종료일(JSON)과 판단을 며칠 뒤에 복기할지(0이면 끔)
+      AI_MODEL_CUTOFFS: '${AI_MODEL_CUTOFFS:-{}}'
+      RETROSPECTIVE_HORIZON_DAYS: ${RETROSPECTIVE_HORIZON_DAYS:-30}
       API_TOKEN: ${CORE_API_TOKEN:?run bootstrap}
       MEMORY_API_TOKEN: ${MEMORY_API_TOKEN:?run bootstrap}
       ANALYTICS_API_TOKEN: ${ANALYTICS_API_TOKEN:?run bootstrap}
@@ -204,6 +213,81 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+  # ---- execution 프로필: 주문 검증·전송(모의 전용). `--profile execution`을 붙일 때만 켜진다 ----
+  # execution DB와 계정을 준비하는 1회성 작업. 기존 볼륨에도 추가된다.
+  execution-db-init:
+    profiles: [execution]
+    build: ./infra/database
+    image: frontier-stock/postgres:local
+    entrypoint: [bash, /execution-init.sh]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run bootstrap}
+      EXECUTION_DB_PASSWORD: ${EXECUTION_DB_PASSWORD:-}
+    volumes: ["./infra/database/execution-init.sh:/execution-init.sh:ro"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+  execution-migrate:
+    profiles: [execution]
+    build: ./frontier-execution
+    image: frontier-stock/execution:local
+    command: [alembic, upgrade, head]
+    environment:
+      DATABASE_URL: postgresql://frontier_execution:${EXECUTION_DB_PASSWORD:-}@postgres:5432/frontier_execution
+    depends_on:
+      execution-db-init:
+        condition: service_completed_successfully
+    restart: "no"
+  # 주문 의도 접수·위험 검증 API. 토큰이 비어 있으면 모든 요청을 503으로 거절한다.
+  execution:
+    profiles: [execution]
+    build: ./frontier-execution
+    image: frontier-stock/execution:local
+    environment:
+      DATABASE_URL: postgresql://frontier_execution:${EXECUTION_DB_PASSWORD:-}@postgres:5432/frontier_execution
+      LIVE_TRADING_ENABLED: "false"
+      ALLOW_SYNTHETIC_QUOTES: "true"
+      ANALYTICS_URL: http://analytics:8000
+      API_TOKEN: ${EXECUTION_API_TOKEN:-}
+      ANALYTICS_API_TOKEN: ${ANALYTICS_API_TOKEN:?run bootstrap}
+    depends_on:
+      execution-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  # 주문 전송·체결 반영·계좌 대조 worker. DB 잠금으로 한 시점에 하나만 활동한다.
+  execution-worker:
+    profiles: [execution]
+    build: ./frontier-execution
+    image: frontier-stock/execution:local
+    command: [python, -m, frontier_execution.worker]
+    environment:
+      DATABASE_URL: postgresql://frontier_execution:${EXECUTION_DB_PASSWORD:-}@postgres:5432/frontier_execution
+      LIVE_TRADING_ENABLED: "false"
+    depends_on:
+      execution-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+  # 주문 결과와 계좌 차단을 core POST /api/v1/events로 전달 (core 장애 시 재시도)
+  execution-outbox:
+    profiles: [execution]
+    build: ./frontier-execution
+    image: frontier-stock/execution:local
+    command: [python, -m, frontier_execution.outbox_worker]
+    environment:
+      DATABASE_URL: postgresql://frontier_execution:${EXECUTION_DB_PASSWORD:-}@postgres:5432/frontier_execution
+      LIVE_TRADING_ENABLED: "false"
+      CORE_URL: http://core:8000
+      CORE_API_TOKEN: ${CORE_API_TOKEN:?run bootstrap}
+    depends_on:
+      execution-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
 volumes:
   pgdata:
   # memory 임베딩 모델 캐시 (multilingual-e5-small ONNX)

@@ -22,6 +22,10 @@ groups:
         expr: delta(queue_items{status="failed"}[1h]) > 0
         annotations:
           summary: "{{ $labels.service }} {{ $labels.queue }}에서 최근 1시간 안에 실패한 항목이 있음"
+      - alert: ExecutionAccountBlocked
+        expr: execution_accounts_blocked > 0
+        annotations:
+          summary: "장부와 증권사 기록이 달라 매수가 막힌 계좌가 있음 (execution 감사 기록 확인)"
       # 주말과 짧은 연휴를 넘기는 시간
       - alert: DailyBarsStale
         expr: time() - ingestion_last_success_timestamp_seconds{dataset="daily_bars", provider!="fixture"} > 5 * 86400

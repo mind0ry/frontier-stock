@@ -10,7 +10,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TARGETS = {"core": "CORE_API_TOKEN", "analytics": "ANALYTICS_API_TOKEN", "memory": "MEMORY_API_TOKEN"}
+TARGETS = {"core": "CORE_API_TOKEN", "analytics": "ANALYTICS_API_TOKEN", "memory": "MEMORY_API_TOKEN",
+           "execution": "EXECUTION_API_TOKEN"}
 
 # 토큰은 컨테이너 환경 또는 표준 입력으로만 넘긴다. 검증 결과는 프로세스 종료 코드로 돌려준다.
 PROBE = """
@@ -47,6 +48,8 @@ class RotationError(Exception):
 class Compose:
     def __init__(self, env_file, mode, project):
         self.command = ["docker", "compose", "--env-file", str(env_file), "-f", "compose.yaml", "-f", f"compose.{mode}.yaml"]
+        # 선택 프로필의 서비스도 설정 조회에 포함해야 켜져 있을 때 함께 갱신된다
+        self.command += ["--profile", "execution"]
         if project:
             self.command += ["--project-name", project]
         self.env = os.environ.copy()

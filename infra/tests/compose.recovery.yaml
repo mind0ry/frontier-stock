@@ -1,0 +1,57 @@
+# worker 강제 종료 검증(worker_recovery.py, execution_e2e.py)과 과거 재생 검증(replay_e2e.py) 전용 오버레이. 이미지 이름·포트를 분리하고 DB는 tmpfs에 둬서 기존 통합 스택과 볼륨을 건드리지 않는다.
+services:
+  postgres:
+    image: frontier-recovery/postgres:test
+    volumes: !override []
+    tmpfs: [/var/lib/postgresql/data]
+  core-migrate:
+    image: frontier-recovery/core:test
+  core:
+    image: frontier-recovery/core:test
+    ports: ["127.0.0.1::8000"]
+    healthcheck:
+      interval: 2s
+      retries: 30
+  core-worker:
+    image: frontier-recovery/core:test
+    environment:
+      WORKER_POLL_SECONDS: "0.5"
+      # memory 없이 실행하는 replay_e2e.py는 0·false로 바꿔 연결 재시도 시간을 없앤다
+      MEMORY_LEARNING_ENABLED: ${TEST_MEMORY_LEARNING:-true}
+      TASK_MEMORY_CONTEXT_LIMIT: ${TEST_MEMORY_LIMIT:-5}
+      TASK_DOCUMENT_CONTEXT_LIMIT: ${TEST_MEMORY_LIMIT:-3}
+      TASK_RELATION_CONTEXT_LIMIT: ${TEST_MEMORY_LIMIT:-10}
+  execution-db-init:
+    image: frontier-recovery/postgres:test
+  execution-migrate:
+    image: frontier-recovery/execution:test
+  execution:
+    image: frontier-recovery/execution:test
+    ports: ["127.0.0.1::8000"]
+    healthcheck:
+      interval: 2s
+      retries: 30
+  execution-outbox:
+    image: frontier-recovery/execution:test
+  execution-worker:
+    image: frontier-recovery/execution:test
+    environment:
+      # 전송 결과를 모르는 주문을 30초 대신 짧게 기다린다
+      SUBMIT_GRACE_SECONDS: "3"
+      RECONCILE_INTERVAL_SECONDS: "2"
+  analytics-migrate:
+    image: frontier-recovery/analytics:test
+  analytics:
+    image: frontier-recovery/analytics:test
+    ports: ["127.0.0.1::8000"]
+    healthcheck:
+      interval: 2s
+      retries: 30
+  analytics-outbox:
+    image: frontier-recovery/analytics:test
+  analytics-worker:
+    image: frontier-recovery/analytics:test
+    environment:
+      JOB_POLL_SECONDS: "0.5"
+      # 기본 120초 대신 짧은 임대로 만료를 기다린다
+      JOB_LEASE_SECONDS: "20"

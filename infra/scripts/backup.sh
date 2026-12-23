@@ -1,5 +1,5 @@
 #!/bin/bash
-# 통합 환경 백업: 쓰기 worker 일시 정지 → 세 서비스 DB pg_dump(custom) + DB 역할(비밀번호 제외) → manifest.json(스키마 버전·행 수·체크섬·git 커밋·모델 정보) → worker 재개.
+# 통합 환경 백업: 쓰기 worker 일시 정지 → 서비스별 DB pg_dump(custom) + DB 역할(비밀번호 제외) → manifest.json(스키마 버전·행 수·체크섬·git 커밋·모델 정보) → worker 재개.
 # 사용: bash infra/scripts/backup.sh [--no-pause]   결과: backups/<UTC시각>/   (Restic 보관은 archive_backup.sh)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -7,6 +7,12 @@ umask 077
 
 DBS=(frontier_core frontier_analytics frontier_memory)
 WORKERS=(core-worker analytics-outbox analytics-worker)
+# execution은 선택 프로필이다. DB가 있으면 백업하고 worker는 실행 중일 때만 멈췄다 켠다.
+exists="$(docker compose exec -T postgres psql -U postgres -Atc "SELECT 1 FROM pg_database WHERE datname = 'frontier_execution'" | tr -d '\r')"
+[ "$exists" = 1 ] && DBS+=(frontier_execution)
+for worker in execution-worker execution-outbox; do
+  [ -n "$(docker compose --profile execution ps -q --status running "$worker")" ] && WORKERS+=("$worker")
+done
 PAUSE=1
 [ "${1:-}" = "--no-pause" ] && PAUSE=0
 
@@ -21,7 +27,10 @@ psql_q() {  # psql_q <db> <sql> : 결과를 따옴표 없는 한 줄씩 출력
 
 resume_workers() {
   if [ "$PAUSE" = 1 ]; then
-    docker compose start "${WORKERS[@]}" >/dev/null 2>&1 || true
+    # 컨테이너가 없는 서비스가 섞이면 나머지도 켜지지 않으므로 있는 것만 켠다
+    local existing
+    existing="$(docker compose --profile execution ps --all --services | tr -d '\r' | grep -xF "$(printf '%s\n' "${WORKERS[@]}")" || true)"
+    [ -z "$existing" ] || docker compose start $existing >/dev/null 2>&1 || true
   fi
 }
 trap resume_workers EXIT
@@ -56,13 +65,9 @@ trap - EXIT
     sha="$(sha256sum "$out/$db.dump" | cut -d' ' -f1)"
     printf '    "%s": {"file": "%s.dump", "sha256": "%s", "alembic_version": "%s", "extensions": "%s", "row_counts": {' \
       "$db" "$db" "$sha" "$version" "$extensions"
-    first_table=1
-    for table in $(psql_q "$db" "SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename" | tr -d '\r'); do
-      count="$(psql_q "$db" "SELECT count(*) FROM \"$table\"" | tr -d '\r')"
-      [ $first_table = 1 ] || printf ', '
-      first_table=0
-      printf '"%s": %s' "$table" "$count"
-    done
+    # 테이블마다 접속하지 않고 한 번의 조회로 모든 행 수를 센다
+    counts="$(psql_q "$db" "SELECT string_agg(format('\"%s\": %s', tablename, (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I', tablename), false, true, '')))[1]::text), ', ' ORDER BY tablename) FROM pg_tables WHERE schemaname = 'public'" | tr -d '\r')"
+    printf '%s' "$counts"
     printf '}}'
   done
   echo ""

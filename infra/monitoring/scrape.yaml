@@ -6,6 +6,17 @@ scrape_configs:
   - job_name: frontier
     static_configs:
       - targets: ["core:8000", "analytics:8000", "memory:8000"]
+  # 선택 프로필이라 DNS에 있을 때만 수집한다. 컨테이너가 아예 없으면 ServiceDown 경고도 나오지 않는다
+  - job_name: frontier-execution
+    dns_sd_configs:
+      - names: ["execution"]
+        type: A
+        port: 8000
+    relabel_configs:
+      - target_label: job
+        replacement: frontier
+      - target_label: instance
+        replacement: "execution:8000"
   - job_name: node
     static_configs:
       - targets: ["node-exporter:9100"]

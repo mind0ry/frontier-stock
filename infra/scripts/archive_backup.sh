@@ -12,6 +12,8 @@ fi
 
 dir="$(cd -- "$1" && pwd -P)"
 files=(manifest.json roles.sql frontier_core.dump frontier_analytics.dump frontier_memory.dump)
+# execution을 켜 둔 환경의 백업에만 있다
+[ -e "$dir/frontier_execution.dump" ] && files+=(frontier_execution.dump)
 for file in "${files[@]}"; do
   if [ ! -f "$dir/$file" ] || [ -L "$dir/$file" ]; then
     printf '백업 구성 파일 확인 실패: %s\n' "$file" >&2

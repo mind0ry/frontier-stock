@@ -22,6 +22,16 @@ services:
     environment:
       APP_ENV: server
       ALLOW_SYNTHETIC_PROVIDERS: "false"
+  execution:
+    environment:
+      APP_ENV: server
+      ALLOW_SYNTHETIC_QUOTES: "false"
+  execution-outbox:
+    environment:
+      APP_ENV: server
+  execution-worker:
+    environment:
+      APP_ENV: server
   memory:
     environment:
       APP_ENV: server
