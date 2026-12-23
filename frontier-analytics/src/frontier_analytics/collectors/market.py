@@ -21,7 +21,7 @@ from frontier_analytics.instruments.models import Instrument
 from frontier_analytics.normalization.bars import DailyBar
 from frontier_analytics.providers.base import ProviderError
 from frontier_analytics.providers.data_go_kr import FIRST_DAY, SOURCE, DataGoKrProvider, MarketRow
-from frontier_analytics.storage.adjustments import Adjustment
+from frontier_analytics.storage.adjustments import Adjustment, snap
 from frontier_analytics.storage.adjustments import store as store_adjustments
 from frontier_analytics.storage.market_data import DailyBarRecord, upsert_bars
 
@@ -32,6 +32,8 @@ PUBLISHED_AT = time(13, 0)
 LATE = timedelta(days=7)
 # ETF는 분배락도 기준가격에 반영된다. 분배금은 수량을 바꾸는 조정이 아니므로 큰 변화(분할·병합)만 조정으로 본다
 ETF_MIN_CHANGE = Decimal("0.1")
+# 기준가격은 호가 단위(최대 0.5%)로 반올림돼 있다. 이 안에 정수 배가 있으면 액면분할·병합으로 본다 (카카오 5:1: 558,000 → 112,000)
+TICK_ERROR = Decimal("0.005")
 KR = ("XKRX", "XKOS")
 
 
@@ -49,7 +51,7 @@ def adjustment(row: MarketRow, previous: Decimal | None, day: date) -> Adjustmen
     ratio = row.base_price / previous
     if row.asset_type == "etf" and abs(ratio - 1) < ETF_MIN_CHANGE:
         return None
-    return Adjustment(day, ratio, 1 / min(row.base_price, previous))
+    return Adjustment(day, snap(ratio, TICK_ERROR), 1 / min(row.base_price, previous))
 
 
 def _store_instruments(session: Session, rows: list[MarketRow]) -> None:

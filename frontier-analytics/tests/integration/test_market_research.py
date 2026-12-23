@@ -48,7 +48,7 @@ def _market(day):
         rows.append(_item(day, "000020", "사라질회사", 500, market="KOSDAQ"))
     # 거래정지 하루 뒤 10:1 액면분할로 재개
     rows.append({2: _item(day, "000040", "분할", 5000), 3: _item(day, "000040", "분할", 5000, volume=0)}.get(
-        day.day, _item(day, "000040", "분할", 510, vs=10)))
+        day.day, _item(day, "000040", "분할", 512, vs=10)))
     return rows
 
 

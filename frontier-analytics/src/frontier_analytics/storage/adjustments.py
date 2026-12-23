@@ -54,7 +54,7 @@ class AdjustedBar:
     source: str
 
 
-def _snap(ratio: Decimal, uncertainty: Decimal) -> Decimal:
+def snap(ratio: Decimal, uncertainty: Decimal) -> Decimal:
     """오차 안에 정수 배(예: 1/50, 10)가 있으면 그 값으로 맞춘다."""
     inverse = 1 / ratio
     if (n := round(inverse)) >= 2 and abs(inverse / n - 1) <= uncertainty:
@@ -85,7 +85,7 @@ def derive(raw: Sequence[tuple[date, Decimal]], adjusted: Mapping[date, Decimal]
     result = []
     for (_, before, error_a), (day, after, error_b) in zip(factors, factors[1:]):
         error = error_a + error_b
-        result.append(Adjustment(day, _snap(before / after, error), error))
+        result.append(Adjustment(day, snap(before / after, error), error))
     return result
 
 
