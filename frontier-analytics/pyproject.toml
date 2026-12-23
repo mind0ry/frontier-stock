@@ -13,6 +13,7 @@ dependencies = [
     "pydantic-settings==2.9.1",
     "prometheus-client==0.22.1",
     "tzdata==2025.2",
+    "exchange-calendars==4.13.4",
 ]
 
 [dependency-groups]

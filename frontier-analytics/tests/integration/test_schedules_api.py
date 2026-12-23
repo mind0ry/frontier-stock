@@ -1,6 +1,6 @@
 """정기 작업 통합 테스트 (실제 PostgreSQL 필요): 일정 등록·검증, 회차당 1회 등록, 파이프라인 실행 후 평가액 기록·벤치마크."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from frontier_analytics.config import get_settings
 from frontier_analytics.db import _session_factory
@@ -42,3 +42,18 @@ def test_schedule_runs_pipeline_and_records_equity(client):
     client.put(URL, json={**body, "enabled": False})
     with sessions() as s:
         assert enqueue_due(s, due + timedelta(days=30)) == 0
+
+
+def test_calendar_schedule_skips_holidays(client):
+    url = "/api/v1/job-schedules/daily-close"
+    body = {"kind": "daily_pipeline", "params": {"provider": "fixture"}, "local_time": "18:30", "calendar": "XKRX", "enabled": True}
+    assert client.put(url, json=body).json()["calendar"] == "XKRX"
+    assert client.put(url, json={**body, "timezone": "America/New_York"}).status_code == 422
+    due = datetime(2026, 12, 24, 9, 30, tzinfo=timezone.utc)  # 목요일 18:30 KST
+    with _session_factory()() as s:
+        s.get(JobSchedule, "daily-close").next_run_at = due
+        s.commit()
+        assert enqueue_due(s, due) == 1
+        assert s.get(JobSchedule, "daily-close").next_run_at == datetime(2026, 12, 28, 9, 30, tzinfo=timezone.utc)
+    # 달력 없이 다시 저장하면 요일만 보는 일정으로 돌아간다
+    assert client.put(url, json={k: v for k, v in body.items() if k != "calendar"}).json()["calendar"] is None

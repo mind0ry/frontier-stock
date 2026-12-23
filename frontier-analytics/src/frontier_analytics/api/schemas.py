@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
+from frontier_analytics.instruments.calendar import CALENDAR_TIMEZONE
+
 # Decimal 금액을 JSON에서 문자열로 내보낸다 (예: "70000", "190.25").
 DecimalStr = Annotated[Decimal, PlainSerializer(lambda v: format(v.normalize(), "f"), return_type=str, when_used="json")]
 
@@ -137,6 +139,8 @@ class CostsIn(BaseModel):
     commission_bps: Decimal = Field(default=Decimal("1.5"), ge=0, le=100)
     slippage_bps: Decimal = Field(default=Decimal("5"), ge=0, le=500)
     sell_tax_bps: Decimal = Field(default=Decimal("18"), ge=0, le=100)
+    # 하루 거래량 중 체결할 수 있는 최대 비율. null이면 제한하지 않는다
+    max_volume_ratio: Decimal | None = Field(default=Decimal("0.1"), gt=0, le=1)
 
 
 class BacktestRequest(BaseModel):
@@ -217,6 +221,10 @@ class BacktestOut(BaseModel):
     finished_at: datetime | None
 
 
+# 비교 그룹: 정량, AI 단독, 정량+AI, 장기 기억 추가, 직원 협업 추가
+ComparisonGroup = Literal["quant", "ai", "quant_ai", "ai_memory", "ai_team"]
+
+
 class PaperAccountCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     currency: Literal["KRW", "USD"]
@@ -228,6 +236,9 @@ class PaperAccountCreate(BaseModel):
     strategy_params: dict[str, Any] = Field(default_factory=dict)
     instrument_ids: list[str] = Field(default_factory=list, max_length=30)
     data_source: str | None = Field(default=None, max_length=50)
+    comparison_group: ComparisonGroup | None = None
+    # 있으면 이 시각부터 시작하는 과거 재생 전용 계좌를 만든다
+    replay_start: AwareDatetime | None = None
 
     @model_validator(mode="after")
     def _unique_instruments(self):
@@ -258,6 +269,9 @@ class PaperAccountOut(BaseModel):
     strategy_params: dict[str, Any] = Field(default_factory=dict)
     instrument_ids: list[str] = Field(default_factory=list)
     data_source: str | None = None
+    comparison_group: ComparisonGroup | None = None
+    # 과거 재생 계좌의 가상 현재 시각. 평가액도 이 시각 기준이다 (일반 계좌는 null)
+    replay_clock: datetime | None = None
     market_value: DecimalStr
     equity: DecimalStr
     return_: DecimalStr = Field(serialization_alias="return")
@@ -273,6 +287,22 @@ class PaperOrderCreate(BaseModel):
     side: Literal["buy", "sell"]
     quantity: int = Field(gt=0, le=10_000_000)
     client_ref: str | None = Field(default=None, max_length=200)
+    # next_open이면 pending으로 접수하고 다음 장 시가로 체결한다. 같은 키로 다시 요청하면 현재 상태를 준다
+    fill_timing: Literal["last_close", "next_open"] = "last_close"
+    # 과거 재생 계좌의 가상 주문 시각
+    as_of: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def _replay_fills_at_open(self):
+        if self.as_of is not None and self.fill_timing != "next_open":
+            raise ValueError("as_of requires fill_timing next_open")
+        return self
+
+
+class ReplayAdvance(BaseModel):
+    """가상 시계를 옮길 시각. 현재 시계보다 이르면 아무 일도 하지 않는다."""
+
+    to: AwareDatetime
 
 
 class PaperOrderOut(BaseModel):
@@ -283,7 +313,13 @@ class PaperOrderOut(BaseModel):
     instrument_id: str
     side: str
     quantity: int
-    status: str
+    # 거래량 한도로 일부만 체결되면 status는 partially_filled이고 나머지는 취소된다
+    filled_quantity: int
+    status: Literal["pending", "filled", "partially_filled", "rejected"]
+    fill_timing: Literal["last_close", "next_open"]
+    # 주문할 때 알 수 있었던 마지막 종가
+    reference_price: DecimalStr | None
+    reference_date: date | None
     fill_price: DecimalStr | None
     fee: DecimalStr
     tax: DecimalStr
@@ -292,6 +328,46 @@ class PaperOrderOut(BaseModel):
     reject_reason: str | None
     client_ref: str | None
     created_at: datetime
+
+
+class ComparedAccountOut(BaseModel):
+    account_id: uuid.UUID
+    name: str
+    comparison_group: ComparisonGroup | None
+    strategy: str | None
+    start_equity: DecimalStr
+    end_equity: DecimalStr
+    return_: DecimalStr = Field(serialization_alias="return")
+    max_drawdown: float
+    market_excess_return: DecimalStr | None
+    # 구간 안에서 체결된 주문 수와 수수료·세금 합계
+    orders: int
+    trading_costs: DecimalStr
+    # 주문 당시 가격보다 평균 얼마나 불리하게 체결됐는지 (다음 장 시가 주문만, 슬리피지 포함)
+    avg_delay_cost: DecimalStr | None
+
+
+class MarketReturnOut(BaseModel):
+    instrument_id: str
+    return_: DecimalStr = Field(serialization_alias="return")
+
+
+class ExcludedAccountOut(BaseModel):
+    account_id: uuid.UUID
+    name: str
+    reason: str
+
+
+class ComparisonOut(BaseModel):
+    """모든 계좌에 평가액 기록이 있는 날짜만 비교한다. 그런 날이 2일보다 적으면 accounts가 비어 있다."""
+
+    currency: str
+    start: date | None
+    end: date | None
+    days: int
+    market: MarketReturnOut | None
+    accounts: list[ComparedAccountOut]
+    excluded: list[ExcludedAccountOut]
 
 
 def _round(value: Decimal | None, places: str = "0.000001") -> Decimal | None:
@@ -371,6 +447,7 @@ class MarketContextOut(BaseModel):
     name: str
     exchange: str
     currency: str
+    asset_type: str
     as_of: datetime
     bars_used: int
     data_source: str | None
@@ -393,6 +470,60 @@ class MarketContextOut(BaseModel):
                 for k, v in data["indicators"].items()
             }}
         return data
+
+
+class MarketRegimeOut(BaseModel):
+    currency: str
+    # 시장을 대표하는 ETF
+    instrument_id: str
+    as_of: datetime
+    bars_used: int
+    last_trade_date: date | None
+    staleness_days: int | None
+    data_source: str | None
+    synthetic: bool
+    # 일봉이 부족하면 None. high_volatility는 추세보다 우선한다
+    state: Literal["bull", "bear", "sideways", "high_volatility"] | None
+    since: date | None
+    trend: Literal["bull", "bear", "sideways"] | None
+    high_volatility: bool | None
+    close_vs_sma_60: DecimalStr | None
+    volatility_20d_annualized: float | None
+    volatility_percentile: float | None
+
+
+class ScreenerItemOut(BaseModel):
+    instrument_id: str
+    name: str
+    last_trade_date: date
+    data_source: str
+    synthetic: bool
+    close: DecimalStr
+    avg_value_20: DecimalStr
+    volume_ratio: DecimalStr | None
+    return_20d: DecimalStr | None
+    return_60d: DecimalStr | None
+    close_vs_sma_60: DecimalStr | None
+    volatility_20d_annualized: DecimalStr
+    # zero_volume(최근 20일에 거래 없는 날) | price_jump(하루 50% 초과 변동)
+    quality_flags: list[str]
+
+    @field_validator("avg_value_20", "volume_ratio", "return_20d", "return_60d", "close_vs_sma_60",
+                     "volatility_20d_annualized", mode="before")
+    @classmethod
+    def _rounded(cls, value: Any):
+        return _round(value) if isinstance(value, Decimal) else value
+
+
+class ScreenerOut(BaseModel):
+    as_of: datetime
+    currency: str
+    min_avg_value: DecimalStr
+    # 일봉이 있는 종목 수, 조건을 통과한 수, 이유별 제외 수(stale·short_history·quality·illiquid·filtered)
+    evaluated: int
+    matched: int
+    excluded: dict[str, int]
+    items: list[ScreenerItemOut]
 
 
 JobKindName = Literal[
@@ -477,6 +608,8 @@ class JobSchedulePut(BaseModel):
     weekdays: list[Annotated[int, Field(ge=0, le=6)]] = Field(default=[0, 1, 2, 3, 4], min_length=1)
     local_time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     timezone: str = Field(default="Asia/Seoul", max_length=50)
+    # 지정하면 휴장일을 건너뛴다. 날짜 기준이 어긋나지 않게 timezone은 거래소 현지 시간대여야 한다
+    calendar: Literal["XKRX", "XNYS"] | None = None
     enabled: bool = False
 
     @field_validator("timezone")
@@ -488,6 +621,15 @@ class JobSchedulePut(BaseModel):
             raise ValueError(f"unknown timezone {value}") from exc
         return value
 
+    @model_validator(mode="after")
+    def _calendar_matches(self):
+        if self.calendar is not None:
+            if self.timezone != CALENDAR_TIMEZONE[self.calendar]:
+                raise ValueError(f"calendar {self.calendar} requires timezone {CALENDAR_TIMEZONE[self.calendar]}")
+            if not set(self.weekdays) & set(range(5)):
+                raise ValueError("calendar requires at least one weekday (0..4)")
+        return self
+
 
 class JobScheduleOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -498,9 +640,16 @@ class JobScheduleOut(BaseModel):
     weekdays: list[int]
     local_time: str
     timezone: str
+    calendar: str | None = None
     enabled: bool
     next_run_at: datetime | None
     last_run_at: datetime | None
+
+
+class CalendarDayOut(BaseModel):
+    calendar: str
+    date: date
+    is_session: bool
 
 
 class EquityPointOut(BaseModel):

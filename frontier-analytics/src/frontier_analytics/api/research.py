@@ -1,7 +1,7 @@
-"""백테스트·모의투자 API: `POST/GET /api/v1/backtests`, `POST /api/v1/backtests/walk-forward`, `POST /api/v1/backtests/portfolio`, 계좌 목록·비교, 전략 실행(`/paper/accounts/{id}/run-strategy`), `POST/GET /api/v1/paper/accounts`, `POST /api/v1/paper/orders`(Idempotency-Key), 계좌별 주문 목록."""
+"""백테스트·모의투자 API: `POST/GET /api/v1/backtests`, `POST /api/v1/backtests/walk-forward`, `POST /api/v1/backtests/portfolio`, 계좌 목록·비교, 전략 실행(`/paper/accounts/{id}/run-strategy`), `POST/GET /api/v1/paper/accounts`, `POST /api/v1/paper/orders`(Idempotency-Key), 계좌별 주문 목록, 비교 그룹 평가(`/paper/comparison`), 과거 재생 계좌의 시계 이동(`/paper/accounts/{id}/advance`)."""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 from sqlalchemy.orm import Session
@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from frontier_analytics.api.schemas import (
     BacktestOut,
     BacktestRequest,
+    ComparisonOut,
     EquityHistoryOut,
     PaperAccountCreate,
     PaperAccountOut,
@@ -16,12 +17,14 @@ from frontier_analytics.api.schemas import (
     PaperOrderOut,
     PaperPositionOut,
     PortfolioBacktestRequest,
+    ReplayAdvance,
     WalkForwardRequest,
 )
 from frontier_analytics.backtest import service as backtests
 from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.db import get_session
 from frontier_analytics.errors import DomainError, to_http
+from frontier_analytics.paper_trading import comparison, replay
 from frontier_analytics.paper_trading import service as paper
 from frontier_analytics.paper_trading import snapshots
 from frontier_analytics.paper_trading.models import PaperAccount
@@ -81,12 +84,13 @@ def get_backtest(run_id: uuid.UUID, session: SessionDep):
 
 
 def _account_out(session: Session, account: PaperAccount) -> PaperAccountOut:
-    value = paper.valuation(session, account, SYNTHETIC_SOURCES)
+    value = paper.valuation(session, account, SYNTHETIC_SOURCES, account.replay_clock)
     return PaperAccountOut(
         id=account.id, name=account.name, currency=account.currency, initial_cash=account.initial_cash,
         cash=account.cash, allow_synthetic=account.allow_synthetic, purpose=account.purpose,
         strategy=account.strategy, strategy_params=account.strategy_params or {},
         instrument_ids=account.instrument_ids or [], data_source=account.data_source,
+        comparison_group=account.comparison_group, replay_clock=account.replay_clock,
         market_value=value["market_value"], equity=value["equity"], return_=value["return"],
         positions=[PaperPositionOut(**p) for p in value["positions"]],
         performance=paper.performance(session, account.id), created_at=account.created_at,
@@ -100,6 +104,7 @@ def create_account(body: PaperAccountCreate, session: SessionDep):
         account = paper.create_account(
             session, body.name, body.currency, body.initial_cash, body.allow_synthetic, body.purpose,
             body.strategy, body.strategy_params, body.instrument_ids, body.data_source,
+            body.comparison_group, body.replay_start,
         )
     except DomainError as exc:
         raise to_http(exc)
@@ -107,9 +112,9 @@ def create_account(body: PaperAccountCreate, session: SessionDep):
 
 
 @router.get("/paper/accounts", response_model=list[PaperAccountOut], response_model_by_alias=True)
-def list_accounts(session: SessionDep):
-    """전체 모의 계좌와 평가액·수익률 (전략별 성과 비교용, 수익률 내림차순)."""
-    accounts = [_account_out(session, a) for a in paper.list_accounts(session)]
+def list_accounts(session: SessionDep, replay_only: Annotated[bool, Query(alias="replay")] = False):
+    """모의 계좌와 평가액·수익률 (전략별 성과 비교용, 수익률 내림차순). 과거 재생 계좌는 replay=true일 때만 준다."""
+    accounts = [_account_out(session, a) for a in paper.list_accounts(session, replay_only)]
     return sorted(accounts, key=lambda a: a.return_, reverse=True)
 
 
@@ -118,6 +123,15 @@ def run_account_strategy(account_id: uuid.UUID, session: SessionDep):
     """계좌에 연결된 전략으로 오늘 신호를 계산해 목표 비중에 맞춘 가상 주문을 낸다 (같은 기준일 재실행 시 중복 없음)."""
     try:
         return run_strategy(session, account_id, PAPER_COSTS, SYNTHETIC_SOURCES)
+    except DomainError as exc:
+        raise to_http(exc)
+
+
+@router.post("/paper/accounts/{account_id}/advance", response_model=PaperAccountOut, response_model_by_alias=True)
+def advance_replay(account_id: uuid.UUID, body: ReplayAdvance, session: SessionDep):
+    """과거 재생 계좌의 가상 시계를 옮긴다. 그 사이의 대기 주문 체결·전략 실행·일일 평가액이 기록된다."""
+    try:
+        return _account_out(session, replay.advance(session, account_id, body.to, PAPER_COSTS, SYNTHETIC_SOURCES))
     except DomainError as exc:
         raise to_http(exc)
 
@@ -147,6 +161,21 @@ def list_orders(account_id: uuid.UUID, session: SessionDep, limit: Annotated[int
         raise to_http(exc)
 
 
+@router.get("/paper/comparison", response_model=ComparisonOut, response_model_by_alias=True)
+def compare_accounts(
+    session: SessionDep,
+    currency: Literal["KRW", "USD"] = "KRW",
+    account_id: Annotated[list[uuid.UUID] | None, Query(max_length=20)] = None,
+    include_synthetic: bool = False,
+    replay_only: Annotated[bool, Query(alias="replay")] = False,
+):
+    """비교 그룹 계좌(또는 지정한 계좌)와 시장 지수를 같은 구간으로 비교한다."""
+    try:
+        return comparison.compare(session, currency, account_id or (), include_synthetic, replay_only)
+    except DomainError as exc:
+        raise to_http(exc)
+
+
 @router.post("/paper/orders", response_model=PaperOrderOut, status_code=status.HTTP_201_CREATED)
 def place_order(
     body: PaperOrderCreate,
@@ -155,9 +184,11 @@ def place_order(
     idempotency_key: Annotated[str | None, Header(max_length=200)] = None,
 ):
     """가상 주문 (실제 주문 아님). 거절도 201로 기록을 돌려주며 status=rejected와 사유를 담는다."""
-    req = paper.OrderRequest(body.account_id, body.instrument_id, body.side, body.quantity, body.client_ref)
+    req = paper.OrderRequest(body.account_id, body.instrument_id, body.side, body.quantity, body.client_ref, body.fill_timing,
+                             body.as_of)
+    place = replay.place_replay_order if body.as_of else paper.place_order
     try:
-        order, created = paper.place_order(session, req, PAPER_COSTS, SYNTHETIC_SOURCES, idempotency_key)
+        order, created = place(session, req, PAPER_COSTS, SYNTHETIC_SOURCES, idempotency_key)
     except DomainError as exc:
         raise to_http(exc)
     if not created:

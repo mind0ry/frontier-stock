@@ -52,8 +52,9 @@ def apply_to_position(session: Session, account: PaperAccount, instrument_id: st
         return 0
     done = {a.ex_date: a.quantity_delta for a in session.scalars(select(PaperCorporateAction).where(
         PaperCorporateAction.account_id == account.id, PaperCorporateAction.instrument_id == instrument_id))}
-    fills = session.execute(select(PaperOrder.price_date, PaperOrder.side, PaperOrder.quantity).where(
-        PaperOrder.account_id == account.id, PaperOrder.instrument_id == instrument_id, PaperOrder.status == "filled")).all()
+    fills = session.execute(select(PaperOrder.price_date, PaperOrder.side, PaperOrder.filled_quantity).where(
+        PaperOrder.account_id == account.id, PaperOrder.instrument_id == instrument_id,
+        PaperOrder.status.in_(PaperOrder.EXECUTED))).all()
     count = 0
     for item in adjustments:
         if item.ex_date in done:

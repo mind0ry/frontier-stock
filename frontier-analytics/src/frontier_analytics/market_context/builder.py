@@ -59,6 +59,7 @@ def build_context(
         "name": instrument.name,
         "exchange": instrument.exchange,
         "currency": instrument.currency,
+        "asset_type": instrument.asset_type,
         "as_of": as_of,
         "bars_used": len(rows),
         "data_source": rows[-1].source if rows else None,
@@ -99,6 +100,7 @@ def build_context(
             "close_vs_sma_20": (closes[-1] / sma20 - 1) if sma20 else None,
             "close_vs_sma_60": (closes[-1] / sma60 - 1) if sma60 else None,
             "volume": volumes[-1],
+            "avg_volume_20": avg_vol,
             "volume_vs_avg_20": (Decimal(volumes[-1]) / avg_vol) if avg_vol else None,
             "volatility_20d_annualized": vol20,
         }

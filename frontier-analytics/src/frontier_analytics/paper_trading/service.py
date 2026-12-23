@@ -1,7 +1,9 @@
-"""모의투자 로직: 가상 계좌 생성·평가, 시장가 가상 주문 체결(최근 종가 + 슬리피지 + 비용), 멱등 처리, 거절 규칙.
+"""모의투자 로직: 가상 계좌 생성·평가, 시장가 가상 주문 체결(일봉 가격 + 슬리피지 + 비용), 멱등 처리, 거절 규칙.
 
-실시간 시세가 아직 없으므로 "현재 시각까지 알 수 있었던 가장 최근 일봉 종가"로 체결한다. 그 종가가
-STALE_DAYS보다 오래됐으면 거절한다(지연 시세를 체결가로 쓰지 않는 원칙). 실제 주문은 절대 내지 않는다.
+체결 시점은 두 가지다. next_open(AI 판단·전략 계좌)은 주문을 대기시켰다가 접수 뒤 처음 열리는 장의 시가로 체결한다. 판단에 쓴 종가로
+되돌아가 체결하지 않으므로 AI 응답·검토에 걸린 시간이 가격에 반영된다. last_close(수동 주문)는 최근 일봉 종가로 바로 체결한다.
+대기 주문은 다음 일봉이 수집된 뒤 계좌를 다룰 때(전략 실행·평가액 기록·주문·같은 키 재요청) 체결된다. 기준 종가가
+STALE_DAYS보다 오래됐으면 거절한다(지연 시세를 체결가로 쓰지 않는 원칙). 그 일봉 거래량의 일정 비율까지만 체결하고 나머지는 취소한다. 실제 주문은 절대 내지 않는다.
 거절된 주문도 기록으로 남긴다.
 """
 
@@ -19,14 +21,18 @@ from sqlalchemy.orm import Session
 from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.errors import Conflict, DomainError, NotFound
 from frontier_analytics.evaluation.performance import Fill, trade_metrics
+from frontier_analytics.instruments.calendar import next_open_day
 from frontier_analytics.instruments.service import get_instrument
 from frontier_analytics.paper_trading.corporate_actions import PaperCorporateAction, apply_to_position
 from frontier_analytics.paper_trading.dividends import PaperDividendPayment, apply_paper_dividends
 from frontier_analytics.paper_trading.models import PaperAccount, PaperOrder, PaperPosition
+from frontier_analytics.storage.adjustments import load as load_adjustments
 from frontier_analytics.storage.market_data import DailyBarRecord
 
 # 체결 기준 종가가 이보다 오래되면 거절 (주말·연휴 고려 여유)
 STALE_DAYS = 5
+# 대기 주문 뒤 이 기간 안에 일봉이 없으면 거절 (긴 연휴 고려)
+PENDING_DAYS = 14
 # 모의투자 기본 비용 가정 (백테스트 기본값과 동일)
 PAPER_COSTS = CostModel()
 
@@ -38,6 +44,9 @@ class OrderRequest:
     side: str
     quantity: int
     client_ref: str | None = None
+    fill_timing: str = "last_close"
+    # 과거 재생 계좌의 주문 시각 (일반 계좌에는 쓸 수 없다)
+    as_of: datetime | None = None
 
 
 def create_account(
@@ -51,9 +60,13 @@ def create_account(
     strategy_params: dict | None = None,
     instrument_ids: list[str] | None = None,
     data_source: str | None = None,
+    comparison_group: str | None = None,
+    replay_start: datetime | None = None,
 ) -> PaperAccount:
     if initial_cash <= 0:
         raise DomainError("initial_cash must be positive")
+    if replay_start is not None and replay_start >= datetime.now(timezone.utc):
+        raise DomainError("replay_start must be in the past")
     if strategy:
         from frontier_analytics.strategy_engine.base import build_strategy
 
@@ -67,6 +80,7 @@ def create_account(
         name=name, currency=currency, initial_cash=initial_cash, cash=initial_cash,
         allow_synthetic=allow_synthetic, purpose=purpose,
         strategy=strategy, strategy_params=strategy_params or {}, instrument_ids=instrument_ids or [], data_source=data_source,
+        comparison_group=comparison_group, replay_clock=replay_start,
     )
     session.add(account)
     try:
@@ -109,7 +123,9 @@ def latest_price(
 def apply_corporate_actions(
     session: Session, account: PaperAccount, synthetic_sources: tuple[str, ...], now: datetime, *, commit: bool = True,
 ) -> int:
-    """분할과 지급 가능 배당을 반영한다. 반환: 분할 적용 건수."""
+    """대기 주문을 체결하고 분할과 지급 가능 배당을 반영한다. 반환: 분할 적용 건수."""
+    # 이후 분할이 먼저 적용되면 수량 기준이 어긋나므로 대기 주문을 가장 먼저 처리한다
+    settle_pending(session, account, now)
     count = 0
     for position in positions(session, account.id):
         bar = latest_price(session, position.instrument_id, now, synthetic_sources, account.allow_synthetic)
@@ -158,8 +174,101 @@ def valuation(
 
 
 def _fingerprint(req: OrderRequest) -> str:
-    payload = json.dumps({**req.__dict__, "account_id": str(req.account_id)}, sort_keys=True)
+    body = {**req.__dict__, "account_id": str(req.account_id)}
+    if req.fill_timing == "last_close":
+        # 이 필드가 생기기 전에 저장된 요청과 지문이 같도록 뺀다
+        del body["fill_timing"]
+    if req.as_of is None:
+        del body["as_of"]
+    else:
+        body["as_of"] = req.as_of.astimezone(timezone.utc).isoformat()
+    payload = json.dumps(body, sort_keys=True)
     return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _execute(session: Session, account: PaperAccount, order: PaperOrder, bar: DailyBarRecord, base: Decimal,
+             costs: CostModel) -> None:
+    """bar의 거래량 한도 안에서 base 가격에 비용을 더해 체결하고 현금·보유를 바꾼다. 안 되면 거절로 끝낸다. 커밋은 호출자."""
+
+    def reject(reason: str) -> None:
+        order.status, order.reject_reason = "rejected", reason
+
+    # 같은 일봉을 기준으로 나눠 낸 주문은 거래량 한도를 함께 쓴다
+    done = session.scalar(select(func.coalesce(func.sum(PaperOrder.filled_quantity), 0)).where(
+        PaperOrder.account_id == account.id, PaperOrder.instrument_id == order.instrument_id,
+        PaperOrder.price_date == bar.trade_date, PaperOrder.price_source == bar.source))
+    quantity = max(0, min(order.quantity, costs.fillable(order.quantity + int(done), bar.volume) - int(done)))
+    if quantity == 0 or base <= 0:
+        return reject(f"no liquidity: volume {bar.volume} on {bar.trade_date}, already filled {done}")
+    slip, fee_rate = CostModel.rate(costs.slippage_bps), CostModel.rate(costs.commission_bps)
+    price = base * (1 + slip) if order.side == "buy" else base * (1 - slip)
+    position = session.get(PaperPosition, (account.id, order.instrument_id), with_for_update=True)
+
+    if order.side == "buy":
+        if order.fill_timing == "next_open":
+            # 시가를 모르고 낸 주문이므로 가격이 올랐으면 현금으로 살 수 있는 만큼만 산다
+            quantity = min(quantity, max(0, int(account.cash / (price * (1 + fee_rate)))))
+        gross = price * (quantity or order.quantity)
+        fee, tax = gross * fee_rate, Decimal(0)
+        if quantity == 0 or gross + fee > account.cash:
+            return reject(f"insufficient cash: need {gross + fee:.2f}, have {account.cash:.2f}")
+        account.cash -= gross + fee
+        if position is None:
+            position = PaperPosition(
+                account_id=account.id, instrument_id=order.instrument_id, quantity=0, avg_price=Decimal(0)
+            )
+            session.add(position)
+        # 평균단가에는 수수료를 포함한다 (실현손익 계산 일관성)
+        position.avg_price = (position.avg_price * position.quantity + gross + fee) / (position.quantity + quantity)
+        position.quantity += quantity
+    else:
+        if position is None or position.quantity < order.quantity:
+            return reject("insufficient position (short selling is not allowed)")
+        gross = price * quantity
+        fee, tax = gross * fee_rate, gross * CostModel.rate(costs.sell_tax_bps)
+        account.cash += gross - fee - tax
+        position.quantity -= quantity
+
+    order.status = "filled" if quantity == order.quantity else "partially_filled"
+    order.filled_quantity, order.fill_price, order.fee, order.tax = quantity, price, fee, tax
+    order.price_date, order.price_source = bar.trade_date, bar.source
+
+
+def pending_orders(session: Session, account_id: uuid.UUID) -> list[PaperOrder]:
+    return list(session.scalars(select(PaperOrder).where(PaperOrder.account_id == account_id, PaperOrder.status == "pending")
+                                .order_by(PaperOrder.created_at).execution_options(populate_existing=True)))
+
+
+def settle_pending(session: Session, account: PaperAccount, now: datetime, costs: CostModel = PAPER_COSTS) -> int:
+    """접수 뒤 처음 열린 장의 일봉이 수집된 대기 주문을 그 시가로 체결한다. 반환: 끝난 주문 수. 커밋은 호출자."""
+    if not pending_orders(session, account.id):
+        return 0
+    # 동시에 체결하지 않도록 계좌를 잠근 뒤 다시 읽는다
+    session.get(PaperAccount, account.id, with_for_update=True, populate_existing=True)
+    ready, settled = [], 0
+    for order in pending_orders(session, account.id):
+        bar = session.scalar(
+            select(DailyBarRecord)
+            .where(DailyBarRecord.instrument_id == order.instrument_id, DailyBarRecord.adjusted.is_(False),
+                   DailyBarRecord.source == order.price_source, DailyBarRecord.available_at <= now,
+                   DailyBarRecord.trade_date >= next_open_day(account.currency, order.created_at))
+            .order_by(DailyBarRecord.trade_date).limit(1))
+        if bar is not None:
+            ready.append((order, bar))
+        elif now - order.created_at > timedelta(days=PENDING_DAYS):
+            order.status, order.reject_reason = "rejected", f"no price within {PENDING_DAYS} days after the order"
+            settled += 1
+    # 같은 날에는 매도를 먼저 체결해 현금을 확보한다
+    for order, bar in sorted(ready, key=lambda item: (item[1].trade_date, item[0].side == "buy", item[0].created_at)):
+        apply_to_position(session, account, order.instrument_id, bar)
+        if any(order.reference_date < a.ex_date <= bar.trade_date
+               for a in load_adjustments(session, order.instrument_id, bar.source)):
+            order.status, order.reject_reason = "rejected", "corporate action between the order and the open"
+        else:
+            _execute(session, account, order, bar, bar.open, costs)
+        settled += 1
+        session.flush()
+    return settled
 
 
 def place_order(
@@ -170,73 +279,59 @@ def place_order(
     idempotency_key: str | None = None,
     now: datetime | None = None,
 ) -> tuple[PaperOrder, bool]:
-    """반환: (주문 기록, 새로 처리 여부). 같은 Idempotency-Key + 같은 요청이면 기존 기록을 돌려준다."""
+    """반환: (주문 기록, 새로 처리 여부). 같은 Idempotency-Key + 같은 요청이면 기존 기록을 돌려준다(대기 중이면 체결을 확인한다)."""
     fingerprint = _fingerprint(req)
+    virtual = now or req.as_of
+    now = virtual or datetime.now(timezone.utc)
     if idempotency_key:
         existing = session.scalar(select(PaperOrder).where(PaperOrder.idempotency_key == idempotency_key))
         if existing is not None:
             if existing.request_hash != fingerprint:
                 raise Conflict("Idempotency-Key was used with a different request")
+            if existing.status == "pending":
+                settle_pending(session, get_account(session, existing.account_id), now, costs)
+                session.commit()
+                session.refresh(existing)
             return existing, False
     if req.side not in ("buy", "sell") or req.quantity <= 0:
         raise DomainError("side must be buy/sell and quantity positive")
 
-    now = now or datetime.now(timezone.utc)
     account = session.get(PaperAccount, req.account_id, with_for_update=True)
     if account is None:
         raise NotFound(f"paper account {req.account_id} not found")
+    if account.replay_clock is not None and virtual is None:
+        raise DomainError("replay account requires as_of")
+    if account.replay_clock is None and req.as_of is not None:
+        raise DomainError("as_of is only for replay accounts")
     instrument = get_instrument(session, req.instrument_id)
     order = PaperOrder(
         id=uuid.uuid4(), account_id=account.id, instrument_id=req.instrument_id, side=req.side,
-        quantity=req.quantity, status="rejected", fee=Decimal(0), tax=Decimal(0),
-        idempotency_key=idempotency_key, request_hash=fingerprint, client_ref=req.client_ref, created_at=now,
+        quantity=req.quantity, filled_quantity=0, status="rejected", fee=Decimal(0), tax=Decimal(0),
+        fill_timing=req.fill_timing, idempotency_key=idempotency_key, request_hash=fingerprint,
+        client_ref=req.client_ref, created_at=now,
     )
 
-    def reject(reason: str) -> tuple[PaperOrder, bool]:
-        order.reject_reason = reason
+    def finish(reason: str | None = None) -> tuple[PaperOrder, bool]:
+        order.reject_reason = reason or order.reject_reason
         session.add(order)
         session.commit()
         return order, True
 
     if instrument.currency != account.currency:
-        return reject(f"currency mismatch: account {account.currency}, instrument {instrument.currency}")
+        return finish(f"currency mismatch: account {account.currency}, instrument {instrument.currency}")
     bar = latest_price(session, req.instrument_id, now, synthetic_sources, account.allow_synthetic)
     if bar is None:
-        return reject("no available price")
+        return finish("no available price")
     if now - bar.available_at > timedelta(days=STALE_DAYS):
-        return reject(f"stale price: {bar.trade_date}")
+        return finish(f"stale price: {bar.trade_date}")
+    order.reference_price, order.reference_date = bar.close, bar.trade_date
 
     apply_corporate_actions(session, account, synthetic_sources, now, commit=False)
-    slip = CostModel.rate(costs.slippage_bps)
-    price = bar.close * (1 + slip) if req.side == "buy" else bar.close * (1 - slip)
-    gross = price * req.quantity
-    fee = gross * CostModel.rate(costs.commission_bps)
-    tax = gross * CostModel.rate(costs.sell_tax_bps) if req.side == "sell" else Decimal(0)
-    position = session.get(PaperPosition, (account.id, req.instrument_id), with_for_update=True)
-
-    if req.side == "buy":
-        if gross + fee > account.cash:
-            return reject(f"insufficient cash: need {gross + fee:.2f}, have {account.cash:.2f}")
-        account.cash -= gross + fee
-        if position is None:
-            position = PaperPosition(
-                account_id=account.id, instrument_id=req.instrument_id, quantity=0, avg_price=Decimal(0)
-            )
-            session.add(position)
-        # 평균단가에는 수수료를 포함한다 (실현손익 계산 일관성)
-        position.avg_price = (position.avg_price * position.quantity + gross + fee) / (position.quantity + req.quantity)
-        position.quantity += req.quantity
+    if req.fill_timing == "next_open":
+        order.status, order.price_source = "pending", bar.source
     else:
-        if position is None or position.quantity < req.quantity:
-            return reject("insufficient position (short selling is not allowed)")
-        account.cash += gross - fee - tax
-        position.quantity -= req.quantity
-
-    order.status, order.fill_price, order.fee, order.tax = "filled", price, fee, tax
-    order.price_date, order.price_source = bar.trade_date, bar.source
-    session.add(order)
-    session.commit()
-    return order, True
+        _execute(session, account, order, bar, bar.close, costs)
+    return finish()
 
 
 def list_orders(session: Session, account_id: uuid.UUID, limit: int = 100) -> list[PaperOrder]:
@@ -252,16 +347,16 @@ def performance(session: Session, account_id: uuid.UUID) -> dict:
     """체결된 주문 전체로 승률·거래당 기대수익 등을 계산한다."""
     rows = session.scalars(
         select(PaperOrder)
-        .where(PaperOrder.account_id == account_id, PaperOrder.status == "filled")
+        .where(PaperOrder.account_id == account_id, PaperOrder.status.in_(PaperOrder.EXECUTED))
         .order_by(PaperOrder.created_at)
     )
-    fills = [(o.created_at, Fill(o.instrument_id, o.side, o.quantity, o.fill_price, o.fee, o.tax)) for o in rows]
+    # 분할은 기준일 이후 가격으로 체결된 주문보다 먼저 반영한다 (apply_to_position의 대상 선정과 같은 기준)
+    fills = [((o.price_date, 1, o.created_at), Fill(o.instrument_id, o.side, o.filled_quantity, o.fill_price, o.fee, o.tax)) for o in rows]
     fills += [
-        (a.applied_at, Fill(a.instrument_id, "split", a.quantity_delta, a.cash_in_lieu))
+        ((a.ex_date, 0, a.applied_at), Fill(a.instrument_id, "split", a.quantity_delta, a.cash_in_lieu))
         for a in session.scalars(select(PaperCorporateAction).where(PaperCorporateAction.account_id == account_id))
     ]
-    # 같은 시각이면(주문 직전에 적용한 조정) 조정을 먼저 반영한다
-    fills.sort(key=lambda item: (item[0], item[1].side != "split"))
+    fills.sort(key=lambda item: item[0])
     metrics = trade_metrics(fill for _, fill in fills)
     dividends = session.scalar(select(func.sum(PaperDividendPayment.amount)).where(PaperDividendPayment.account_id == account_id))
     if dividends is not None:
@@ -269,5 +364,8 @@ def performance(session: Session, account_id: uuid.UUID) -> dict:
     return metrics
 
 
-def list_accounts(session: Session) -> list[PaperAccount]:
-    return list(session.scalars(select(PaperAccount).order_by(PaperAccount.created_at)))
+def list_accounts(session: Session, replay: bool = False) -> list[PaperAccount]:
+    """일반 모의 계좌 또는 과거 재생 계좌 목록 (성과를 섞지 않도록 항상 나눠서 준다)."""
+    clock = PaperAccount.replay_clock
+    return list(session.scalars(select(PaperAccount).where(clock.is_not(None) if replay else clock.is_(None))
+                                .order_by(PaperAccount.created_at)))

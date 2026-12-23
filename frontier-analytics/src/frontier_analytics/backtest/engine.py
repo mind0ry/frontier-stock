@@ -1,6 +1,7 @@
 """일봉 백테스트 엔진 (순수 함수, 단일 종목·롱 전용).
 
 시점 규칙: t일 종가까지의 데이터로 신호를 만들고 t+1일 시가에 체결한다(미래 정보 차단).
+체결량: 하루 거래량의 일정 비율까지만 체결한다. 못 채운 수량은 다음 날 목표 비중에 맞춰 이어서 체결한다.
 비용: 매매 수수료·슬리피지(양방향), 매도 거래세(국내 등). 수량은 정수 주(소수점 매매 없음). 금액은 Decimal.
 성과 지표는 float로 계산한다(표시용). 이 결과는 과거 시뮬레이션이며 미래 수익을 보장하지 않는다.
 """
@@ -21,6 +22,14 @@ class CostModel:
     commission_bps: Decimal = Decimal("1.5")
     slippage_bps: Decimal = Decimal("5")
     sell_tax_bps: Decimal = Decimal("18")
+    # 하루 거래량 중 체결할 수 있는 최대 비율 (검증하지 않은 초기 가정). None이면 제한하지 않는다
+    max_volume_ratio: Decimal | None = Decimal("0.1")
+
+    def fillable(self, quantity: int, volume: int) -> int:
+        return quantity if self.max_volume_ratio is None else min(quantity, int(volume * self.max_volume_ratio))
+
+    def as_json(self) -> dict[str, str | None]:
+        return {k: None if v is None else str(v) for k, v in vars(self).items()}
 
     @staticmethod
     def rate(bps: Decimal) -> Decimal:
@@ -90,7 +99,7 @@ def run_backtest(
     result = BacktestResult()
     cash, shares = initial_cash, 0
     pending_weight: Decimal | None = None
-    total_traded = Decimal(0)
+    total_traded, limited = Decimal(0), 0
     fee_rate, slip_rate, tax_rate = (
         costs.rate(costs.commission_bps),
         costs.rate(costs.slippage_bps),
@@ -113,7 +122,9 @@ def run_backtest(
                 price = bar.open * (1 + slip_rate)
                 # 수수료 포함 현금 한도 안에서만 매수
                 affordable = int((cash / (price * (1 + fee_rate))).to_integral_value(ROUND_DOWN))
-                qty = min(delta, affordable)
+                wanted = min(delta, affordable)
+                qty = costs.fillable(wanted, bar.volume)
+                limited += qty < wanted
                 if qty > 0:
                     gross = price * qty
                     fee = gross * fee_rate
@@ -122,14 +133,16 @@ def run_backtest(
                     total_traded += gross
                     result.trades.append(Trade(bar.trade_date, "buy", qty, price, fee, Decimal(0)))
             elif delta < 0:
-                qty = -delta
-                price = bar.open * (1 - slip_rate)
-                gross = price * qty
-                fee, tax = gross * fee_rate, gross * tax_rate
-                cash += gross - fee - tax
-                shares -= qty
-                total_traded += gross
-                result.trades.append(Trade(bar.trade_date, "sell", qty, price, fee, tax))
+                qty = costs.fillable(-delta, bar.volume)
+                limited += qty < -delta
+                if qty > 0:
+                    price = bar.open * (1 - slip_rate)
+                    gross = price * qty
+                    fee, tax = gross * fee_rate, gross * tax_rate
+                    cash += gross - fee - tax
+                    shares -= qty
+                    total_traded += gross
+                    result.trades.append(Trade(bar.trade_date, "sell", qty, price, fee, tax))
         # 2) 오늘 종가 기준 평가
         result.equity.append((bar.trade_date, cash + shares * bar.close))
         # 3) 오늘 종가까지 정보로 다음 날 목표 비중 결정
@@ -137,6 +150,8 @@ def run_backtest(
         pending_weight = min(max(weight, Decimal(0)), Decimal(1))
 
     result.metrics = _metrics([v for _, v in result.equity], initial_cash, len(result.trades), total_traded)
+    # 거래량 한도 때문에 원하는 만큼 체결하지 못한 횟수
+    result.metrics["volume_limited_orders"] = limited
     if dividends:
         result.metrics["cash_dividends"] = format(ledger.total.normalize(), "f")
     return result

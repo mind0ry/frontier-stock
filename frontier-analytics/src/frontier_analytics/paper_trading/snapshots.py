@@ -68,27 +68,32 @@ def _market_bar(
     return rows[0] if rows and rows[0].close > 0 else None
 
 
+def take_snapshot(session: Session, account: PaperAccount, synthetic_sources: tuple[str, ...], now: datetime) -> None:
+    """대기 주문·분할·배당을 반영한 평가액을 now의 한국 날짜로 저장한다. 커밋은 호출자."""
+    apply_corporate_actions(session, account, synthetic_sources, now, commit=False)
+    value = valuation(session, account, synthetic_sources, now)
+    market = _market_bar(session, account, value["positions"], now, synthetic_sources)
+    values = {
+        "taken_at": now, "equity": value["equity"], "cash": account.cash, "market_value": value["market_value"],
+        "market_trade_date": market.trade_date if market else None,
+        "market_source": market.source if market else None,
+        "market_close": market.close if market else None,
+    }
+    stmt = insert(PaperEquitySnapshot).values(
+        account_id=account.id, snapshot_date=now.astimezone(LOCAL_TZ).date(), **values,
+    )
+    session.execute(stmt.on_conflict_do_update(
+        index_elements=["account_id", "snapshot_date"], set_=values,
+        where=PaperEquitySnapshot.taken_at <= stmt.excluded.taken_at,
+    ))
+
+
 def take_snapshots(session: Session, synthetic_sources: tuple[str, ...], now: datetime | None = None) -> int:
-    """모든 모의 계좌의 현재 평가액을 오늘 날짜로 저장한다. 반환: 기록한 계좌 수."""
+    """일반 모의 계좌의 현재 평가액을 오늘 날짜로 저장한다. 재생 계좌는 시계가 움직일 때 기록한다. 반환: 기록한 계좌 수."""
     now = now or datetime.now(timezone.utc)
     accounts = list_accounts(session)
     for account in accounts:
-        apply_corporate_actions(session, account, synthetic_sources, now)
-        value = valuation(session, account, synthetic_sources, now)
-        market = _market_bar(session, account, value["positions"], now, synthetic_sources)
-        values = {
-            "taken_at": now, "equity": value["equity"], "cash": account.cash, "market_value": value["market_value"],
-            "market_trade_date": market.trade_date if market else None,
-            "market_source": market.source if market else None,
-            "market_close": market.close if market else None,
-        }
-        stmt = insert(PaperEquitySnapshot).values(
-            account_id=account.id, snapshot_date=now.astimezone(LOCAL_TZ).date(), **values,
-        )
-        session.execute(stmt.on_conflict_do_update(
-            index_elements=["account_id", "snapshot_date"], set_=values,
-            where=PaperEquitySnapshot.taken_at <= stmt.excluded.taken_at,
-        ))
+        take_snapshot(session, account, synthetic_sources, now)
     session.commit()
     return len(accounts)
 
@@ -127,7 +132,7 @@ def _closes(
     return sorted((r.available_at, r.close) for r in adjusted_bars(session, rows))
 
 
-def _market_comparison(
+def market_comparison(
     session: Session, instrument_id: str | None, rows: Sequence[PaperEquitySnapshot],
 ) -> dict[date, tuple[Decimal, Decimal]]:
     """첫 비교 가능 스냅샷의 ETF·계좌를 공통 기준으로 사용한다."""
@@ -159,7 +164,7 @@ def equity_history(session: Session, account_id: uuid.UUID, synthetic_sources: t
         closes = {i: _closes(session, account, i, rows[-1].taken_at, synthetic_sources) for i in account.instrument_ids}
         benchmark = benchmark_curve([r.taken_at for r in rows], closes, rows[0].equity)
     market_benchmark_id = MARKET_BENCHMARKS.get(account.currency)
-    market = _market_comparison(session, market_benchmark_id, rows)
+    market = market_comparison(session, market_benchmark_id, rows)
     points = []
     for i, row in enumerate(rows):
         market_return, excess = market.get(row.snapshot_date, (None, None))

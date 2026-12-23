@@ -33,6 +33,10 @@ class PaperAccount(Base):
     instrument_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
     # 전략 신호에 쓸 일봉 출처 (없으면 합성 제외 전체)
     data_source: Mapped[str | None] = mapped_column(String(50))
+    # 비교 그룹: quant | ai | quant_ai | ai_memory | ai_team (없으면 비교 대상이 아님)
+    comparison_group: Mapped[str | None] = mapped_column(String(20))
+    # 과거 재생 전용 계좌의 가상 현재 시각 (없으면 일반 모의 계좌)
+    replay_clock: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -54,13 +58,23 @@ class PaperPosition(Base):
 class PaperOrder(Base):
     __tablename__ = "paper_orders"
 
+    # 보유와 현금을 바꾼 주문의 상태
+    EXECUTED = ("filled", "partially_filled")
+
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("paper_accounts.id"), index=True)
     instrument_id: Mapped[str] = mapped_column(String(40))
     side: Mapped[str] = mapped_column(String(4))  # buy | sell
     quantity: Mapped[int] = mapped_column(BigInteger)
-    # filled | rejected
+    # 실제 체결 수량. 거래량 한도를 넘은 나머지는 취소된다
+    filled_quantity: Mapped[int] = mapped_column(BigInteger, default=0)
+    # pending(다음 장 시가 대기) | filled | partially_filled | rejected
     status: Mapped[str] = mapped_column(String(20))
+    # last_close: 접수 즉시 최근 종가로 체결 | next_open: 접수 뒤 처음 열리는 장의 시가로 체결
+    fill_timing: Mapped[str] = mapped_column(String(20), default="last_close")
+    # 주문할 때 알 수 있었던 마지막 종가와 그 날짜
+    reference_price: Mapped[Decimal | None] = mapped_column(MONEY)
+    reference_date: Mapped[date | None] = mapped_column(Date)
     fill_price: Mapped[Decimal | None] = mapped_column(MONEY)
     fee: Mapped[Decimal] = mapped_column(MONEY, default=0)
     tax: Mapped[Decimal] = mapped_column(MONEY, default=0)

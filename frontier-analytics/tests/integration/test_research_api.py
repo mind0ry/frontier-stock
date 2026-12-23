@@ -64,6 +64,7 @@ def test_backtest_run(client):
     run = res.json()
     assert run["status"] == "succeeded" and run["synthetic"] is True
     assert run["metrics"]["days"] > 400 and "total_return" in run["benchmark_metrics"]
+    assert sum(r["days"] for r in run["metrics"]["by_regime"].values()) == run["metrics"]["days"] - 1
     assert client.get(f"/api/v1/backtests/{run['id']}").json()["id"] == run["id"]
     assert client.post("/api/v1/backtests", json={**body, "data_source": "kis"}).status_code == 404
 
@@ -106,7 +107,7 @@ def test_market_context_point_in_time(client):
     url = "/api/v1/instruments/XKRX:005930/context"
     assert client.get(url).json()["bars_used"] == 0  # 합성 데이터 기본 제외
     ctx = client.get(url, params={"include_synthetic": "true", "as_of": "2025-06-30T12:00:00Z"}).json()
-    assert ctx["synthetic"] is True and ctx["bars_used"] == 80
+    assert ctx["synthetic"] is True and ctx["bars_used"] == 80 and ctx["asset_type"] == "stock"
     assert ctx["last_trade_date"] <= "2025-06-30"
     assert {"return_1d", "return_20d", "sma_60", "volume_vs_avg_20"} <= set(ctx["indicators"])
     assert all(e["trade_date"] <= "2025-06-30" for e in ctx["recent_events"])
@@ -177,10 +178,10 @@ def test_portfolio_backtest_and_strategy_accounts(client):
             "data_source": SOURCE}).json())
     hold_id = accounts[1]["id"]
     first = client.post(f"/api/v1/paper/accounts/{hold_id}/run-strategy").json()
-    assert first["orders"] and all(o["status"] == "filled" for o in first["orders"])
+    assert first["orders"] and all(o["status"] == "pending" for o in first["orders"])
     again = client.post(f"/api/v1/paper/accounts/{hold_id}/run-strategy").json()
-    # 같은 기준일 재실행: 목표 수량이 비용만큼 달라져도 새 주문은 기록되지 않는다.
-    assert all("skipped" in o for o in again["orders"])
+    # 같은 기준일 재실행: 새 주문은 기록되지 않고 기존 대기 주문을 돌려준다.
+    assert {o["order_id"] for o in again["orders"]} == {o["order_id"] for o in first["orders"]}
     assert len(client.get(f"/api/v1/paper/accounts/{hold_id}/orders").json()) == len(first["orders"])
     listed = client.get("/api/v1/paper/accounts").json()
     assert all(a["performance"]["closed_trades"] == 0 for a in listed)

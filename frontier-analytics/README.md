@@ -10,11 +10,15 @@
 - `GET /api/v1/news` — 뉴스·공시 목록 (수집은 `POST /api/v1/jobs` kind=ingest_news)
 - `python -m frontier_analytics.check_providers --env-file ../.env --provider sec_edgar` — 지정 공급자 연결 점검. `--provider`를 생략하면 설정된 공급자를 점검
 - `GET /api/v1/instruments/{instrument_id}/context?as_of=` — 시점 기준 Market Context 및 자료가 충분할 때의 유통 주식 수·시가총액·PER·PBR
+- `GET /api/v1/market-regime?as_of=` — 국내·미국 시장 상태 추정 / `GET /api/v1/screener?currency=KRW` — 유동성·품질을 통과한 종목 후보
 - `PUT /api/v1/instruments/{instrument_id}/dividends/{ex_date}`, `GET /api/v1/instruments/{instrument_id}/dividends?as_of=` — 확인한 현금배당 등록 및 시점 조회
 - `GET /api/v1/events`, `GET /api/v1/outbox/stats` — 감지 이벤트, core 전달 상태
 - `POST /api/v1/backtests`, `GET /api/v1/backtests/{id}` — 단일 종목 일봉 백테스트 (sma_cross v1, buy_and_hold 벤치마크)
 - `POST /api/v1/backtests/walk-forward` — 워크포워드 검증 (학습 구간 파라미터 선택 → 미사용 구간 검증)
 - `POST/GET /api/v1/paper/accounts`, `POST /api/v1/paper/orders`, `GET /api/v1/paper/accounts/{id}/orders` — 모의투자 (실제 주문 아님)
+  - `fill_timing=next_open`: `pending`으로 접수하고 다음 장 시가로 체결한다(core 판단과 전략 계좌가 사용). 기본값 `last_close`는 최근 종가로 바로 체결한다.
+- `GET /api/v1/paper/comparison` — 비교 그룹 계좌와 시장 지수를 같은 날짜 구간으로 비교
+- 과거 재생 계좌: `replay_start`로 만들고 `POST /api/v1/paper/accounts/{id}/advance`로 가상 시계를 옮긴다. 목록·비교는 `replay=true`로 따로 조회한다
 - `GET /api/v1/paper/accounts/{id}/equity` — 일일 평가액, 기준 ETF 수익률 및 초과수익률
 - `POST /api/v1/replay/runs`, `GET /api/v1/replay/runs/{id}` — 과거 이벤트 재생 (core에 가상 시각 업무 생성)
 - `/health`, `/ready`, `/metrics`, `/api/v1/status`

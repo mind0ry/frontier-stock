@@ -63,3 +63,24 @@ def test_benchmark_buys_instrument_listed_after_first_day():
 def test_portfolio_reports_trade_and_relative_metrics():
     out = portfolio_with_benchmark({"A": _bars([100, 101, 102]), "B": _bars([50, 49, 48])}, BuyAndHold(), D(1000))
     assert out["metrics"]["excess_return"] == 0 and out["metrics"]["win_rate"] is None
+
+
+def test_volume_limited_orders_finish_between_rebalances():
+    """A가 조금씩만 팔려도 리밸런싱을 기다리지 않고 매도와, 그 현금으로 하는 B 매수를 끝낸다."""
+
+    class Switch:
+        name, version, params = "switch", "test", {}
+
+        def target_weight(self, bars):
+            falling = bars[0].close == 100  # A
+            return D(1) if falling == (len(bars) < 4) else D(0)
+
+    def bars(price, volumes):
+        return [Bar(b.trade_date, b.open, b.high, b.low, b.close, v) for b, v in zip(_bars([price] * 9), volumes)]
+
+    result = run_portfolio_backtest(
+        {"A": bars(100, [1000] * 3 + [30] * 6), "B": bars(50, [1000] * 9)}, Switch(), D(1000), NO_COST, rebalance_every=4)
+    # 5일차 신호(4일 주기): A 5주를 하루 3주씩 매도
+    sells = [(t["date"], t["quantity"]) for t in result["trades"] if t["side"] == "sell"]
+    assert sells == [("2025-01-06", 3), ("2025-01-07", 2)]
+    assert result["final_positions"] == {"B": 10} and result["metrics"]["volume_limited_orders"] == 1

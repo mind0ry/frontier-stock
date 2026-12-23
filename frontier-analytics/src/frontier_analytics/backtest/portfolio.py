@@ -3,6 +3,7 @@
 시점 규칙은 단일 종목 엔진과 같다: t일 종가까지 정보로 신호 → t+1일 시가 체결. 리밸런싱 주기(N 거래일)마다 목표 비중을 맞춘다.
 모든 종목의 거래일 합집합을 달력으로 쓰고, 해당 날짜에 일봉이 없는 종목은 그날 매매하지 않고 직전 종가로 평가한다.
 신호 계산·체결 모두 일봉이 없으면 그 종목의 다음 일봉까지 미룬다(빠진 날 때문에 매도하거나 늦게 상장된 종목을 누락하지 않는다).
+하루 거래량의 일정 비율까지만 체결하고, 못 채운 종목은 같은 목표 비중으로 다음 일봉에 이어서 체결한다.
 벤치마크는 동일 비중 매수 후 보유(첫 거래일 리밸런싱 1회).
 """
 
@@ -44,7 +45,7 @@ def run_portfolio_backtest(
     due: set[str] = set()
     equity: list[tuple[str, Decimal]] = []
     trades: list[dict[str, Any]] = []
-    total_traded = Decimal(0)
+    total_traded, limited = Decimal(0), 0
 
     for day_no, day in enumerate(calendar):
         cash += ledger.release(day, shares)
@@ -62,19 +63,29 @@ def run_portfolio_backtest(
                     continue
                 target = int((equity_open * weight / bar.open).to_integral_value(ROUND_DOWN))
                 if target != shares[k]:
-                    orders.append((target - shares[k], k, bar))
-            for delta, k, bar in sorted(orders, key=lambda o: o[0]):
+                    orders.append((target - shares[k], k, bar, weight))
+            sale_limited = False
+            for delta, k, bar, weight in sorted(orders, key=lambda o: o[0]):
                 if delta < 0:
-                    qty, price = -delta, bar.open * (1 - slip_rate)
+                    wanted, price = -delta, bar.open * (1 - slip_rate)
+                else:
+                    price = bar.open * (1 + slip_rate)
+                    wanted = min(delta, int((cash / (price * (1 + fee_rate))).to_integral_value(ROUND_DOWN)))
+                qty = costs.fillable(wanted, bar.volume)
+                if qty < wanted:
+                    limited += 1
+                    sale_limited |= delta < 0
+                # 덜 팔려서 현금이 모자란 매수도 다음 일봉에 이어서 체결한다
+                if qty < wanted or (sale_limited and qty < delta):
+                    pending[k] = weight
+                if qty <= 0:
+                    continue
+                if delta < 0:
                     gross = price * qty
                     fee, tax = gross * fee_rate, gross * tax_rate
                     cash += gross - fee - tax
                     shares[k] -= qty
                 else:
-                    price = bar.open * (1 + slip_rate)
-                    qty = min(delta, int((cash / (price * (1 + fee_rate))).to_integral_value(ROUND_DOWN)))
-                    if qty <= 0:
-                        continue
                     gross = price * qty
                     fee, tax = gross * fee_rate, Decimal(0)
                     cash -= gross + fee
@@ -97,6 +108,7 @@ def run_portfolio_backtest(
             due.discard(k)
 
     metrics = _metrics([v for _, v in equity], initial_cash, len(trades), total_traded)
+    metrics["volume_limited_orders"] = limited
     if dividends:
         metrics["cash_dividends"] = format(ledger.total.normalize(), "f")
     final_positions = {k: v for k, v in shares.items() if v}

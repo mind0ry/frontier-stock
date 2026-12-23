@@ -31,7 +31,7 @@ class SplitProvider:
             price = 1000 if day == self.days[-1] else 50000
             ready = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
             result.append(normalize_daily_bar(
-                instrument_id=instrument_id, trade_date=day, open=price, high=price, low=price, close=price, volume=100,
+                instrument_id=instrument_id, trade_date=day, open=price, high=price, low=price, close=price, volume=10_000,
                 currency="KRW", adjusted=False, source="kis", available_at=ready, observed_at=ready))
         return result
 
@@ -67,3 +67,17 @@ def test_split_flow(client):
         "data_source": "kis", "costs": {"commission_bps": "0", "slippage_bps": "0", "sell_tax_bps": "0"}}).json()
     assert run["metrics"]["total_return"] == 0 and run["metrics"]["price_adjustments"] == 1
     assert 'queue_items{queue="jobs"' in client.get("/metrics").text
+
+
+def test_missing_sessions_are_reported_as_warning(client):
+    """실제 공급자가 거래일을 빠뜨리면 수집은 성공으로 두고 경고만 남긴다. 휴장일(12-25, 12-31)은 빠진 것으로 보지 않는다."""
+    client.post("/api/v1/ingestion/instruments", json={"provider": "fixture"})
+    provider = SplitProvider(date(2025, 12, 26))
+    provider.days.remove(date(2025, 12, 23))
+    provider.fetch_adjusted_closes = lambda *_: {}
+    with _session_factory()() as s:
+        run = ingest_daily_bars(s, provider, [ID], date(2025, 12, 22), date(2025, 12, 31))
+        issues = [i for i in run.issues if i["code"] == "missing_sessions"]
+        assert run.status == "succeeded" and len(issues) == 1
+        assert (issues[0]["severity"], issues[0]["trade_date"]) == ("warning", "2025-12-23")
+        assert issues[0]["message"] == "3 sessions without bars: 2025-12-23, 2025-12-29, 2025-12-30"

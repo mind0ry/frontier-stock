@@ -16,6 +16,7 @@ from frontier_analytics.collectors.models import IngestionRun
 from frontier_analytics.events.detector import Thresholds
 from frontier_analytics.events.service import detect_and_record
 from frontier_analytics.data_quality.bars import check_series, has_error
+from frontier_analytics.instruments.calendar import missing_sessions
 from frontier_analytics.instruments.models import Instrument
 from frontier_analytics.instruments.service import upsert_instrument
 from frontier_analytics.providers.base import MarketDataProvider, ProviderError
@@ -80,6 +81,19 @@ def _adjusted_closes(provider: MarketDataProvider, instrument_id: str, start: da
     return fetch(instrument_id, start - ADJUSTMENT_MARGIN, end + ADJUSTMENT_MARGIN) if fetch else {}
 
 
+def _missing_issue(instrument: Instrument, start: date, end: date, received: set[date]) -> list[dict]:
+    """빠진 거래일을 종목당 경고 하나로 묶는다. 거래정지나 달력에 없는 임시 휴장일 수 있어 실패로 보지 않는다."""
+    missing = missing_sessions(
+        instrument.exchange, max(start, instrument.listed_on or start), min(end, instrument.delisted_on or end), received,
+        datetime.now(timezone.utc),
+    )
+    if not missing:
+        return []
+    shown = ", ".join(d.isoformat() for d in missing[:10]) + (" ..." if len(missing) > 10 else "")
+    return [{"instrument_id": instrument.instrument_id, "trade_date": missing[0].isoformat(), "severity": "warning",
+             "code": "missing_sessions", "message": f"{len(missing)} sessions without bars: {shown}"}]
+
+
 def ingest_daily_bars(
     session: Session,
     provider: MarketDataProvider,
@@ -100,7 +114,8 @@ def ingest_daily_bars(
     failed: list[str] = []
     try:
         for instrument_id in instrument_ids:
-            if session.get(Instrument, instrument_id) is None:
+            instrument = session.get(Instrument, instrument_id)
+            if instrument is None:
                 failed.append(instrument_id)
                 issues.append({"instrument_id": instrument_id, "severity": "error", "code": "unknown_instrument"})
                 continue
@@ -130,6 +145,8 @@ def ingest_daily_bars(
             run.rows_stored += len(accepted)
             run.rows_rejected += len(bars) - len(accepted)
             issues.extend(asdict(i) for i in found)
+            if not provider.info.synthetic:
+                issues.extend(_missing_issue(instrument, start, end, {b.trade_date for b in bars}))
     except Exception as exc:
         # 예상하지 못한 오류(DB 등): 실행 기록을 failed로 남기고 종료한다.
         session.rollback()

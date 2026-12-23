@@ -44,7 +44,7 @@ def test_dividend_flow(client):
                 price = 9 if instrument == STOCK and offset >= 2 else 10
                 upsert_bars(session, [normalize_daily_bar(
                     instrument_id=instrument, trade_date=now.date(), open=price, high=price, low=price, close=price,
-                    volume=100, currency="KRW", adjusted=False, source=SOURCE, available_at=now, observed_at=now,
+                    volume=10_000, currency="KRW", adjusted=False, source=SOURCE, available_at=now, observed_at=now,
                 )])
         seller = paper.create_account(session, "seller", "KRW", Decimal(1000), False, None)
         buyer = paper.create_account(session, "buyer", "KRW", Decimal(1000), False, None)

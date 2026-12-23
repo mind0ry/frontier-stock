@@ -636,6 +636,337 @@
         }
       }
     },
+    "/api/v1/market-regime": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "Market Regime",
+        "operationId": "market_regime_api_v1_market_regime_get",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          },
+          {
+            "name": "include_synthetic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Synthetic"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MarketRegimeOut"
+                  },
+                  "title": "Response Market Regime Api V1 Market Regime Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/screener": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "Screener",
+        "operationId": "screener_api_v1_screener_get",
+        "parameters": [
+          {
+            "name": "currency",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "KRW",
+                "USD"
+              ],
+              "type": "string",
+              "title": "Currency"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "return_20d",
+                "return_60d",
+                "volume_ratio",
+                "avg_value_20",
+                "volatility_20d_annualized",
+                "close_vs_sma_60"
+              ],
+              "type": "string",
+              "default": "return_20d",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "desc",
+                "asc"
+              ],
+              "type": "string",
+              "default": "desc",
+              "title": "Order"
+            }
+          },
+          {
+            "name": "min_avg_value",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0.0
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "20일 평균 거래대금 하한. 비우면 통화별 기본값",
+              "title": "Min Avg Value"
+            },
+            "description": "20일 평균 거래대금 하한. 비우면 통화별 기본값"
+          },
+          {
+            "name": "max_avg_value",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0.0
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Avg Value"
+            }
+          },
+          {
+            "name": "min_volume_ratio",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0.0
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Volume Ratio"
+            }
+          },
+          {
+            "name": "above_sma_60",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Above Sma 60"
+            }
+          },
+          {
+            "name": "max_staleness_days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 30,
+              "minimum": 0,
+              "default": 5,
+              "title": "Max Staleness Days"
+            }
+          },
+          {
+            "name": "include_flagged",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Flagged"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          },
+          {
+            "name": "include_synthetic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Synthetic"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenerOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/market-calendar/{calendar}/{day}": {
+      "get": {
+        "tags": [
+          "instruments"
+        ],
+        "summary": "Get Day",
+        "operationId": "get_day_api_v1_market_calendar__calendar___day__get",
+        "parameters": [
+          {
+            "name": "calendar",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "XKRX",
+                "XNYS"
+              ],
+              "type": "string",
+              "title": "Calendar"
+            }
+          },
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarDayOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/providers": {
       "get": {
         "tags": [
@@ -1249,30 +1580,6 @@
       }
     },
     "/api/v1/paper/accounts": {
-      "get": {
-        "tags": [
-          "research"
-        ],
-        "summary": "List Accounts",
-        "description": "전체 모의 계좌와 평가액·수익률 (전략별 성과 비교용, 수익률 내림차순).",
-        "operationId": "list_accounts_api_v1_paper_accounts_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PaperAccountOut"
-                  },
-                  "type": "array",
-                  "title": "Response List Accounts Api V1 Paper Accounts Get"
-                }
-              }
-            }
-          }
-        }
-      },
       "post": {
         "tags": [
           "research"
@@ -1280,14 +1587,14 @@
         "summary": "Create Account",
         "operationId": "create_account_api_v1_paper_accounts_post",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PaperAccountCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -1296,6 +1603,52 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PaperAccountOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "research"
+        ],
+        "summary": "List Accounts",
+        "description": "모의 계좌와 평가액·수익률 (전략별 성과 비교용, 수익률 내림차순). 과거 재생 계좌는 replay=true일 때만 준다.",
+        "operationId": "list_accounts_api_v1_paper_accounts_get",
+        "parameters": [
+          {
+            "name": "replay",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Replay"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PaperAccountOut"
+                  },
+                  "title": "Response List Accounts Api V1 Paper Accounts Get"
                 }
               }
             }
@@ -1342,6 +1695,60 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Run Account Strategy Api V1 Paper Accounts  Account Id  Run Strategy Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/paper/accounts/{account_id}/advance": {
+      "post": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Advance Replay",
+        "description": "과거 재생 계좌의 가상 시계를 옮긴다. 그 사이의 대기 주문 체결·전략 실행·일일 평가액이 기록된다.",
+        "operationId": "advance_replay_api_v1_paper_accounts__account_id__advance_post",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplayAdvance"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperAccountOut"
                 }
               }
             }
@@ -1488,6 +1895,95 @@
                     "$ref": "#/components/schemas/PaperOrderOut"
                   },
                   "title": "Response List Orders Api V1 Paper Accounts  Account Id  Orders Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/paper/comparison": {
+      "get": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Compare Accounts",
+        "description": "비교 그룹 계좌(또는 지정한 계좌)와 시장 지수를 같은 구간으로 비교한다.",
+        "operationId": "compare_accounts_api_v1_paper_comparison_get",
+        "parameters": [
+          {
+            "name": "currency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "KRW",
+                "USD"
+              ],
+              "type": "string",
+              "default": "KRW",
+              "title": "Currency"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "maxItems": 20
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "include_synthetic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Synthetic"
+            }
+          },
+          {
+            "name": "replay",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Replay"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparisonOut"
                 }
               }
             }
@@ -2225,6 +2721,30 @@
         ],
         "title": "BacktestRequest"
       },
+      "CalendarDayOut": {
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "title": "Calendar"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "is_session": {
+            "type": "boolean",
+            "title": "Is Session"
+          }
+        },
+        "type": "object",
+        "required": [
+          "calendar",
+          "date",
+          "is_session"
+        ],
+        "title": "CalendarDayOut"
+      },
       "CashDividendOut": {
         "properties": {
           "pay_date": {
@@ -2344,6 +2864,182 @@
         "title": "CashDividendPut",
         "description": "배당락일에 귀속되는 주당 세전 현금배당 합계와 확인한 출처."
       },
+      "ComparedAccountOut": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "comparison_group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "quant",
+                  "ai",
+                  "quant_ai",
+                  "ai_memory",
+                  "ai_team"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison Group"
+          },
+          "strategy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategy"
+          },
+          "start_equity": {
+            "type": "string",
+            "title": "Start Equity"
+          },
+          "end_equity": {
+            "type": "string",
+            "title": "End Equity"
+          },
+          "return": {
+            "type": "string",
+            "title": "Return"
+          },
+          "max_drawdown": {
+            "type": "number",
+            "title": "Max Drawdown"
+          },
+          "market_excess_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Return"
+          },
+          "orders": {
+            "type": "integer",
+            "title": "Orders"
+          },
+          "trading_costs": {
+            "type": "string",
+            "title": "Trading Costs"
+          },
+          "avg_delay_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Delay Cost"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "name",
+          "comparison_group",
+          "strategy",
+          "start_equity",
+          "end_equity",
+          "return",
+          "max_drawdown",
+          "market_excess_return",
+          "orders",
+          "trading_costs",
+          "avg_delay_cost"
+        ],
+        "title": "ComparedAccountOut"
+      },
+      "ComparisonOut": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "market": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarketReturnOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedAccountOut"
+            },
+            "type": "array",
+            "title": "Accounts"
+          },
+          "excluded": {
+            "items": {
+              "$ref": "#/components/schemas/ExcludedAccountOut"
+            },
+            "type": "array",
+            "title": "Excluded"
+          }
+        },
+        "type": "object",
+        "required": [
+          "currency",
+          "start",
+          "end",
+          "days",
+          "market",
+          "accounts",
+          "excluded"
+        ],
+        "title": "ComparisonOut",
+        "description": "모든 계좌에 평가액 기록이 있는 날짜만 비교한다. 그런 날이 2일보다 적으면 accounts가 비어 있다."
+      },
       "CostsIn": {
         "properties": {
           "commission_bps": {
@@ -2387,6 +3083,23 @@
             ],
             "title": "Sell Tax Bps",
             "default": "18"
+          },
+          "max_volume_ratio": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Volume Ratio",
+            "default": "0.1"
           }
         },
         "type": "object",
@@ -2663,6 +3376,30 @@
           "benchmark_equity"
         ],
         "title": "EquityPointOut"
+      },
+      "ExcludedAccountOut": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "name",
+          "reason"
+        ],
+        "title": "ExcludedAccountOut"
       },
       "FinancialsOut": {
         "properties": {
@@ -3352,6 +4089,17 @@
             "type": "string",
             "title": "Timezone"
           },
+          "calendar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar"
+          },
           "enabled": {
             "type": "boolean",
             "title": "Enabled"
@@ -3441,6 +4189,21 @@
             "maxLength": 50,
             "title": "Timezone",
             "default": "Asia/Seoul"
+          },
+          "calendar": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "XKRX",
+                  "XNYS"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar"
           },
           "enabled": {
             "type": "boolean",
@@ -3541,6 +4304,10 @@
           "currency": {
             "type": "string",
             "title": "Currency"
+          },
+          "asset_type": {
+            "type": "string",
+            "title": "Asset Type"
           },
           "as_of": {
             "type": "string",
@@ -3646,6 +4413,7 @@
           "name",
           "exchange",
           "currency",
+          "asset_type",
           "as_of",
           "bars_used",
           "data_source",
@@ -3721,6 +4489,191 @@
           "created_at"
         ],
         "title": "MarketEventOut"
+      },
+      "MarketRegimeOut": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "instrument_id": {
+            "type": "string",
+            "title": "Instrument Id"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "bars_used": {
+            "type": "integer",
+            "title": "Bars Used"
+          },
+          "last_trade_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Trade Date"
+          },
+          "staleness_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Staleness Days"
+          },
+          "data_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Source"
+          },
+          "synthetic": {
+            "type": "boolean",
+            "title": "Synthetic"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "bull",
+                  "bear",
+                  "sideways",
+                  "high_volatility"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "trend": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "bull",
+                  "bear",
+                  "sideways"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trend"
+          },
+          "high_volatility": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High Volatility"
+          },
+          "close_vs_sma_60": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Vs Sma 60"
+          },
+          "volatility_20d_annualized": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volatility 20D Annualized"
+          },
+          "volatility_percentile": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volatility Percentile"
+          }
+        },
+        "type": "object",
+        "required": [
+          "currency",
+          "instrument_id",
+          "as_of",
+          "bars_used",
+          "last_trade_date",
+          "staleness_days",
+          "data_source",
+          "synthetic",
+          "state",
+          "since",
+          "trend",
+          "high_volatility",
+          "close_vs_sma_60",
+          "volatility_20d_annualized",
+          "volatility_percentile"
+        ],
+        "title": "MarketRegimeOut"
+      },
+      "MarketReturnOut": {
+        "properties": {
+          "instrument_id": {
+            "type": "string",
+            "title": "Instrument Id"
+          },
+          "return": {
+            "type": "string",
+            "title": "Return"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instrument_id",
+          "return"
+        ],
+        "title": "MarketReturnOut"
       },
       "NewsItemOut": {
         "properties": {
@@ -3901,6 +4854,36 @@
               }
             ],
             "title": "Data Source"
+          },
+          "comparison_group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "quant",
+                  "ai",
+                  "quant_ai",
+                  "ai_memory",
+                  "ai_team"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison Group"
+          },
+          "replay_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Start"
           }
         },
         "type": "object",
@@ -3982,6 +4965,36 @@
               }
             ],
             "title": "Data Source"
+          },
+          "comparison_group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "quant",
+                  "ai",
+                  "quant_ai",
+                  "ai_memory",
+                  "ai_team"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison Group"
+          },
+          "replay_clock": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Clock"
           },
           "market_value": {
             "type": "string",
@@ -4068,6 +5081,27 @@
               }
             ],
             "title": "Client Ref"
+          },
+          "fill_timing": {
+            "type": "string",
+            "enum": [
+              "last_close",
+              "next_open"
+            ],
+            "title": "Fill Timing",
+            "default": "last_close"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
           }
         },
         "type": "object",
@@ -4103,9 +5137,50 @@
             "type": "integer",
             "title": "Quantity"
           },
+          "filled_quantity": {
+            "type": "integer",
+            "title": "Filled Quantity"
+          },
           "status": {
             "type": "string",
+            "enum": [
+              "pending",
+              "filled",
+              "partially_filled",
+              "rejected"
+            ],
             "title": "Status"
+          },
+          "fill_timing": {
+            "type": "string",
+            "enum": [
+              "last_close",
+              "next_open"
+            ],
+            "title": "Fill Timing"
+          },
+          "reference_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Price"
+          },
+          "reference_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Date"
           },
           "fill_price": {
             "anyOf": [
@@ -4184,7 +5259,11 @@
           "instrument_id",
           "side",
           "quantity",
+          "filled_quantity",
           "status",
+          "fill_timing",
+          "reference_price",
+          "reference_date",
           "fill_price",
           "fee",
           "tax",
@@ -4427,6 +5506,21 @@
         ],
         "title": "ProviderOut"
       },
+      "ReplayAdvance": {
+        "properties": {
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "title": "To"
+          }
+        },
+        "type": "object",
+        "required": [
+          "to"
+        ],
+        "title": "ReplayAdvance",
+        "description": "가상 시계를 옮길 시각. 현재 시계보다 이르면 아무 일도 하지 않는다."
+      },
       "ReplayRequest": {
         "properties": {
           "instrument_ids": {
@@ -4545,6 +5639,161 @@
           "finished_at"
         ],
         "title": "ReplayRunOut"
+      },
+      "ScreenerItemOut": {
+        "properties": {
+          "instrument_id": {
+            "type": "string",
+            "title": "Instrument Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "last_trade_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Last Trade Date"
+          },
+          "data_source": {
+            "type": "string",
+            "title": "Data Source"
+          },
+          "synthetic": {
+            "type": "boolean",
+            "title": "Synthetic"
+          },
+          "close": {
+            "type": "string",
+            "title": "Close"
+          },
+          "avg_value_20": {
+            "type": "string",
+            "title": "Avg Value 20"
+          },
+          "volume_ratio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Ratio"
+          },
+          "return_20d": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return 20D"
+          },
+          "return_60d": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return 60D"
+          },
+          "close_vs_sma_60": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Vs Sma 60"
+          },
+          "volatility_20d_annualized": {
+            "type": "string",
+            "title": "Volatility 20D Annualized"
+          },
+          "quality_flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Quality Flags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instrument_id",
+          "name",
+          "last_trade_date",
+          "data_source",
+          "synthetic",
+          "close",
+          "avg_value_20",
+          "volume_ratio",
+          "return_20d",
+          "return_60d",
+          "close_vs_sma_60",
+          "volatility_20d_annualized",
+          "quality_flags"
+        ],
+        "title": "ScreenerItemOut"
+      },
+      "ScreenerOut": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "min_avg_value": {
+            "type": "string",
+            "title": "Min Avg Value"
+          },
+          "evaluated": {
+            "type": "integer",
+            "title": "Evaluated"
+          },
+          "matched": {
+            "type": "integer",
+            "title": "Matched"
+          },
+          "excluded": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Excluded"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ScreenerItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "currency",
+          "min_avg_value",
+          "evaluated",
+          "matched",
+          "excluded",
+          "items"
+        ],
+        "title": "ScreenerOut"
       },
       "ValidationError": {
         "properties": {

@@ -17,7 +17,7 @@ def _row(source="s", day=1):
 
 def test_rerun_with_opposite_direction_reuses_key_and_is_skipped(monkeypatch):
     account = SimpleNamespace(id=uuid.uuid4(), strategy="buy_and_hold", strategy_params={}, instrument_ids=["A"],
-                              data_source=None, allow_synthetic=True)
+                              data_source=None, allow_synthetic=True, replay_clock=None)
     held = SimpleNamespace(quantity=0)
     session = SimpleNamespace(get=lambda model, key: account if model is runner.PaperAccount else held)
     equity, used = [D(1010)], {}
@@ -26,12 +26,13 @@ def test_rerun_with_opposite_direction_reuses_key_and_is_skipped(monkeypatch):
         request = (req.side, req.quantity)
         if used.setdefault(idempotency_key, request) != request:
             raise Conflict("different request")
-        return SimpleNamespace(id=uuid.uuid4(), instrument_id="A", side=req.side, quantity=req.quantity,
+        return SimpleNamespace(id=uuid.uuid4(), instrument_id="A", side=req.side, quantity=req.quantity, filled_quantity=req.quantity,
                                status="filled", reject_reason=None), True
 
     monkeypatch.setattr(runner, "valuation", lambda *a: {"equity": equity[0]})
     monkeypatch.setattr(runner, "_recent_bars", lambda *a: [_row()])
     monkeypatch.setattr(runner, "place_order", place_order)
+    monkeypatch.setattr(runner, "pending_orders", lambda *a: [])
     monkeypatch.setattr(runner, "apply_corporate_actions", lambda *a: 0)
     monkeypatch.setattr(runner, "adjusted_bars", lambda session, rows: rows)
     costs = CostModel(D(0), D(0), D(0))

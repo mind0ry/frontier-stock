@@ -82,3 +82,21 @@ def test_retry_lease_takeover_and_exhaustion(client):
     with sessions() as s:
         assert service.claim(s, 60) is None
     assert client.get(f"{URL}/{job_id}").json()["status"] == "failed"
+
+
+def test_expired_lease_cannot_be_extended_or_finished(client):
+    """다른 worker가 이어받기 전이라도 만료된 임대는 되살리거나 결과를 저장할 수 없다. replay는 재실행 없이 failed."""
+    replay = {"kind": "replay", "params": {
+        "instrument_ids": ["XKRX:005930"], "start": "2025-01-01", "end": "2025-01-31", "data_source": "fixture-synthetic"}}
+    job_id = uuid.UUID(client.post(URL, json=replay).json()["id"])
+    sessions = _session_factory()
+    with sessions() as s:
+        job = service.claim(s, 60)
+        assert service.extend_lease(s, job_id, job.lease_token, 60) is True
+        s.execute(text("UPDATE analytics_jobs SET lease_expires_at = clock_timestamp() - interval '1 second'"))
+        s.commit()
+        assert service.extend_lease(s, job_id, job.lease_token, 60) is False
+        assert service.finish(s, job_id, job.lease_token, result={"late": True}) is None
+        assert service.claim(s, 60) is None
+    done = client.get(f"{URL}/{job_id}").json()
+    assert (done["status"], done["attempts"], done["result"]) == ("failed", 1, None)

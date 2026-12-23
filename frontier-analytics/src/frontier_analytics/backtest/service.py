@@ -20,6 +20,7 @@ from frontier_analytics.errors import DomainError, NotFound
 from frontier_analytics.evaluation.performance import Fill, relative_metrics, trade_metrics
 from frontier_analytics.fundamentals.dividends import CashDividend, market_day
 from frontier_analytics.instruments.service import get_instrument
+from frontier_analytics.market_regime.rules import returns_by_state
 from frontier_analytics.storage.adjustments import apply, load
 from frontier_analytics.storage.market_data import query_bars
 from frontier_analytics.strategy_engine.base import Bar, BuyAndHold, build_strategy
@@ -92,6 +93,8 @@ def run_and_store(
     fills = [Fill(instrument_id, t.side, t.quantity, t.price, t.fee, t.tax) for t in result.trades]
     result.metrics["price_adjustments"] = adjusted
     result.metrics |= trade_metrics(fills) | relative_metrics(result.equity, benchmark.equity, initial_cash)
+    # 어떤 시장 상태에서 벌고 잃었는지 (상태는 이 종목의 전날까지의 가격으로 판정)
+    result.metrics["by_regime"] = returns_by_state([d for d, _ in result.equity], [b.close for b in bars], result.equity, benchmark.equity)
     run = BacktestRun(
         kind="single",
         strategy=strategy.name,
@@ -103,7 +106,7 @@ def run_and_store(
         data_source=data_source,
         synthetic=data_source in synthetic_sources,
         initial_cash=initial_cash,
-        costs={k: str(v) for k, v in vars(costs).items()},
+        costs=costs.as_json(),
         status="succeeded",
         metrics=result.metrics,
         benchmark_metrics=benchmark.metrics,
@@ -158,7 +161,7 @@ def run_walk_forward_and_store(
         data_source=data_source,
         synthetic=data_source in synthetic_sources,
         initial_cash=initial_cash,
-        costs={k: str(v) for k, v in vars(costs).items()},
+        costs=costs.as_json(),
         status="succeeded",
         metrics={**result["summary"], "price_adjustments": adjusted, "windows_detail": result["windows"]},
         benchmark_metrics={"compounded_return": result["summary"]["benchmark_compounded_return"]},
@@ -213,7 +216,7 @@ def run_portfolio_and_store(
         data_source=data_source,
         synthetic=data_source in synthetic_sources,
         initial_cash=initial_cash,
-        costs={k: str(v) for k, v in vars(costs).items()},
+        costs=costs.as_json(),
         status="succeeded",
         metrics={**result["metrics"], "price_adjustments": adjustments, "final_positions": result["final_positions"]},
         benchmark_metrics=result["benchmark_metrics"],

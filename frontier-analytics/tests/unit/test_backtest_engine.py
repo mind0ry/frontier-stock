@@ -72,3 +72,14 @@ def test_strategy_factory_validation():
         build_strategy("sma_cross", {"short_window": 10, "long_window": 5})
     with pytest.raises(ValueError):
         build_strategy("unknown", {})
+
+
+def test_fills_are_limited_by_volume_and_continue_next_day():
+    thin = [Bar(b.trade_date, b.open, b.high, b.low, b.close, v) for b, v in zip(_bars([100] * 5), [1000, 40, 0, 35, 1000])]
+    result = run_backtest(thin, BuyAndHold(), D(1000), NO_COST)
+    # 거래량의 10%: 4주 → 거래 없음 → 3주 → 나머지 3주
+    assert [(t.trade_date, t.quantity) for t in result.trades] == [("2026-01-02", 4), ("2026-01-04", 3), ("2026-01-05", 3)]
+    assert result.metrics["volume_limited_orders"] == 3
+    unlimited = run_backtest(thin, BuyAndHold(), D(1000), CostModel(D(0), D(0), D(0), None))
+    assert [t.quantity for t in unlimited.trades] == [10] and unlimited.metrics["volume_limited_orders"] == 0
+    assert NO_COST.as_json()["max_volume_ratio"] == "0.1"
