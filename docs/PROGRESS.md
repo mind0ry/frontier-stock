@@ -10,11 +10,11 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | `IN_PROGRESS` |
-| 작업자 | Claude Code |
+| 상태 | `IDLE` |
+| 작업자 | - (마지막: Claude Code) |
 | 머신 | Mac |
-| 시작 시각 (KST) | 2026-12-23 23:00 |
-| 작업 범위 (저장소/파일) | 공시 이벤트 재생 비교, Mac 상시 운영 도구, 개발·운영 Compose 분리와 전환 |
+| 시작 시각 (KST) | - |
+| 작업 범위 (저장소/파일) | - |
 
 규칙
 - 작업 시작 시 상태를 `IN_PROGRESS`로 바꾸고 작업자(`Claude Code` / `Codex`), 머신(`Mac` / `Windows`), 시각, 범위를 적는다. 종료 시 `IDLE`로 되돌린다.
@@ -25,9 +25,9 @@
 
 ## 1. 현재 스냅샷 (매 세션 종료 시 갱신)
 
-- **현재 단계**: Phase 2 국내·미국 공시·재무 적재, Phase 3 CSV 일봉 적재와 AI 포함 재생 비교(지수·정량·AI·정량+AI), Phase 5 새 서버용 덤프 예행연습을 확인했다. 실제 시세 검증, 실제 AI, 서버 전환은 남아 있다.
+- **현재 단계**: Phase 2 국내·미국 공시·재무 적재, Phase 3 CSV 일봉 적재와 AI 포함 재생 비교(가격·거래량·공시 이벤트), Phase 5 Mac 개발·운영 분리를 마쳤다. 실제 시세 검증과 실제 AI가 남아 있다. 서버 이전은 계획에서 뺐다.
 - **마지막 갱신**: 2026-12-23, Claude Code (Mac)
-- **한 줄 요약**: 요청 한 번으로 네 계좌를 같은 과거 구간에서 비교하는 기능을 추가하고 격리 Compose에서 worker 강제 종료까지 확인했다(합성 시세·mock AI라 성과 수치에는 의미가 없음). 코덱스 작업분과 이번 변경은 아직 커밋하지 않았다.
+- **한 줄 요약**: 운영은 `frontier-stock-prod`, 개발은 `frontier-stock-dev`로 나눴다. 실제 자료는 운영 볼륨으로 복사해 모든 테이블 행 수가 같음을 확인했다. 변경은 커밋했고 푸시하지 않았다. Mac 상시 운영 등록(`make mac-install`, U7)은 사용자가 실행한다.
 - **다음 작업**: `docs/NEXT_TASK.md`에 따라 사용 권한이 있는 실제 일봉 CSV 또는 KIS 일봉으로 재생 비교를 검증한다.
 - **이어받을 때**: `docs/HANDOFF.md` 먼저 읽기
 - **Docker가 있으면 할 일**: §3에 남은 항목
@@ -267,6 +267,12 @@
 - 미실행/실패와 사유 (→ 테스트 대기 ID):
 - 남은 일 / 다음 세션에게:
 ```
+
+### 2026-12-23 — Claude Code (Mac) — 개발·운영 분리, 공시 이벤트, 상시 운영 도구
+- **한 일**: 재생 비교 `event_types`에 `disclosure` 추가. `mac_service.py`(잠자기 방지·점검·알림·백업)와 `deploy.sh`(커밋된 코드만 배포) 추가. Compose를 `frontier-stock-prod`/`frontier-stock-dev`로 분리. 서버 이전 전용 옵션·안내와 `infra/nginx` 삭제.
+- **검증**: core 139, analytics 194, 운영 스크립트 12개 테스트와 ruff 통과. `replay_e2e.py` 통과(기본 이벤트; 공시 이벤트는 통합 테스트로만 확인). 개발 DB에서 백업→복원 왕복 행 수 일치. 미커밋 상태의 `deploy.sh` 중단 확인. 운영 전환 전후 세 DB의 모든 테이블 행 수 동일(공시 7,776, 재무 453, 업무 71, 문서 2,792). `mac_service.py check` 1회 실행으로 점검·백업·백업 검증 확인.
+- **미실행**: LaunchAgent 등록(`make mac-install`)과 재부팅 후 자동 시작, `worker_recovery.py`·`execution_e2e.py`(큐·worker 코드 변경 없음), 실제 시세·AI.
+- **남겨 둔 것**: 예전 볼륨 `frontier-stock_pgdata`·`frontier-stock_memory-models`(전환 전 원본), 전환 직전 백업 `backups/20261223T140525Z`.
 
 ### 2026-12-23 — Claude Code (Mac) — AI 포함 재생 비교 (지수·정량·AI·정량+AI)
 - 이어받음: Codex가 21:58에 "인수인계 정리 및 커밋·푸시"로 잠금을 건 뒤 중단했다. 코드 작업은 끝나 있었고 커밋은 없었다. 시작 시 core 131, analytics 189 통과(기록의 184와 다름, 189가 맞음).
