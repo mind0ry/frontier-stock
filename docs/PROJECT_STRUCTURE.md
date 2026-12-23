@@ -191,6 +191,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `api/decisions.py` | 구현 | `POST/GET /api/v1/decisions`, `GET /{id}`, `POST /{id}/review`, `POST /{id}/execute` |
 | `academy/models.py`, `academy/learning.py` | 구현 | 학습 루프: memory_outbox, 업무 결과 → 기억 후보(mode dev/replay/general)·전달, dev 아닌 후보 검증 업무 생성 |
 | `academy/review.py` | 구현 | 검증 업무 형식, 승인·거절 주체 확인(ceo·memory:verify), dev 승격 금지, memory 상태 변경 |
+| `academy/pattern_memory.py` | 구현 | 모의 매매 연구에서 재확인된 규칙을 공용 기억 후보로 등록 |
 | `api/learning.py` | 구현 | `GET /api/v1/learning/outbox/stats`, `GET /api/v1/learning/candidates`, `POST /api/v1/learning/candidates/{id}/approve|reject` |
 | `scheduler/` | 자리 | 정기 업무는 tasks/service.py + schedules 테이블이 담당 (시장 일정 연동 예정 자리) |
 | `meetings/models.py`, `schemas.py`, `service.py` | 구현 | 제한된 직원 회의: 라운드별 발언, 토큰 예산, CIO 요약 |
@@ -258,6 +259,8 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `providers/sec_edgar.py` | 구현(검증 대기) | 관심 미국 종목의 SEC 제출 목록 |
 | `providers/opendart_financials.py`, `sec_financials.py` | 구현(검증 대기) | OpenDART·SEC 재무 응답 해석 |
 | `providers/ecos.py`, `fred.py` | 구현(FRED 검증 대기) | 한국은행·미국 경제지표 |
+| `providers/data_go_kr.py`, `collectors/market.py` | 구현(실제 키 검증 대기) | 금융위원회 전 종목 일봉 수신, 하루 단위 이어받기, 분할·상장폐지 처리 |
+| `pattern_research/{engine,service,models}.py`, `api/pattern_studies.py`, `migrations/versions/0019_pattern_studies.py` | 구현(실제 자료 검증 대기) | 전 종목 조건별 모의 매매 연구와 결과 조회 |
 | `fundamentals/models.py`, `service.py` | 구현 | 재무 보고서 저장, 시점 기준 조회·비율 |
 | `macro/models.py`, `service.py`, `api/macro.py` | 구현 | 경제지표 정의·저장·요약, 조회 API |
 | `check_providers.py` | 구현 | 실제 공급자 연결 점검 명령 (DB 미사용, 키 미출력) |

@@ -9,6 +9,7 @@
 
 | 순서 | 할 일 | 끝나면 에이전트에게 할 말 |
 |---|---|---|
+| **0 (가장 먼저)** | **공공데이터포털 인증키 발급 (무료, 증권 계좌 불필요, 자동 승인).** [data.go.kr](https://www.data.go.kr) 가입·로그인 → [주식시세정보](https://www.data.go.kr/data/15094808/openapi.do)와 [증권상품시세정보](https://www.data.go.kr/data/15094806/openapi.do)에서 각각 **활용신청** → 마이페이지의 일반 인증키를 `.env`의 `DATA_GO_KR_API_KEY`에 입력. 국내 전 종목의 2020년 이후 일봉을 받는다 | "공공데이터 키 넣었어" |
 | 1 | **KIS 모의투자 키는 발급 가능해지면 진행.** 사용자가 계좌 개설 후 20영업일 제한으로 발급 대기 중이라고 알려왔다. 발급 후 `.env`의 `KIS_APP_KEY`, `KIS_APP_SECRET`에 입력하고 `KIS_ENV=paper` 유지 | "KIS 키 넣었어" |
 | 2 | **OpenDART 키 입력 완료.** 2026-12-23 Mac에서 금융감독원 API 연결을 확인했다 | — |
 | 3 | **실행 환경 업데이트 허락.** Windows PC에 떠 있는 프로그램은 이전 코드다. 에이전트가 백업한 뒤 기존 DB를 보존하며 새 코드로 바꾼다 | "백업하고 최신 코드로 다시 띄워줘" |
@@ -32,6 +33,7 @@
 |---|---|---|
 | 1 | `KIS_APP_KEY`, `KIS_APP_SECRET`, `KIS_ENV` | 한국투자증권에서 상시 모의투자 계좌를 만든 뒤 `트레이딩 → Open API → KIS Developers → 서비스 신청하기`에서 모의투자 계좌를 선택한다. 발급받은 App Key와 App Secret을 넣고 `KIS_ENV=paper`로 설정한다. 실전 계좌용으로 발급받은 키는 `real`과 짝이 맞으며 프로젝트에서는 시세 조회에만 사용한다. [KIS Developers](https://apiportal.koreainvestment.com/) |
 | 1 | `OPENDART_API_KEY` | OpenDART **인증키 신청**에서 개인회원으로 신청하고 이메일 또는 **인증키 관리**에서 확인한다. [금융감독원 인증키 신청](https://opendart.fss.or.kr/uss/umt/EgovMberInsertView.do) |
+| 1 | `DATA_GO_KR_API_KEY` | 위 "지금 할 일" 0번. 두 서비스를 모두 신청해야 한다. 승인 직후에는 잠시 등록되지 않은 키로 나올 수 있다 |
 | 선택 | `ECOS_API_KEY` | 한국은행 ECOS Open API에 로그인하고 **인증키 신청**에서 발급받는다. [한국은행 ECOS Open API](https://ecos.bok.or.kr/api/) |
 | 선택 | `FRED_API_KEY` | FRED 계정 로그인 후 **API Keys**에서 새 키를 요청한다. 사용 목적은 실제 개인 경제지표 조회 용도에 맞게 작성한다. [FRED API 키 안내](https://fred.stlouisfed.org/docs/api/api_key.html) |
 | 확인 완료 | `SEC_USER_AGENT` | 영문 이름과 연락 이메일을 넣는 항목이다. 현재 Mac의 SEC 연결은 2026-12-22에 확인했다. [SEC API 안내](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) |

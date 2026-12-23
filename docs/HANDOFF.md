@@ -5,8 +5,8 @@
 최종 갱신: 2026-12-23, Claude Code (Mac), 개발·운영 분리, 공시 이벤트 재생 비교, Mac 상시 운영 도구
 
 ## 0. Codex가 먼저 알아야 할 것
-1. **개발은 `make dev`(`frontier-stock-dev-*`), 실제 자료는 운영(`frontier-stock-prod-*`)에 있다.** 운영에 `up --build`를 직접 쓰지 말고 커밋 후 `make deploy`를 쓴다. 원격 `main`은 `d299b00`이며 그 뒤 커밋은 Mac에만 있다(푸시는 사용자 요청 시).
-2. **방향이 바뀌었다.** 실제 시세·공시 수집과 규칙 매매를 먼저 하고 AI 모델은 보류한다. 할 일은 `docs/NEXT_TASK.md`, 사용자가 할 일은 `docs/USER_ACTIONS.md` 맨 위에 있다.
+1. **개발은 `make dev`(`frontier-stock-dev-*`), 실제 자료는 운영(`frontier-stock-prod-*`)에 있다.** 운영에 `up --build`를 직접 쓰지 말고 커밋 후 `make deploy`를 쓴다. 커밋·푸시는 사용자 요청 시 한다.
+2. **지금 목표는 국내 전 종목 자료로 모의 매매를 연구해 기억을 쌓는 것이다.** 수집(`ingest_market_bars`)·연구(`pattern_study`)·기억 후보 등록은 구현했고 공공데이터 키를 기다린다. AI 모델 결제는 보류다. 순서는 `docs/NEXT_TASK.md` 최우선 항목.
 3. **Mac 운영 DB에 OpenDART 실자료를 적재했다.** KIS 키는 계좌 개설 제한으로 대기 중이다. 자체 모의투자는 격리된 재생 E2E에서 가짜 시세로 검증했다. 실제 일봉을 합친 전략 검증은 T48에 남았다.
 4. **AI 판단·복기·교훈 기능은 완성했지만 켜지 않는다.** 가짜 AI로만 확인했다. 실제 수집을 켜면 이벤트마다 가짜 분석 업무가 생기지만 dev로 표시돼 기억으로 승격되지 않는다. 이 결과를 성과로 보고하지 않는다.
 5. 사용자는 비개발 용어로 짧게 설명받기를 원한다. 화면·모니터링은 보류 중이다.
@@ -23,7 +23,7 @@
 - `capital_raise_pause` v1은 국내 주식의 유상증자 결정을 기준으로 백테스트·워크포워드·모의 계좌에서 일정 기간 새 주문을 쉰다. 기존 보유분은 유지한다. 기본값 5일은 검증 전 가정이다. 과거 수집은 `ingest_news`의 `provider=opendart`, `start`·`end`로 실행한다. 사용법과 한계는 analytics README 및 `docs/DECISIONS.md` 참조.
 - Mac의 기본 Frontier Stock DB 볼륨이 없는 것을 확인한 뒤 최상위 `.env`에 남아 있던 내부용 예시 값·빈값 9개를 생성값으로 교체했다. 사용자가 입력한 외부 설정은 보존했다. DB 볼륨이 있으면 DB 비밀번호를 임의로 바꾸지 않는다.
 - 실제 연결을 확인한 외부 설정은 OpenDART·SEC·Telegram 봇 토큰이다. OpenDART에서 유가증권·코스닥 공시 1,360건과 삼성전자 재무 4건을 받았고, 그중 2건에 유통 주식 수가 포함됐다. 연결 점검은 DB에 쓰지 않았다. SEC Apple 공시·재무·유통 주식 수를 검증했다. Telegram은 `getMe`가 성공했고 개인 대화의 `/start`와 `TELEGRAM_ALLOWED_USER_ID`가 남아 있다. KIS·경제지표 설정은 `docs/USER_ACTIONS.md` 참조.
-- worker 강제 종료 복구를 격리 Compose에서 확인했다(T18, T29). 마이그레이션 최신 버전은 analytics `0018`, core `0013`, memory `0004`, execution `0004`다. Mac 로컬 DB에도 적용했다. Codex의 변경은 기존 수집 실행의 JSON 필드를 사용한다. 커밋·푸시는 사용자 요청 시 한다.
+- worker 강제 종료 복구를 격리 Compose에서 확인했다(T18, T29). 마이그레이션 최신 버전은 analytics `0019`, core `0013`, memory `0004`, execution `0004`다. Mac 로컬 DB에도 적용했다. Codex의 변경은 기존 수집 실행의 JSON 필드를 사용한다. 커밋·푸시는 사용자 요청 시 한다.
 - Windows PC의 `.env`에는 내부용 값만 있고 외부 공급자 키가 없다. 그 PC의 기존 통합 스택은 analytics DB가 `0011`이라 현재 코드와 맞지 않는다. 예전 프로젝트 이름(`frontier-stock`)이라 그대로 쓰지 않고, README의 Windows 개발 명령으로 새 개발 스택을 만든다(예전 볼륨 유지).
 - AI 응답은 전부 MockProvider의 시험용 답변이다. 판단·복기·교훈도 형식만 맞춘 가짜라 dev로 표시되고 기억으로 승격되지 않는다. 실제 주문 기능은 없다. `frontier-execution`은 시뮬레이션 증권사만 쓰며 Compose `execution` 프로필로 켠다. core 판단은 `mode=execution`으로 연결된다.
 

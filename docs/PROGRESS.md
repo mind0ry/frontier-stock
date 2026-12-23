@@ -27,8 +27,8 @@
 
 - **현재 단계**: Phase 2 국내·미국 공시·재무 적재, Phase 3 CSV 일봉 적재와 AI 포함 재생 비교(가격·거래량·공시 이벤트), Phase 5 Mac 개발·운영 분리를 마쳤다. 실제 시세 검증과 실제 AI가 남아 있다. 서버 이전은 계획에서 뺐다.
 - **마지막 갱신**: 2026-12-23, Claude Code (Mac)
-- **한 줄 요약**: 운영은 `frontier-stock-prod`, 개발은 `frontier-stock-dev`로 나눴다. 실제 자료는 운영 볼륨으로 복사해 모든 테이블 행 수가 같음을 확인했다. 변경은 커밋했고 푸시하지 않았다. Mac 상시 운영 등록(`make mac-install`, U7)은 사용자가 실행한다.
-- **다음 작업**: `docs/NEXT_TASK.md`에 따라 사용 권한이 있는 실제 일봉 CSV 또는 KIS 일봉으로 재생 비교를 검증한다.
+- **한 줄 요약**: 국내 전 종목 일봉 수집, 조건별 모의 매매 연구, 기억 후보 등록을 구현했다. 실제 자료 적재는 공공데이터 인증키(USER_ACTIONS 0번)를 기다린다. 운영은 `frontier-stock-prod`, 개발은 `frontier-stock-dev`다.
+- **다음 작업**: `docs/NEXT_TASK.md`의 최우선 항목(전 종목 자료와 기억 쌓기).
 - **이어받을 때**: `docs/HANDOFF.md` 먼저 읽기
 - **Docker가 있으면 할 일**: §3에 남은 항목
 - **사용자 할 일**: `docs/USER_ACTIONS.md`
@@ -267,6 +267,11 @@
 - 미실행/실패와 사유 (→ 테스트 대기 ID):
 - 남은 일 / 다음 세션에게:
 ```
+
+### 2026-12-23 — Claude Code (Mac) — 국내 전 종목 수집, 모의 매매 연구, 기억 후보 연결
+- **한 일**: 금융위원회 공공데이터 공급자와 이어받기 수집(`ingest_market_bars`), 전 종목 조건별 모의 매매 연구(`pattern_study`, 표 `pattern_studies`, analytics 0019), 재확인된 규칙의 공용 기억 후보 등록(core).
+- **검증**: analytics 203, core 140 테스트와 ruff 통과. 심어 둔 효과는 찾고 무작위 시장 10개에서는 잘못 확인한 시장이 2개 이하임을 테스트로 고정했다. 1,450일×2,600종목 가짜 일봉(377만 건, DB 1.1GB)에서 연구 12초, 최대 메모리 0.8GB.
+- **미검증**: 실제 인증키로 받은 응답과 실제 시세 결과(키 대기). API 주소와 응답 항목은 공식 명세로, 주소의 존재는 잘못된 키 응답(코드 30)으로 확인했다.
 
 ### 2026-12-23 — Claude Code (Mac) — 개발·운영 분리, 공시 이벤트, 상시 운영 도구
 - **한 일**: 재생 비교 `event_types`에 `disclosure` 추가. `mac_service.py`(잠자기 방지·점검·알림·백업)와 `deploy.sh`(커밋된 코드만 배포) 추가. Compose를 `frontier-stock-prod`/`frontier-stock-dev`로 분리. 서버 이전 전용 옵션·안내와 `infra/nginx` 삭제.

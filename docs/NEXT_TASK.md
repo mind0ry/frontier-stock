@@ -7,6 +7,15 @@
 ## 방향 (2026-12-23 사용자와 정함)
 **실제 수집과 규칙 매매를 먼저, AI 모델은 나중.** 실제 AI 어댑터는 U4가 정해질 때까지 만들지 않는다. 판단 계좌 연결(`/decisions/routes`)도 켜지 않는다.
 
+## 최우선 — 국내 전 종목 자료와 기억 쌓기 (사용자 지시, 2026-12-23)
+`DATA_GO_KR_API_KEY`(USER_ACTIONS 0번)가 들어오면 운영에서 순서대로 한다.
+1. `python -m frontier_analytics.check_providers --env-file ../.env --provider data_go_kr`로 연결 확인. 응답 형식은 공식 명세로 만들었고 실제 응답은 아직 보지 못했다.
+2. `make up`으로 키 반영 → `ingest_market_bars` 실행. 삼성전자·분할 종목 몇 개를 거래소 자료와 대조하고 `price_adjustments`의 비정상 비율을 확인한다.
+3. 종목 마스터가 채워지면 `ingest_news`(provider=opendart, 1년 이하 구간, `publish_events=false`)로 2020년 이후 전 종목 공시를 받는다. OpenDART 하루 호출 한도를 넘지 않게 나눈다.
+4. `pattern_study` 실행 → 결과를 사용자에게 설명 → 승인받은 규칙만 기억으로 승격.
+5. 매일 14시 `ingest_market_bars` 일정 등록(사용자 확인 후).
+6. 이후 개발: 확인된 규칙으로 전 종목에서 골라 사는 모의 계좌(앞으로의 실시간 성적 확인), 미국 전 종목(Alpaca), 실제 AI 연결(U4).
+
 ## 0순위 — OpenDART·메모리 자료 확대
 1. 2026-12-23 Mac 영속 DB에 국내 30종목과 미국 8종목을 적재했다. 다음 확대에서는 OpenDART `ingest_financials`의 `include_share_counts=false`로 전체 후보의 주요계정부터 수집하고, 시가총액·가치평가에 쓸 선별 종목은 기본 설정으로 유통 주식 수를 보강한다. 작업당 종목 입력은 최대 200개다.
 2. 공시를 모을 때 `ingest_news`의 `publish_events=false`로 분석 업무를 만들지 않고 저장할 수 있다. 이어 `python3 infra/scripts/seed_dart_memory.py --provider <opendart|sec_edgar> <종목ID...>`로 공용 자료를 채운다. 미국 종목의 공식 CIK는 종목 마스터의 `external_ids.sec_edgar`에 넣는다. 운영은 이 Mac에서 한다. 자동 수집 시간표는 사용자 확인 후, `make mac-install`(U7)로 잠자기 방지를 켠 다음 활성화한다.
