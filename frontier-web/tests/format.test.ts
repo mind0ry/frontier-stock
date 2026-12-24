@@ -2,6 +2,7 @@
 import { expect, test } from 'vitest'
 import { inRange, linePath, profits, profitSeries, ticks } from '../src/chart'
 import { label, money, percent, safeUrl, signedMoney, time } from '../src/format'
+import { scheduleText } from '../src/insights'
 
 test('금액과 비율', () => {
   expect(money('1234567.89', 'KRW')).toBe('1,234,568원')
@@ -60,6 +61,23 @@ test('전체는 시작 자본, 일부 기간은 첫 기록이 기준', () => {
   expect(part.rate.account[1]).toBeCloseTo(0.1)
   expect(part.rate.benchmark[0]).toBeCloseTo(0)
   expect(part.rate.benchmark[1]).toBeCloseTo(0.2)
+})
+
+test('일정이 도는 때를 한 줄로 적는다', () => {
+  const base = { weekdays: [0, 1, 2, 3, 4], local_time: '08:00', calendar: 'XKRX' }
+  expect(scheduleText({ ...base, repeat_minutes: 15, until_time: '18:30' })).toBe('평일 08:00~18:30 15분마다 (거래일만)')
+  expect(scheduleText({ ...base, weekdays: [5], calendar: null })).toBe('토 08:00')
+})
+
+test('대상 종목이 없는 계좌는 시장 ETF와 비교한다', () => {
+  const points = [{ date: '2026-01-01', equity: '100', benchmark_equity: null }, { date: '2026-01-02', equity: '110', benchmark_equity: null, market_return: '0' },
+    { date: '2026-01-03', equity: '121', benchmark_equity: null, market_return: '0.05' }]
+  const { kind, amount } = profitSeries(points, 100)
+  expect(kind).toBe('market')
+  expect(amount.benchmark[0]).toBeNull()
+  expect(amount.benchmark[1]).toBeCloseTo(10)
+  expect(amount.benchmark[2]).toBeCloseTo(15.5)
+  expect(profitSeries([{ date: '2026-01-01', equity: '100', benchmark_equity: '100', market_return: '0.1' }], null).kind).toBe('holding')
 })
 
 test('일별·월별 손익의 합은 기간 손익과 같다', () => {

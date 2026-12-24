@@ -39,7 +39,7 @@ const usAccount = (id, name, strategy) => {
 }
 const decision = (id, action, status, extra) => ({
   id, employee_id: 'cio', instrument_id: 'XKRX:005930', action, quantity: 10, confidence: '0.7', mode: 'paper', status, created_at: ago(5),
-  rationale: '[가짜] 최근 20일 상승 추세가 이어지고 거래량이 늘어 비중을 조금 늘린다.', context_snapshot: { data: { synthetic: true } },
+  rationale: '[가짜] 최근 20일 상승 추세가 이어지고 거래량이 늘어 비중을 조금 늘린다.', context_snapshot: { data: { synthetic: true, name: '삼성전자' } },
   reviewer_id: 'risk-manager', review_note: '한 종목 비중 한도 안', ...extra,
 })
 const comparison = ({ searchParams: q }) => {
@@ -56,6 +56,12 @@ const meeting = (id, topic, extra) => ({
   messages: [[1, 'market-analyst', '[가짜] 업황이 좋아지고 있어 비중을 늘릴 만하다.'], [1, 'risk-manager', '[가짜] 한 업종에 몰리면 손실이 커질 수 있다.'], [2, 'market-analyst', '추가 의견 없음'], [0, 'cio', '요약']].map(([round, employee_id, content], seq) => ({ round, seq, employee_id, content })), ...extra,
 })
 const routes = {
+  '/market/data-status': [{ source: 'data_go_kr', currency: 'KRW', last_trade_date: '2026-12-23', expected_trade_date: '2026-12-23', instruments: 2831, missing_sessions: process.env.LATE ? 3 : 0 }],
+  '/market/job-schedules': [
+    { id: 'market-bars', kind: 'ingest_market_bars', params: { provider: 'data_go_kr' }, weekdays: [0, 1, 2, 3, 4], local_time: '14:00', timezone: 'Asia/Seoul', calendar: 'XKRX', enabled: true, next_run_at: ago(-20), last_run_at: ago(4) },
+    { id: 'disclosures-intraday', kind: 'ingest_news', params: { provider: 'opendart' }, weekdays: [0, 1, 2, 3, 4], local_time: '08:00', repeat_minutes: 15, until_time: '18:30', timezone: 'Asia/Seoul', calendar: 'XKRX', enabled: true, next_run_at: ago(-0.2), last_run_at: ago(0.05) },
+    { id: 'financials', kind: 'ingest_financials', params: { provider: 'opendart' }, weekdays: [5], local_time: '09:00', timezone: 'Asia/Seoul', calendar: null, enabled: false, next_run_at: null, last_run_at: null },
+  ],
   '/system': { ai_provider: 'mock', live_trading: false, services: { core: true, analytics: !process.env.BROKEN, memory: true }, tasks: { queued: 3, succeeded: 41, failed: 1 } },
   '/employees': [['cio', 'CIO (투자총괄)'], ['risk-manager', '리스크 관리자'], ['market-analyst', '시장 분석가']].map(([id, display_name]) => ({ id, display_name, responsibilities: '' })),
   '/tasks': [
@@ -66,7 +72,7 @@ const routes = {
     decision('d4', 'ADD', 'submitted', { mode: 'execution' }), decision('d5', 'BUY', 'shadowed', { mode: 'execution' })],
   '/evaluations': [{ decision_id: 'd1', horizon_days: 7, status: 'evaluated', price_return: '0.031', market_return: '0.012', hit: true }],
   '/evaluations/summary': { employees: [{ employee_id: 'cio', horizon_days: 7, evaluated: 12, directional: 9, hit_rate: 0.5556, avg_directional_return: 0.0121, market_compared: 8, avg_directional_excess_return: -0.0034 }], reviewers: [] },
-  '/market/paper-accounts': [account('a1', '모멘텀 전략'), account('a3', '이동평균 전략', { strategy: 'sma_cross' }), account('a4', '전 종목 규칙', { strategy: 'market_pick', positions: [{ instrument_id: 'XKRX:000660', name: 'SK하이닉스', quantity: 30, avg_price: '171000', last_price: '176500', market_value: '5295000', unrealized_pnl: '165000' }],
+  '/market/paper-accounts': [account('a1', '모멘텀 전략'), account('a3', '이동평균 전략', { strategy: 'sma_cross' }), account('a4', '전 종목 규칙', { strategy: 'market_pick', reserved_cash: '500000', reserve_shortfall: '0', positions: [{ instrument_id: 'XKRX:000660', name: 'SK하이닉스', quantity: 30, avg_price: '171000', last_price: '176500', market_value: '5295000', unrealized_pnl: '165000' }],
     strategy_state: { trade_date: '2026-12-01', candidates: 200, unaffordable: 3, labels: { jump_up: '급등', volatile: '변동성 상위', week_losers: '5일 수익률 하위' },
       picked: [['000660', 'SK하이닉스'], ['035420', 'NAVER'], ['005380', '현대차'], ['373220', 'LG에너지솔루션'], ['207940', '삼성바이오로직스'], ['068270', null]].map(([c, name]) => ({ instrument_id: `XKRX:${c}`, name })),
       excluded: [{ instrument_id: 'XKRX:005930', name: '삼성전자', reasons: ['jump_up'] }, { instrument_id: 'XKOS:247540', name: '에코프로비엠', reasons: ['volatile', 'week_losers'] }] } }), account('a2', '새 계좌', { allow_synthetic: false }), usAccount('u1', '미국 모멘텀', 'momentum'), usAccount('u2', '미국 지수 보유', 'buy_and_hold')],
@@ -74,7 +80,7 @@ const routes = {
   '/market/paper-accounts/a1/orders': [{ id: 'o1', instrument_id: 'XKRX:005930', side: 'buy', quantity: 120, filled_quantity: 120, status: 'filled', fill_price: '66500', reject_reason: null, created_at: ago(30) }, { id: 'o2', instrument_id: 'XKRX:000660', side: 'buy', quantity: 900, filled_quantity: 0, status: 'rejected', fill_price: null, reject_reason: 'insufficient cash', created_at: ago(31) }],
   '/market/paper-accounts/u1/equity': { points: histories.u1 }, '/market/paper-accounts/u2/equity': { points: histories.u2 }, '/market/paper-accounts/u1/orders': [], '/market/paper-accounts/u2/orders': [],
   '/market/paper-accounts/a2/orders': [], '/market/paper-accounts/a3/orders': [],
-  '/market/paper-accounts/a4/equity': { points: histories.a4 }, '/market/paper-accounts/a4/orders': [{ id: 'o9', instrument_id: 'XKRX:000660', name: 'SK하이닉스', side: 'buy', quantity: 30, filled_quantity: 30, status: 'filled', fill_price: '171000', reject_reason: null, created_at: ago(20) }],
+  '/market/paper-accounts/a4/equity': { points: histories.a4.map((p, i) => ({ ...p, benchmark_equity: null, market_return: String(i * 0.0004) })) }, '/market/paper-accounts/a4/orders': [{ id: 'o9', instrument_id: 'XKRX:000660', name: 'SK하이닉스', side: 'buy', quantity: 30, filled_quantity: 30, status: 'filled', fill_price: '171000', reject_reason: null, created_at: ago(20) }],
   '/market/execution': {
     available: true, kill_switch: { engaged: true, actor: 'ceo', reason: '[가짜] 점검', updated_at: ago(1) },
     accounts: [

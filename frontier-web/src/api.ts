@@ -59,7 +59,7 @@ export interface Decision {
   confidence: string | null
   mode: string
   status: string
-  context_snapshot: { data?: { synthetic?: boolean } | null }
+  context_snapshot: { data?: { synthetic?: boolean; name?: string } | null }
   reviewer_id: string | null
   review_note: string | null
   as_of: string | null
@@ -109,6 +109,9 @@ export interface Account {
   positions: Position[]
   performance: { closed_trades?: number; win_rate?: number | null }
   strategy_state?: Selection | null
+  /** 출금 예정 금액(매수에 쓰지 않음)과 그 금액에 모자란 현금 */
+  reserved_cash?: string
+  reserve_shortfall?: string
 }
 
 /** 전 종목 규칙 계좌가 마지막으로 고른 종목과 피한 종목·이유 */
@@ -120,12 +123,27 @@ export interface Selection {
   picked?: { instrument_id: string; name?: string | null }[]
   excluded?: { instrument_id: string; name?: string | null; reasons: string[] }[]
   kept_unsold?: string[]
+  /** 하락장에 쉬는 규칙을 켠 계좌에만 있다 */
+  market_trend?: string | null
+  resting?: boolean
 }
 
 export interface EquityPoint {
   date: string
   equity: string
   benchmark_equity: string | null
+  /** 첫 비교 가능 기록부터의 시장 ETF 누적 수익률 */
+  market_return?: string | null
+}
+
+/** 출처별 시세가 어디까지 들어왔는지 */
+export interface DataStatus {
+  source: string
+  currency: string
+  last_trade_date: string | null
+  expected_trade_date?: string | null
+  instruments?: number
+  missing_sessions: number
 }
 
 export interface Order {
@@ -161,6 +179,22 @@ export interface Job {
   error: string | null
   created_at: string
   finished_at: string | null
+}
+
+/** 자동 수집·분석 일정 */
+export interface JobSchedule {
+  id: string
+  kind: string
+  params: { provider?: string }
+  weekdays: number[]
+  local_time: string
+  timezone: string
+  calendar: string | null
+  repeat_minutes?: number | null
+  until_time?: string | null
+  enabled: boolean
+  next_run_at: string | null
+  last_run_at: string | null
 }
 
 export interface Comparison {

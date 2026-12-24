@@ -45,8 +45,9 @@ const LABELS: Record<string, string> = {
   ceo: 'CEO 지시', schedule: '정기', event: '시장 이벤트', employee: '직원 요청',
   disclosure: '공시', news: '뉴스',
   earnings: '실적', risk: '위험', capital: '자본', contract: '계약', structure: '지배구조', management: '경영진',
-  daily_pipeline: '일일 수집·전략 실행', ingest_daily_bars: '일봉 수집', ingest_instruments: '종목 수집', ingest_news: '뉴스·공시 수집', ingest_market_bars: '전 종목 시세 수집', pattern_study: '모의 매매 연구',
+  daily_pipeline: '일일 수집·전략 실행', ingest_daily_bars: '일봉 수집', ingest_instruments: '종목 수집', ingest_news: '뉴스·공시 수집', ingest_market_bars: '전 종목 시세 수집', ingest_financials: '재무 수집', ingest_macro: '경제지표 수집', pattern_study: '모의 매매 연구',
   backtest: '백테스트', walk_forward: '워크포워드', portfolio_backtest: '다종목 백테스트', replay: '과거 재현', run_strategy: '전략 실행',
+  data_go_kr: '국내 시세', kis: 'KIS 시세', 'fixture-synthetic': '합성 시세',
   momentum: '모멘텀', buy_and_hold: '단순 보유', sma_cross: '이동평균 교차', capital_raise_pause: '유상증자 회피', market_pick: '전 종목 규칙',
 }
 

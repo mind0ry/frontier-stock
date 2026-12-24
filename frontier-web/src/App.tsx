@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useState } from 'react'
 import { ApiError, get, login, logout } from './api'
 import { LivePage, PaperPage } from './accounts'
-import { ComparePage, LearningPage, MeetingsPage } from './insights'
+import { CollectionPage, ComparePage, LearningPage, MeetingsPage } from './insights'
 import { Overview } from './overview'
 import { DecisionsPage, NewsPage, TasksPage } from './pages'
 
@@ -11,7 +11,7 @@ import { DecisionsPage, NewsPage, TasksPage } from './pages'
 const PAGES = {
   overview: ['개요', Overview, ''], paper: ['모의투자', PaperPage, '가상 자금'], live: ['실계좌', LivePage, '실제 돈'], compare: ['전략 비교', ComparePage, '가상 자금'],
   decisions: ['투자 판단', DecisionsPage, ''], tasks: ['직원 업무', TasksPage, ''], meetings: ['회의록', MeetingsPage, ''],
-  learning: ['학습', LearningPage, ''], news: ['뉴스·공시', NewsPage, ''],
+  learning: ['학습', LearningPage, ''], news: ['뉴스·공시', NewsPage, ''], collection: ['수집 현황', CollectionPage, ''],
 } as const
 type PageId = keyof typeof PAGES
 

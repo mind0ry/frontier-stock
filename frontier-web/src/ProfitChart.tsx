@@ -57,7 +57,8 @@ export function ProfitChart({ points, currency, initial }: { points: EquityPoint
   const shown = inRange(points, range === 'all' ? null : Number(range))
   // 전체 기간은 시작 자본, 나머지는 기간의 첫 기록이 기준
   const start = range === 'all' ? initial : null
-  const { amount, rate } = profitSeries(shown, start)
+  const { amount, rate, kind } = profitSeries(shown, start)
+  const versus = kind === 'market' ? '시장 ETF' : '단순 보유'
   const last = shown.length - 1
   const benchmark = rate.benchmark[last]
   const monthly = shown.length > MAX_DAILY_BARS
@@ -73,9 +74,9 @@ export function ProfitChart({ points, currency, initial }: { points: EquityPoint
         <span className="muted">{range === 'all' ? '시작 자본 대비' : `최근 ${RANGES[range]}`}</span>
         <b><Change value={rate.account[last]}>{percent(rate.account[last])}</Change></b>
         <Change value={amount.account[last]}>{signedMoney(amount.account[last], currency)}</Change>
-        {benchmark !== null && <span className="muted">단순 보유 {percent(benchmark)}</span>}
+        {benchmark !== null && <span className="muted">{versus} {percent(benchmark)}</span>}
       </div>
-      <LineChart points={shown} series={unit === 'rate' ? rate : amount}
+      <LineChart points={shown} series={unit === 'rate' ? rate : amount} versus={versus}
         axis={unit === 'rate' ? percentAxis : (v) => compact.format(v || 0)}
         value={unit === 'rate' ? (v) => percent(v) : (v) => signedMoney(v, currency)} />
       {bars.length > 0 && (
@@ -88,7 +89,7 @@ export function ProfitChart({ points, currency, initial }: { points: EquityPoint
         <summary>표로 보기</summary>
         <div className="scroll">
           <table>
-            <thead><tr><th>날짜</th><th className="num">평가액</th><th className="num">손익</th><th className="num">수익률</th><th className="num">단순 보유</th></tr></thead>
+            <thead><tr><th>날짜</th><th className="num">평가액</th><th className="num">손익</th><th className="num">수익률</th><th className="num">{versus}</th></tr></thead>
             <tbody>
               {shown.map((p, i) => (
                 <tr key={p.date}>
@@ -107,12 +108,14 @@ export function ProfitChart({ points, currency, initial }: { points: EquityPoint
 }
 
 /** fill이면 부모의 남은 높이를 채운다(상황판용). */
-export function LineChart({ points, series, axis, value, fill = false }: {
+export function LineChart({ points, series, axis, value, fill = false, versus = '단순 보유' }: {
   points: EquityPoint[]
   series: { account: number[]; benchmark: (number | null)[] }
   axis: (v: number, step: number) => string
   value: (v: number) => string
   fill?: boolean
+  /** 비교 기준의 이름 */
+  versus?: string
 }) {
   const [box, size] = useSize()
   const width = size.width
@@ -133,7 +136,7 @@ export function LineChart({ points, series, axis, value, fill = false }: {
     <div className={fill ? 'chart fill' : 'chart'} ref={box}>
       <div className="legend">
         <span><i className="key account" />계좌</span>
-        {benchmark.some((v) => v !== null) && <span><i className="key benchmark" />단순 보유(비교 기준)</span>}
+        {benchmark.some((v) => v !== null) && <span><i className="key benchmark" />{versus}(비교 기준)</span>}
       </div>
       <svg width={width} height={height} {...handlers}
         aria-label={`누적 수익. ${points[0].date}부터 ${points[last].date}까지, 마지막 값 ${value(account[last])}. 좌우 방향키로 날짜를 옮깁니다.`}>
@@ -157,7 +160,7 @@ export function LineChart({ points, series, axis, value, fill = false }: {
         <div className="tip" style={tipSide(x(index), width)}>
           <div>{points[index].date}</div>
           <div><i className="key account" /><b>{value(account[index])}</b> 계좌</div>
-          {benchmark[index] !== null && <div><i className="key benchmark" /><b>{value(benchmark[index])}</b> 단순 보유</div>}
+          {benchmark[index] !== null && <div><i className="key benchmark" /><b>{value(benchmark[index])}</b> {versus}</div>}
         </div>
       )}
     </div>

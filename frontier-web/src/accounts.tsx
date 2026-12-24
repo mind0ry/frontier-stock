@@ -78,7 +78,8 @@ function SelectionCard({ state }: { state: Selection }) {
   return (
     <Card title="이번에 고른 종목" note={`${state.trade_date} 시세 기준 · 거래대금 상위 ${state.candidates ?? 0}종목에서 고름 · 순서는 거래대금이며 수익 근거가 확인된 것은 아닙니다`}>
       <div className="chips">{picked.map((p) => <span className="badge" key={p.instrument_id}><Stock item={p} /></span>)}</div>
-      {picked.length === 0 && <p className="muted">담을 종목이 없었습니다.</p>}
+      {state.resting ? <p>시장이 하락 추세라 이번 달은 새로 담지 않고 현금으로 쉽니다.</p>
+        : picked.length === 0 && <p className="muted">담을 종목이 없었습니다.</p>}
       {!!state.unaffordable && <p className="muted">한 주 값이 배정 금액보다 커서 건너뛴 종목 {state.unaffordable}개</p>}
       {!!state.kept_unsold?.length && <p className="muted">거래가 없어 팔지 못하고 남긴 종목 {state.kept_unsold.length}개</p>}
       <details open={excluded.length > 0 && excluded.length <= 8}>
@@ -127,6 +128,10 @@ function StrategyAccounts({ selected }: { selected: string }) {
               <dl>
                 <div><dt>시작 자본</dt><dd>{money(account.initial_cash, currency)}</dd></div>
                 <div><dt>현금</dt><dd>{money(account.cash, currency)}</dd></div>
+                {Number(account.reserved_cash ?? 0) > 0 && (
+                  <div><dt>출금 예정</dt><dd>{money(account.reserved_cash!, currency)} <span className="muted">{Number(account.reserve_shortfall ?? 0) > 0
+                    ? `${money(account.reserve_shortfall!, currency)} 모자람, 매도 중` : '준비됨'}</span></dd></div>
+                )}
                 <div><dt>끝난 거래</dt><dd>{account.performance.closed_trades ?? 0}건</dd></div>
                 <div><dt>이익 난 거래</dt><dd>{percent(account.performance.win_rate, false)}</dd></div>
               </dl>

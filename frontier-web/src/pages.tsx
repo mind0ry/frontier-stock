@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import type { Decision, Employee, EmployeeScore, Evaluation, News, Task } from './api'
 import { label, percent, safeUrl, time } from './format'
-import { Card, Load, Status, Synthetic, useGet, useNames } from './ui'
+import { Card, Load, Status, Stock, Synthetic, useGet, useNames } from './ui'
 
 function Decisions({ limit }: { limit: number }) {
   const name = useNames()
@@ -14,7 +14,7 @@ function Decisions({ limit }: { limit: number }) {
           {items.map((d) => (
             <li key={d.id}>
               <div className="row">
-                <b>{d.instrument_id}</b>
+                <b><Stock item={{ instrument_id: d.instrument_id, name: d.context_snapshot.data?.name }} /></b>
                 <span>{label(d.action)}{d.quantity ? ` ${d.quantity.toLocaleString('ko-KR')}주` : ''}</span>
                 <Status code={d.status} />
                 {d.context_snapshot?.data?.synthetic && <Synthetic />}

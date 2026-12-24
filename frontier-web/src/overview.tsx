@@ -1,11 +1,11 @@
 // 개요: 모니터에 띄워 두는 상황판. 상태 줄, 국내·미국 모의투자, 실계좌·판단·작업·뉴스를 스크롤 없이 한 화면에 보여준다.
 import { type ReactNode, useState } from 'react'
-import type { Account, Decision, EquityPoint, ExecutionOverview, Job, News, System } from './api'
+import type { Account, DataStatus, Decision, EquityPoint, ExecutionOverview, Job, News, System } from './api'
 import { AccountRow, equityPath, isLive, MARKETS } from './accounts'
 import { profitSeries } from './chart'
 import { label, money, percent, safeUrl, time } from './format'
 import { LineChart, percentAxis } from './ProfitChart'
-import { Load, Status, useGet } from './ui'
+import { Load, Status, Stock, useGet } from './ui'
 
 const SERVICES: Record<string, string> = { core: '업무·판단', analytics: '분석·수집', memory: '기억' }
 
@@ -44,6 +44,7 @@ function Panel({ title, link, children }: { title: string; link?: string; childr
 function StatusStrip() {
   const { data: system, error, dataUpdatedAt } = useGet<System>('/system')
   const { data: execution } = useGet<ExecutionOverview>('/market/execution')
+  const { data: prices } = useGet<DataStatus[]>('/market/data-status')
   const stop = execution?.kill_switch
   return (
     <div className="strip">
@@ -54,6 +55,9 @@ function StatusStrip() {
         <span>업무 <span className="muted">대기</span> <b>{system.tasks.queued ?? 0}</b> <span className="muted">진행</span> <b>{system.tasks.running ?? 0}</b> <span className="muted">실패</span> <b>{system.tasks.failed ?? 0}</b></span>
       )}
       {system && <span>실제 주문 <b>{system.live_trading ? '켜짐' : '꺼짐'}</b></span>}
+      {prices?.map((p) => (p.missing_sessions >= 2
+        ? <span key={p.source + p.currency} className="status bad" role="alert"><i aria-hidden="true">!</i>{label(p.source)} {p.last_trade_date ?? '없음'}까지, {p.missing_sessions}일 밀림</span>
+        : <span key={p.source + p.currency}>{label(p.source)} <b>{p.last_trade_date?.slice(5) ?? '없음'}</b><span className="muted">까지</span></span>))}
       {system?.ai_provider === 'mock' && <span className="status warn"><i aria-hidden="true">!</i>AI 미연결, 판단은 시험용</span>}
       {stop?.engaged && <span className="status bad" role="alert"><i aria-hidden="true">■</i>긴급 정지: {stop.reason}</span>}
       <span className="end">
@@ -84,7 +88,8 @@ function MarketPanel({ name, accounts }: { name: string; accounts: Account[] }) 
             <p className="muted">{account.name} 누적 수익률</p>
             <Load<{ points: EquityPoint[] }> key={account.id} path={equityPath(account.id)}>
               {({ points }) => points.length < 2 ? <p className="muted">기록이 이틀 이상 쌓이면 그래프가 나타납니다.</p>
-                : <LineChart fill points={points} series={profitSeries(points, Number(account.initial_cash)).rate} axis={percentAxis} value={(v) => percent(v)} />}
+                : <LineChart fill points={points} series={profitSeries(points, Number(account.initial_cash)).rate}
+                  versus={profitSeries(points, Number(account.initial_cash)).kind === 'market' ? '시장 ETF' : '단순 보유'} axis={percentAxis} value={(v) => percent(v)} />}
             </Load>
           </div>
         </div>
@@ -123,7 +128,7 @@ function RecentDecisions() {
           {items.map((d) => (
             <li key={d.id}>
               <div>
-                <b>{d.instrument_id}</b><span>{label(d.action)}{d.quantity ? ` ${d.quantity.toLocaleString('ko-KR')}주` : ''}</span><Status code={d.status} />
+                <b><Stock item={{ instrument_id: d.instrument_id, name: d.context_snapshot.data?.name }} /></b><span>{label(d.action)}{d.quantity ? ` ${d.quantity.toLocaleString('ko-KR')}주` : ''}</span><Status code={d.status} />
               </div>
               <p className="muted" title={d.rationale}>{d.as_of ? `재생 ${time(d.as_of)}` : time(d.created_at)} · {d.context_snapshot?.data?.synthetic && '합성 데이터 · '}{d.rationale}</p>
             </li>

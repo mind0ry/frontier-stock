@@ -1,7 +1,7 @@
-// 화면 3개: 전략 비교(국내·미국), 직원 회의록, 학습(기억 후보와 교훈). 모두 조회 전용이다. 회의 자료와 기억에는 외부 글이 섞이므로 글자로만 보여준다.
+// 화면 4개: 전략 비교(국내·미국), 직원 회의록, 학습(기억 후보와 교훈), 수집 현황(시세 날짜·자동 일정·최근 작업). 모두 조회 전용이다. 회의 자료와 기억에는 외부 글이 섞이므로 글자로만 보여준다.
 import { useState } from 'react'
 import { MARKETS } from './accounts'
-import type { Comparison, Lesson, Meeting, Memory } from './api'
+import type { Comparison, DataStatus, Job, JobSchedule, Lesson, Meeting, Memory } from './api'
 import { label, money, percent, time } from './format'
 import { Card, Change, Load, Segmented, Status, useNames } from './ui'
 
@@ -155,5 +155,83 @@ export function LearningPage() {
         </Load>
       </Card>
     </div>
+  )
+}
+
+const DAYS = ['월', '화', '수', '목', '금', '토', '일']
+
+/** 일정이 도는 때를 한 줄로: 평일 08:00~18:30 15분마다 (거래일만) */
+export function scheduleText(s: Pick<JobSchedule, 'weekdays' | 'local_time' | 'repeat_minutes' | 'until_time' | 'calendar'>): string {
+  const days = s.weekdays.join() === '0,1,2,3,4' ? '평일' : s.weekdays.length === 7 ? '매일' : s.weekdays.map((d) => DAYS[d]).join('·')
+  const hours = s.repeat_minutes && s.until_time ? `${s.local_time}~${s.until_time} ${s.repeat_minutes}분마다` : s.local_time
+  return `${days} ${hours}${s.calendar ? ' (거래일만)' : ''}`
+}
+
+export function CollectionPage() {
+  return (
+    <>
+      <Card title="시세가 어디까지 들어왔나" note="거래일 2일 넘게 밀리면 Telegram으로도 알립니다. 정기 수집 전 몇 시간은 1일이 밀려 보일 수 있습니다.">
+        <Load<DataStatus[]> path="/market/data-status" empty="들어온 시세가 없습니다.">
+          {(rows) => (
+            <div className="scroll">
+              <table>
+                <thead><tr><th>자료</th><th>시장</th><th>마지막 날짜</th><th>지금쯤 있어야 할 날짜</th><th className="num">종목 수</th><th>상태</th></tr></thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.source + r.currency}>
+                      <td>{label(r.source)}</td><td>{MARKETS[r.currency as keyof typeof MARKETS]?.[0] ?? r.currency}</td>
+                      <td>{r.last_trade_date ?? '없음'}</td><td>{r.expected_trade_date ?? '–'}</td>
+                      <td className="num">{r.instruments?.toLocaleString('ko-KR') ?? '–'}</td>
+                      <td>{r.missing_sessions >= 2 ? <span className="status bad"><i aria-hidden="true">!</i>{r.missing_sessions}일 밀림</span>
+                        : r.missing_sessions === 1 ? <span className="status warn"><i aria-hidden="true">·</i>1일 대기</span>
+                        : <span className="status good"><i aria-hidden="true">✓</i>최신</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Load>
+      </Card>
+      <div className="markets top">
+        <Card title="자동 일정" note="꺼진 일정은 실행되지 않습니다. 켜고 끄는 것은 이 화면에서 할 수 없습니다.">
+          <Load<JobSchedule[]> path="/market/job-schedules" empty="등록된 일정이 없습니다. 자동 수집이 돌지 않고 있습니다.">
+            {(items) => (
+              <div className="scroll">
+                <table>
+                  <thead><tr><th>하는 일</th><th>언제</th><th>상태</th><th>다음 실행</th><th>마지막 실행</th></tr></thead>
+                  <tbody>
+                    {items.map((s) => (
+                      <tr key={s.id}>
+                        <td>{label(s.kind)}{s.params.provider && <span className="muted"> · {s.params.provider}</span>}</td>
+                        <td>{scheduleText(s)}</td>
+                        <td>{s.enabled ? <span className="status good"><i aria-hidden="true">✓</i>켜짐</span> : <span className="muted">꺼짐</span>}</td>
+                        <td>{s.next_run_at ? time(s.next_run_at) : '–'}</td><td>{s.last_run_at ? time(s.last_run_at) : '–'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Load>
+        </Card>
+        <Card title="최근 수집·분석 작업">
+          <Load<Job[]> path="/market/jobs?limit=50" empty="실행된 작업이 없습니다.">
+            {(jobs) => (
+              <div className="scroll">
+                <table>
+                  <thead><tr><th>시각</th><th>하는 일</th><th>상태</th><th>실패 이유</th></tr></thead>
+                  <tbody>
+                    {jobs.map((j) => (
+                      <tr key={j.id}><td>{time(j.created_at)}</td><td>{label(j.kind)}</td><td><Status code={j.status} /></td><td className="wrap">{j.error ?? ''}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Load>
+        </Card>
+      </div>
+    </>
   )
 }
