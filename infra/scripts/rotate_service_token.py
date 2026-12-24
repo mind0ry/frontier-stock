@@ -49,7 +49,7 @@ class Compose:
     def __init__(self, env_file, mode, project):
         self.command = ["docker", "compose", "--env-file", str(env_file), "-f", "compose.yaml", "-f", f"compose.{mode}.yaml"]
         # 선택 프로필의 서비스도 설정 조회에 포함해야 켜져 있을 때 함께 갱신된다
-        self.command += ["--profile", "execution"]
+        self.command += ["--profile", "execution", "--profile", "telegram"]
         if project:
             self.command += ["--project-name", project]
         self.env = os.environ.copy()

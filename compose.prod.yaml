@@ -25,6 +25,10 @@ services:
     environment:
       APP_ENV: prod
       ALLOW_SYNTHETIC_MARKET_DATA: "false"
+  core-telegram:
+    logging: *logging
+    environment:
+      APP_ENV: prod
   analytics-outbox:
     logging: *logging
     environment:

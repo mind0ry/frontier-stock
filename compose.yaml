@@ -1,4 +1,4 @@
-# 통합 실행 기본 Compose. postgres 1개(서비스별 DB·계정) + core/analytics/memory API, 각 1회성 마이그레이션 작업, core-worker(업무 큐), analytics-outbox(이벤트 전달), analytics-worker(장기 작업) 정의. execution(모의 주문)은 별도 프로필이다.
+# 통합 실행 기본 Compose. postgres 1개(서비스별 DB·계정) + core/analytics/memory API, 각 1회성 마이그레이션 작업, core-worker(업무 큐), analytics-outbox(이벤트 전달), analytics-worker(장기 작업) 정의. execution(모의 주문)과 core-telegram(Telegram 봇)은 별도 프로필이다.
 # 운영 프로젝트 이름. 개발은 compose.local.yaml이 frontier-stock-dev로 바꾼다.
 name: frontier-stock-prod
 services:
@@ -96,6 +96,22 @@ services:
         condition: service_healthy
       core-migrate:
         condition: service_completed_successfully
+    restart: unless-stopped
+  # Telegram 봇(선택 프로필). DB에 접근하지 않고 core API로 조회와 질문·업무 지시·회의 요청만 한다. 봇 하나는 운영과 개발 중 한 곳에서만 켠다.
+  core-telegram:
+    profiles: [telegram]
+    build: ./frontier-core
+    image: frontier-stock/core:prod
+    command: [python, -m, frontier_core.telegram.bot]
+    environment:
+      API_TOKEN: ${CORE_API_TOKEN:?run bootstrap}
+      CORE_URL: http://core:8000
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ALLOWED_USER_ID: ${TELEGRAM_ALLOWED_USER_ID:-}
+      TELEGRAM_REPORT_TIME: ${TELEGRAM_REPORT_TIME:-}
+    depends_on:
+      core:
+        condition: service_started
     restart: unless-stopped
   # analytics DB 스키마를 최신(alembic head)으로 올리는 1회성 작업. 성공해야 analytics가 시작된다.
   analytics-migrate:

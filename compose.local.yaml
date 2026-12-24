@@ -58,6 +58,10 @@ services:
     image: frontier-stock/core:dev
     volumes: ["./frontier-core/src:/app/src:ro"]
     restart: "no"
+  core-telegram:
+    image: frontier-stock/core:dev
+    volumes: ["./frontier-core/src:/app/src:ro"]
+    restart: "no"
   analytics-outbox:
     image: frontier-stock/analytics:dev
     volumes: ["./frontier-analytics/src:/app/src:ro"]
