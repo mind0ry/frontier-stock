@@ -1,4 +1,6 @@
-"""전 종목 규칙 계좌(market_pick)를 과거 기간으로 돌려 본다: 피할 조건을 쓴 계좌와 쓰지 않은 계좌를 같은 자본으로 만들어 수익률을 비교한다.
+"""전 종목 규칙 계좌(market_pick)를 과거 기간으로 돌려 본다.
+
+피할 조건을 쓴 계좌, 쓰지 않은 계좌, 하락장에 쉬는 계좌를 같은 자본으로 만들어 수익률을 비교한다.
 
 과거 재생 전용 계좌만 만들며 일반 모의 계좌와 섞이지 않는다. 같은 이름으로 다시 실행하면 이어서 진행한다. 실제 주문은 없다.
 피할 조건은 2024-02-29 이후 자료까지 보고 정했으므로 결과는 동작 확인과 참고용이며 성과의 증거가 아니다.
@@ -74,7 +76,8 @@ def main(argv=None):
     try:
         token, base = api_token(args.env_file), f"http://127.0.0.1:{args.port}"
         label = f"{args.start:%y%m%d}-{args.cash}-{args.size}"
-        cases = {f"재생 전 종목 규칙 {label}": {"size": args.size}, f"재생 전 종목 기준 {label}": {"size": args.size, "avoid": []}}
+        cases = {f"재생 전 종목 규칙 {label}": {"size": args.size}, f"재생 전 종목 기준 {label}": {"size": args.size, "avoid": []},
+                 f"재생 전 종목 하락장 쉬기 {label}": {"size": args.size, "cash_in_downtrend": True}}
         existing = {a["name"]: a for a in request(base, token, "paper/accounts", params={"replay": "true"})}
         accounts = []
         for name, params in cases.items():
