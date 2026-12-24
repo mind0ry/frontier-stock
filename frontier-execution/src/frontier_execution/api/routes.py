@@ -13,7 +13,7 @@ from frontier_execution.brokers.base import Broker
 from frontier_execution.brokers.sim import SimBroker
 from frontier_execution.clients.analytics import AnalyticsMarketData, MarketData
 from frontier_execution.config import get_settings
-from frontier_execution.db import _session_factory, get_session
+from frontier_execution.db import session_factory, get_session
 from frontier_execution.errors import DomainError, NotFound, to_http
 from frontier_execution.orders import reconcile, service
 from frontier_execution.storage.models import AuditLog, Fill
@@ -23,7 +23,7 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 
 def get_broker() -> Broker:
-    return SimBroker(_session_factory(), get_settings())
+    return SimBroker(session_factory(), get_settings())
 
 
 @lru_cache

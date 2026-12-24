@@ -40,7 +40,7 @@ def database():
     os.environ["DATABASE_URL"] = URL
     from frontier_execution import config, db
 
-    for cached in (config.get_settings, db.get_engine, db._session_factory):
+    for cached in (config.get_settings, db.get_engine, db.session_factory):
         cached.cache_clear()
 
 
@@ -52,7 +52,7 @@ def env():
     from frontier_execution.api.routes import get_market
     from frontier_execution.brokers.sim import SimBroker
     from frontier_execution.config import get_settings
-    from frontier_execution.db import _session_factory, get_engine
+    from frontier_execution.db import session_factory, get_engine
     from frontier_execution.main import app
 
     with get_engine().begin() as conn:
@@ -64,7 +64,7 @@ def env():
     class Env:
         client = TestClient(app)
         market = FakeMarket()
-        sessions = staticmethod(_session_factory())
+        sessions = staticmethod(session_factory())
         settings = get_settings()
 
         def __init__(self):

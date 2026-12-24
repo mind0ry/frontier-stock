@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 
-from frontier_execution.db import _session_factory
+from frontier_execution.db import session_factory
 from frontier_execution.observability import ACCOUNTS_BLOCKED, KILL_SWITCH, set_queue
 from frontier_execution.orders.service import OPEN
 from frontier_execution.storage.models import Account, EventOutbox, KillSwitch, OrderIntent
@@ -14,7 +14,7 @@ _WAITING = ("accepted", "submitting")
 
 
 def collect() -> None:
-    with _session_factory()() as session:
+    with session_factory()() as session:
         counts = dict(session.execute(select(OrderIntent.status, func.count()).group_by(OrderIntent.status)).tuples().all())
         oldest = session.scalar(select(func.min(OrderIntent.created_at)).where(OrderIntent.status.in_(_WAITING)))
         outbox = dict(session.execute(select(EventOutbox.status, func.count()).group_by(EventOutbox.status)).tuples().all())

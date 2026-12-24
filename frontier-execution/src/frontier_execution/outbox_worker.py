@@ -7,7 +7,7 @@ import threading
 import httpx
 
 from frontier_execution.config import get_settings
-from frontier_execution.db import _session_factory
+from frontier_execution.db import session_factory
 from frontier_execution.events import publish_batch
 from frontier_execution.observability import configure_logging
 
@@ -25,7 +25,7 @@ def main() -> None:
     with httpx.Client(base_url=settings.core_url, timeout=settings.http_timeout_seconds, headers=headers) as client:
         while not stop.is_set():
             try:
-                with _session_factory()() as session:
+                with session_factory()() as session:
                     counts = publish_batch(session, client)
                 if any(counts.values()):
                     logger.info("events: %s", counts)

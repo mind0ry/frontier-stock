@@ -12,7 +12,7 @@ from sqlalchemy import Connection, text
 
 from frontier_execution.brokers.sim import SimBroker
 from frontier_execution.config import get_settings
-from frontier_execution.db import _session_factory, get_engine
+from frontier_execution.db import session_factory, get_engine
 from frontier_execution.observability import configure_logging
 from frontier_execution.orders.executor import run_cycle
 from frontier_execution.orders.reconcile import reconcile_all
@@ -29,7 +29,7 @@ def try_lock(connection: Connection) -> bool:
 
 
 def _active(connection: Connection, stop: threading.Event) -> None:
-    settings, sessions = get_settings(), _session_factory()
+    settings, sessions = get_settings(), session_factory()
     broker = SimBroker(sessions, settings)
     next_reconcile = 0.0
     while not stop.is_set():
