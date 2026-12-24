@@ -51,7 +51,7 @@ def client(migrated_db):
     from frontier_core.main import app
 
     with migrated_db.begin() as conn:
-        conn.execute(text("TRUNCATE replay_comparisons, lesson_checks, lessons, decision_routes, decision_evaluations, policies, meeting_messages, meetings, memory_outbox, decisions, inbound_events, tasks, messages, conversations"))
+        conn.execute(text("TRUNCATE control_log, app_settings, replay_comparisons, lesson_checks, lessons, decision_routes, decision_evaluations, policies, meeting_messages, meetings, memory_outbox, decisions, inbound_events, tasks, messages, conversations"))
     # 테스트마다 새 이벤트 루프를 쓰므로 비동기 엔진 캐시를 비운다.
     get_engine.cache_clear()
     session_factory.cache_clear()

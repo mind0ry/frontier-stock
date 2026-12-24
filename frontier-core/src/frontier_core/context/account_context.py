@@ -11,11 +11,19 @@ from frontier_core.context.market_context import money, percent
 
 logger = logging.getLogger(__name__)
 ACCOUNT_WORDS = ("계좌", "모의", "수익", "손실", "손익", "보유", "포트폴리오", "성과", "잔고")
-STRATEGIES = {"momentum": "모멘텀", "sma_cross": "이동평균", "buy_and_hold": "단순 보유", "market_pick": "전 종목 규칙"}
+STRATEGIES = {"momentum": "모멘텀", "sma_cross": "이동평균", "buy_and_hold": "단순 보유", "market_pick": "전 종목 규칙",
+              "day_trade": "단타", "mix": "투자방식을 나눈 계좌"}
 MAX_ACCOUNTS = 10
 # 보유 종목과 주문까지 붙일 계좌 수와 계좌마다 붙일 줄 수
 MAX_DETAILED = 3
 MAX_ROWS = 10
+
+
+def allocation_text(a: dict[str, Any]) -> str:
+    """한 계좌를 나눈 투자방식별 목표·현재 비율과 손익."""
+    parts = [f"{p['label']} 목표 {p['weight']}% 현재 {float(p['actual']):.0f}%"
+             + (f" 손익 {money(p['profit'], a['currency'])}" if p.get("profit") is not None else "") for p in a.get("allocation") or []]
+    return f", 투자방식: {' / '.join(parts)}" if parts else ""
 
 
 def account_line(a: dict[str, Any]) -> str:
@@ -27,7 +35,7 @@ def account_line(a: dict[str, Any]) -> str:
         f"전략: {STRATEGIES.get(a.get('strategy') or '', a.get('strategy') or '없음')}) "
         f"시작 자본 {money(a['initial_cash'], a['currency'])}, 평가액 {money(a['equity'], a['currency'])}, "
         f"현금 {money(a['cash'], a['currency'])}, 수익률 {percent(a['return'])}"
-        f"{reserve}{' (합성 데이터)' if a['allow_synthetic'] else ''}"
+        f"{allocation_text(a)}{reserve}{' (합성 데이터)' if a['allow_synthetic'] else ''}"
     )
 
 
@@ -50,6 +58,14 @@ def selection_line(a: dict[str, Any]) -> str | None:
         f"{len(state.get('picked', []))}종목을 골랐다. 피한 종목 {len(state.get('excluded', []))}개"
         f"{' (' + ', '.join(skipped) + ')' if skipped else ''}. 고르는 순서는 거래대금이며 수익 근거가 확인된 것은 아니다."
     )
+
+
+def issue_lines(a: dict[str, Any]) -> list[str]:
+    """이슈로 산 종목과 그 이유, 파는 때."""
+    state = (a.get("strategy_state") or {}).get("issue") or {}
+    return [f"[이슈 매매] {a['name'][:60]}: {plan.get('name') or i}({i}) 이슈: {plan['label']}, 파는 때: {plan['exit_label']}, "
+            f"근거 {'확인됨' if plan['grade'] == 'confirmed' else '시험 단계(우연일 수 있음)'}"
+            for i, plan in list(state.get("positions", {}).items())[:MAX_ROWS]]
 
 
 def position_line(a: dict[str, Any], p: dict[str, Any]) -> str:
@@ -88,7 +104,7 @@ async def fetch_account_lines(
         lines += [account_line(a) for a in accounts]
         detailed = (named or accounts)[:MAX_DETAILED] if asked else []
         for a in detailed:
-            lines += [line for line in [selection_line(a)] if line]
+            lines += [line for line in [selection_line(a)] if line] + issue_lines(a)
             lines += [position_line(a, p) for p in a["positions"][:MAX_ROWS]]
             orders = await client.get(f"/api/v1/paper/accounts/{a['id']}/orders", request_id, {"limit": 5})
             lines += [order_line(a, o) for o in orders]

@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import text
 
+from frontier_core.api.control import router as control_router
 from frontier_core.api.conversations import router as conversations_router
 from frontier_core.api.decisions import router as decisions_router
 from frontier_core.api.employees import router as employees_router
@@ -62,6 +63,7 @@ app.include_router(policies_router)
 app.include_router(evaluations_router)
 app.include_router(session_router)
 app.include_router(market_router)
+app.include_router(control_router)
 app.include_router(replay_router)
 
 

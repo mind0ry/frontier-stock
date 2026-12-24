@@ -1,6 +1,6 @@
 """Telegram 메시지 문구: core 조회 결과를 짧은 한국어 문장으로 바꾼다. 외부에서 온 글이 섞이므로 서식 없는 글자로만 보낸다."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -42,7 +42,8 @@ HELP = """Frontier Stock 봇입니다. 주문, 투자 판단 승인, 설정 변�
   "모멘텀 계좌에서 50만원 출금할 거야"라고 말해도 됩니다
   실제로 출금한 뒤에는 "출금했어", 돈을 더 넣었으면 "50만원 입금했어"라고 보내 주세요
 /decisions 최근 투자 판단
-/report 오늘 요약"""
+/report 오늘 요약
+/week 한 주 요약"""
 
 
 def clip(text: str, limit: int) -> str:
@@ -175,6 +176,31 @@ def reserve_result(result: dict[str, Any]) -> str:
     return f"{text}\n{AFTER_WITHDRAWAL}"
 
 
+def study(item: dict[str, Any]) -> str:
+    """조건 연구가 끝났을 때의 알림."""
+    s = item["summary"]
+    found = (f"비용을 빼고도 사서 이익인 조건 {s['buy']}개" if s.get("buy") else "사서 이익이 확인된 조건은 없습니다")
+    return (f"🔬 조건 연구가 끝났습니다 ({s['start']} ~ {s['end']}, {s['instruments']:,}종목)\n{found}. 피할 조건 {s.get('avoid', 0)}개. "
+            "자세한 것은 화면의 \"조건 연구\"에 있습니다." + (" (합성 데이터라 의미 없음)" if item["synthetic"] else ""))
+
+
+def backtest(job: dict[str, Any]) -> str:
+    """규칙 조합 비교가 끝났을 때의 알림: 고르는 기간 1위 조합이 확인 기간에도 통했는지."""
+    result = job.get("result") or {}
+    done = [v for v in result.get("variants", []) if v.get("discovery") and v.get("holdout")]
+    if not done:
+        return "🧪 규칙 조합 비교가 끝났지만 계산된 조합이 없습니다."
+    market = ((result.get("market") or {}).get("holdout") or {}).get("return")
+    best = max(done, key=lambda v: v["discovery"]["return"])
+    text = (f"🧪 규칙 조합 비교가 끝났습니다 ({result['start']} ~ {result['end']}, 조합 {len(done)}개)\n"
+            f"앞 기간 1위: {clip(best['name'], 80)}\n확인 기간 {percent(best['holdout']['return'])}")
+    if market is not None:
+        beat = sum(v["holdout"]["return"] > market for v in done)
+        text += f" (시장 {percent(market)})\n확인 기간에 시장을 이긴 조합 {beat}개"
+    return text + "\n여러 조합 중 가장 좋은 것은 우연일 수 있습니다. 화면의 \"조건 연구\"에서 비교해 보세요." + (
+        " (합성 데이터라 의미 없음)" if result.get("synthetic") else "")
+
+
 def held_names(accounts: list[dict[str, Any]]) -> dict[str, str]:
     """모의 계좌가 보유했거나 이번에 담기로 한 종목 ID → 이름."""
     names: dict[str, str] = {}
@@ -189,6 +215,18 @@ def disclosure(item: dict[str, Any], names: dict[str, str]) -> str:
     stocks = ", ".join(names[i] for i in item["instrument_ids"] if i in names)
     kind = CATEGORIES.get(item["category"], item["category"])
     return f"📢 보유 종목 공시 ({kind}): {stocks}\n{clip(item['title'], 200)}\n{item['url']}"
+
+
+QUALITY = {"count_drop": "일봉이 들어온 종목 수가 평소보다 크게 줄었습니다",
+           "bad_prices": "시가·종가가 고가와 저가 범위를 벗어난 종목이 있습니다",
+           "big_moves": "분할을 반영하고도 하루 31% 넘게 움직인 종목이 있습니다"}
+
+
+def quality(source: str, issue: dict[str, Any]) -> str:
+    """시세가 틀리게 들어온 것 같을 때의 알림."""
+    names = f" ({', '.join(issue['examples'])})" if issue.get("examples") else ""
+    return (f"⚠️ 시세 점검 {issue['trade_date']} {DATA_SOURCES.get(source, source)}: {QUALITY.get(issue['code'], issue['code'])} "
+            f"- {issue['count']:,}종목{names}. 이 날짜의 자료를 믿기 전에 확인이 필요합니다.")
 
 
 def data_name(row: dict[str, Any]) -> str:
@@ -238,6 +276,9 @@ def accounts(items: list[dict[str, Any]]) -> str:
             profit = Decimal(a["equity"]) + Decimal(a.get("withdrawn") or 0) - Decimal(a["initial_cash"])
             held = f"  보유 {len(a['positions'])}종목" if a.get("positions") else ""
             lines += [f"• {_name(a)}", f"  {money(a['equity'], currency)}  {money(profit, currency, True)} ({percent(a['return'])}){held}"]
+            for p in a.get("allocation") or []:
+                gain = f" {money(p['profit'], currency, True)}" if p.get("profit") is not None else ""
+                lines.append(f"  - {p['label']} {round(Decimal(p['actual']))}% (목표 {p['weight']}%){gain}")
             if Decimal(a.get("reserved_cash") or 0) > 0:
                 lines.append(f"  출금 예정 {money(a['reserved_cash'], currency)}")
     return "\n".join(lines)
@@ -259,6 +300,72 @@ def rebalance(account: dict[str, Any]) -> str:
     if state.get("unaffordable"):
         text += f"\n한 주 값이 배정 금액보다 커서 건너뛴 종목 {state['unaffordable']}개"
     return text
+
+
+GRADES = {"confirmed": "확인됨", "trial": "시험"}
+# 모의매매에서 배워 바뀐 것
+CHANGES = {"paused": "모의매매에서 잃어 멈춤", "promoted": "모의매매에서 잘돼 새로 씀", "exit": "파는 방법을 바꿈"}
+
+
+def playbook_key(item: dict[str, Any]) -> str:
+    """대응이 실제로 달라졌을 때만 달라지는 값. 날마다 다시 배워도 같은 내용은 다시 알리지 않는다."""
+    parts = [f"{e['signal']}:{e['grade_now']}:{e['exit_now']}:{e['size'] > 0}" for e in item["entries"] if e["exit_now"]]
+    return "|".join(sorted(parts + [f"{c['signal']}={c['role']}" for c in item["summary"].get("conditions", []) if c["role"]]))
+
+
+def issue_buy(account: dict[str, Any], instrument_id: str, plan: dict[str, Any]) -> str:
+    """이슈가 나서 사기로 한 종목."""
+    return (f"📰 {_name(account)}: {plan.get('name') or instrument_id} 매수 주문 (가상, 다음 장 시가)\n"
+            f"이슈: {clip(plan['label'], 100)} [{GRADES.get(plan['grade'], plan['grade'])}]\n파는 때: {plan['exit_label']}")
+
+
+def issue_sold(account: dict[str, Any], trade: dict[str, Any]) -> str:
+    return (f"📰 {_name(account)}: {trade.get('name') or trade['instrument_id']} 매도 완료 {percent(trade['return'])} (가상 자금)\n"
+            f"이슈: {clip(trade['label'], 100)} · {trade['bought_on']} → {trade['sold_on']} · {trade.get('reason') or trade['exit_label']}")
+
+
+def playbook(item: dict[str, Any]) -> str:
+    """이슈별 대응표를 다시 만들었을 때."""
+    s, usable = item["summary"], [e for e in item["entries"] if e["grade_now"] in GRADES and e["size"] > 0]
+    past = s.get("rehearsal") or {}
+    text = f"🧠 이슈별 대응이 바뀌었습니다 (모의매매 {s.get('live_days') or 0}거래일째). 쓰는 이슈 {len(usable)}개."
+    text += "".join(f"\n- {clip(e['label'], 60)}: {CHANGES[e['change']]}" for e in item["entries"] if e["change"] in CHANGES)
+    text += "".join(f"\n- {clip(e['label'], 60)}: {e['exit_now_label']} [{GRADES[e['grade_now']]}]" for e in usable[:5] if not e["change"])
+    conditions = s.get("conditions", [])
+    for role, title in (("avoid", "전 종목에서 피할 조건"), ("prefer", "전 종목에서 먼저 담을 조건")):
+        if names := [clip(c["label"], 40) for c in conditions if c["role"] == role]:
+            text += f"\n{title}: {clip(', '.join(names), 300)}"
+    if past.get("trades"):
+        text += (f"\n앞 기간에 배운 대로 {s['split_date']} 뒤를 매매했다면 {percent(past['return'])} "
+                 f"(최대 하락 {percent(past['max_drawdown'])}, 어림 계산)")
+    return text + ("" if usable else "\n쓸 만한 이슈가 없어 이슈 몫은 현금으로 둡니다.")
+
+
+def day_state(account: dict[str, Any]) -> dict[str, Any] | None:
+    """단타의 하루 상태. 투자방식을 나눈 계좌(mix)는 strategy_state 안의 day_trade에 있다."""
+    state = account.get("strategy_state") or {}
+    return state if account.get("strategy") == "day_trade" and state else state.get("day_trade")
+
+
+def day_trade_halt(account: dict[str, Any]) -> str:
+    """단타가 손실 한도에 닿아 멈췄을 때."""
+    state = day_state(account)
+    return (f"🛑 {_name(account)}: {state['halted_label']} (가상 자금).\n"
+            f"오늘 끝난 거래 {len(state['trades'])}번, 손익 {money(state['pnl'], account['currency'], signed=True)}")
+
+
+def day_trade_result(account: dict[str, Any]) -> str:
+    """단타 계좌의 하루 결과. 거래가 있던 날만 보낸다."""
+    state, currency = day_state(account), account["currency"]
+    lines = [f"⏱ {_name(account)} {state['day']} 단타 결과 (가상 자금): 거래 {len(state['trades'])}번 중 {state['wins']}번 이익, "
+             f"손익 {money(state['pnl'], currency, signed=True)}"]
+    lines += [f"- {t.get('name') or t['instrument_id']} {t['bought_at']}→{t['sold_at']} {t['reason_label']} "
+              f"{money(t['pnl'], currency, signed=True)}" for t in state["trades"]]
+    if state.get("halted_label"):
+        lines.append(state["halted_label"])
+    if plan := state.get("plan"):
+        lines.append(f"쓴 규칙: {plan['label']} (모의매매 {plan['days']}일 학습, 금액 {plan['size']:.0%})")
+    return "\n".join(lines)
 
 
 def holdings(items: list[dict[str, Any]]) -> str:
@@ -296,6 +403,44 @@ def decisions(items: list[dict[str, Any]]) -> str:
     if not live:
         return "[최근 투자 판단]\n투자 판단이 없습니다."
     return "\n\n".join(["[최근 투자 판단]"] + [f"{when(d['created_at'])} {decision_line(d)}\n{clip(d['rationale'], 200)}" for d in live])
+
+
+def _undisturbed(point: dict[str, Any]) -> Decimal:
+    """입출금이 없었다면의 평가액. 수익률은 이 값으로 계산한다."""
+    return Decimal(point.get("adjusted_equity") or point["equity"])
+
+
+def _held_change(position: dict[str, Any]) -> Decimal:
+    cost = Decimal(position["market_value"]) - Decimal(position["unrealized_pnl"])
+    return Decimal(position["unrealized_pnl"]) / cost if cost > 0 else Decimal(0)
+
+
+def weekly(day: datetime, histories: list[tuple[dict[str, Any], list[dict[str, Any]]]], items: list[dict[str, Any]]) -> str:
+    """한 주 요약: 계좌별 최근 7일 수익률과 시장 ETF의 같은 기간 수익률, 보유 종목 가운데 가장 많이 오르고 내린 것."""
+    today = day.astimezone(KST).date()
+    since = today - timedelta(days=7)
+    lines = [f"[{since:%m-%d} ~ {today:%m-%d} 한 주 요약]", "모의투자 (가상 자금)"]
+    for account, points in sorted(histories, key=lambda h: list(MARKETS).index(h[0]["currency"])):
+        # 한 주 전까지의 마지막 기록이 기준. 그 뒤에 만든 계좌면 첫 기록부터
+        base = next((p for p in reversed(points) if p["date"] <= since.isoformat()), points[0] if points else None)
+        if base is None or points[-1]["date"] <= max(base["date"], since.isoformat()):
+            lines.append(f"• {_name(account)}: 이번 주 기록 없음")
+            continue
+        change = _undisturbed(points[-1]) / _undisturbed(base) - 1
+        line = f"• {_name(account)}: {percent(change)}"
+        if base.get("market_return") is not None and points[-1].get("market_return") is not None:
+            market = (1 + Decimal(points[-1]["market_return"])) / (1 + Decimal(base["market_return"])) - 1
+            line += f" (시장 {percent(market)}, 차이 {percent(change - market)}p)"
+        lines += [line, f"  시작부터 누적 {percent(account['return'])}"]
+        held = sorted(account.get("positions", []), key=_held_change)
+        if len(held) > 1:
+            both = ", ".join(f"{p.get('name') or p['instrument_id']} {percent(_held_change(p))}" for p in (held[-1], held[0]))
+            lines.append(f"  산 뒤로 {both}")
+    if not histories:
+        lines.append("계좌 없음")
+    made = [d for d in items if d["as_of"] is None and datetime.fromisoformat(d["created_at"]).astimezone(KST).date() > since]
+    lines += ["", f"이번 주 투자 판단 {len(made)}건", "한 주 성적은 우연의 영향이 큽니다."]
+    return "\n".join(lines)
 
 
 def report(day: datetime, histories: list[tuple[dict[str, Any], list[dict[str, Any]]]], items: list[dict[str, Any]]) -> str:

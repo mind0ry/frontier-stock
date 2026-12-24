@@ -101,3 +101,17 @@ def test_market_proxy_and_system_status(client, monkeypatch):
     system = client.get("/api/v1/system").json()
     assert system["services"] == {"core": False, "analytics": True, "memory": False} and system["tasks"] == {}
     assert system["live_trading"] is False
+
+
+def test_login_may_change_only_through_the_control_api_with_its_header(client):
+    _login(client)
+    header = {"X-Frontier-Control": "1"}
+    # 제어 경로라도 헤더가 없으면 막는다 (다른 사이트의 페이지가 보낸 요청)
+    assert client.put("/api/v1/control/notifications", json={"muted": []}).status_code == 403
+    # 헤더가 있어도 제어 경로가 아니면 막는다
+    for method, path in (("POST", "/api/v1/decisions"), ("POST", "/api/v1/policies"), ("POST", "/api/v1/tasks"),
+                         ("POST", "/api/v1/market/paper-accounts/00000000-0000-0000-0000-000000000001/reserve")):
+        assert client.request(method, path, json={}, headers=header).status_code == 403
+    # 제어 경로 + 헤더는 인증을 통과한다 (여기서는 입력이 잘못돼 422)
+    assert client.put("/api/v1/control/notifications", json={"muted": ["없는 종류"]}, headers=header).status_code == 422
+    assert client.post("/api/v1/control/jobs", json={"name": "replay"}, headers=header).status_code == 422

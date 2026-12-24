@@ -29,7 +29,8 @@ logger = logging.getLogger("core.telegram")
 MENU = [BotCommand("task", "직원에게 업무 지시"), BotCommand("meeting", "직원 회의 열기"), BotCommand("results", "최근 업무·회의 결과"),
         BotCommand("new", "새 대화 시작"), BotCommand("status", "시스템 상태"), BotCommand("accounts", "모의투자 수익"),
         BotCommand("holdings", "보유 종목"), BotCommand("withdraw", "출금 예정 금액"),
-        BotCommand("decisions", "최근 투자 판단"), BotCommand("report", "오늘 요약")]
+        BotCommand("decisions", "최근 투자 판단"), BotCommand("report", "오늘 요약"),
+        BotCommand("week", "한 주 요약")]
 # 텔레그램이 "입력 중" 표시를 지우는 5초보다 짧게
 TYPING_SECONDS = 4
 
@@ -68,10 +69,18 @@ async def decisions_text(reader: CoreReader) -> str:
     return messages.decisions(await reader.get("/decisions", limit=50))
 
 
-async def report_text(reader: CoreReader) -> str:
+async def _summary(reader: CoreReader, make: Callable[..., str]) -> str:
     accounts = await reader.get("/market/paper-accounts")
     histories = [(a, (await reader.get(f"/market/paper-accounts/{a['id']}/equity"))["points"]) for a in accounts]
-    return messages.report(datetime.now(timezone.utc), histories, await reader.get("/decisions", limit=200))
+    return make(datetime.now(timezone.utc), histories, await reader.get("/decisions", limit=200))
+
+
+async def report_text(reader: CoreReader) -> str:
+    return await _summary(reader, messages.report)
+
+
+async def weekly_text(reader: CoreReader) -> str:
+    return await _summary(reader, messages.weekly)
 
 
 def is_ceo_request(task: dict) -> bool:
@@ -175,7 +184,7 @@ def build_application(token: str, user_id: int, reader: CoreReader, request: Bas
         return messages.HELP
 
     for name, make in {"status": status_text, "accounts": accounts_text, "holdings": holdings_text,
-                       "decisions": decisions_text, "report": report_text,
+                       "decisions": decisions_text, "report": report_text, "week": weekly_text,
                        "results": results_text}.items():
         app.add_handler(CommandHandler(name, answer(make), filters=allowed))
     for name, make in {"task": order, "meeting": meet, "new": new, "withdraw": withdraw}.items():
@@ -202,21 +211,36 @@ def report_due(previous: datetime, now: datetime, report_time: str) -> bool:
 class Notifier:
     """주기마다 알림과 매일 보고를 확인한다. 전송에 실패하면 상태를 바꾸지 않아 다음 주기에 다시 보낸다."""
 
-    def __init__(self, reader: CoreReader, send: Callable[[str], Awaitable[object]], report_time: str, now: datetime):
+    def __init__(self, reader: CoreReader, send: Callable[[str], Awaitable[object]], report_time: str, now: datetime,
+                 slow_every: int = 10):
         self._reader, self._send, self._report_time = reader, send, report_time
+        # 천천히 변하는 항목(시세 날짜·점검, 연구 결과)은 slow_every번에 한 번만 읽는다
+        self._slow_every, self._ticks = slow_every, 0
+        self._settings: dict = {}
         self._state = alerts.State()
         # 이미 보냈거나 봇을 켜기 전에 끝난 업무·회의
         self._delivered: set[str] | None = None
         self._reported_until = now
 
     async def tick(self, now: datetime) -> None:
-        lines, state = alerts.compare(self._state, await alerts.collect(self._reader))
+        try:
+            # 화면에서 바꾼 알림 설정. 읽지 못하면 앞서 읽은 것을 쓴다
+            self._settings = await self._reader.get("/control/notifications")
+        except CoreUnavailable:
+            pass
+        muted = frozenset(self._settings.get("muted", []))
+        lines, state = alerts.compare(self._state, await alerts.collect(self._reader, self._ticks % self._slow_every == 0), muted)
+        self._ticks += 1
         if lines:
             await self._send(messages.fit("\n".join(lines)))
         self._state = state
         await self._deliver_results()
         if report_due(self._reported_until, now, self._report_time):
-            await self._send(messages.fit(await report_text(self._reader)))
+            # 토요일에는 한 주 요약을 보내고, 새 기록이 없는 일요일은 쉰다
+            weekday = now.astimezone(messages.KST).weekday()
+            wanted = self._settings.get("weekly_report" if weekday == 5 else "daily_report", True)
+            if weekday < 6 and wanted:
+                await self._send(messages.fit(await (weekly_text if weekday == 5 else report_text)(self._reader)))
         self._reported_until = now
 
 

@@ -131,6 +131,12 @@ async def orders(account_id: uuid.UUID, request: Request, request_id: RequestIdD
     return await _fetch(request, request_id, f"/api/v1/paper/accounts/{account_id}/orders", limit=limit)
 
 
+@router.get("/market/paper-accounts/{account_id}/cash-flows", response_model=list[dict[str, Any]])
+async def paper_cash_flows(account_id: uuid.UUID, request: Request, request_id: RequestIdDep, limit: Limit = 50):
+    """모의 계좌에 넣고 뺀 돈의 기록 (최근부터)."""
+    return await _fetch(request, request_id, f"/api/v1/paper/accounts/{account_id}/cash-flows", limit=limit)
+
+
 @router.get("/market/paper-accounts/{account_id}/selections", response_model=list[dict[str, Any]])
 async def paper_selections(account_id: uuid.UUID, request: Request, request_id: RequestIdDep):
     """전 종목 규칙 계좌가 달마다 고른 종목과 피한 종목의 이후 수익률 비교."""
@@ -162,8 +168,29 @@ async def news(request: Request, request_id: RequestIdDep, settings: SettingsDep
 
 
 @router.get("/market/jobs", response_model=list[dict[str, Any]])
-async def jobs(request: Request, request_id: RequestIdDep, limit: Limit = 50):
-    return await _fetch(request, request_id, "/api/v1/jobs", limit=limit)
+async def jobs(request: Request, request_id: RequestIdDep, limit: Limit = 50,
+               kind: Annotated[str | None, Query(max_length=40, pattern=r"^[a-z_]+$")] = None,
+               status: Literal["queued", "running", "succeeded", "failed", "cancelled"] | None = None):
+    """수집·분석 작업 목록. kind와 status로 좁힐 수 있다(예: 끝난 규칙 조합 비교)."""
+    extra = {key: value for key, value in (("kind", kind), ("status", status)) if value}
+    return await _fetch(request, request_id, "/api/v1/jobs", limit=limit, **extra)
+
+
+@router.get("/market/pattern-studies", response_model=list[dict[str, Any]])
+async def pattern_studies(request: Request, request_id: RequestIdDep, limit: Limit = 20):
+    """조건별 모의 매매 연구 목록 (최근부터)."""
+    return await _fetch(request, request_id, "/api/v1/pattern-studies", limit=limit)
+
+
+@router.get("/market/pattern-studies/{study_id}", response_model=dict[str, Any])
+async def pattern_study(study_id: uuid.UUID, request: Request, request_id: RequestIdDep):
+    return await _fetch(request, request_id, f"/api/v1/pattern-studies/{study_id}")
+
+
+@router.get("/market/issue-playbooks", response_model=list[dict[str, Any]])
+async def issue_playbooks(request: Request, request_id: RequestIdDep, limit: Annotated[int, Query(ge=1, le=20)] = 1):
+    """이슈별 대응표 (최근부터): 어떤 이슈가 나면 어떻게 사고파는 것이 과거에 나았는지."""
+    return await _fetch(request, request_id, "/api/v1/issue-playbooks", limit=limit)
 
 
 @router.get("/market/job-schedules", response_model=list[dict[str, Any]])
@@ -177,6 +204,19 @@ async def data_status(request: Request, request_id: RequestIdDep, settings: Sett
     """출처별 시세가 어디까지 들어왔는지. 합성 자료는 허용한 환경에서만 보여 준다."""
     rows = await _fetch(request, request_id, "/api/v1/data-status")
     return [r for r in rows if settings.allow_synthetic_market_data or not r["synthetic"]]
+
+
+@router.get("/market/data-quality", response_model=dict[str, Any])
+async def data_quality(request: Request, request_id: RequestIdDep):
+    """최근 거래일의 전 종목 시세가 틀리게 들어왔는지 점검한 결과."""
+    return await _fetch(request, request_id, "/api/v1/data-quality")
+
+
+@router.get("/market/minute-bars", response_model=list[dict[str, Any]])
+async def minute_bars(request: Request, request_id: RequestIdDep, settings: SettingsDep):
+    """1분 시세가 며칠 치 쌓였는지. 단타 규칙은 이 날 수만큼만 검증할 수 있다."""
+    rows = await _fetch(request, request_id, "/api/v1/minute-bars")
+    return [r for r in rows if settings.allow_synthetic_market_data or r["source"] != "fixture-synthetic"]
 
 
 @router.get("/market/execution", response_model=ExecutionOverview)

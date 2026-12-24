@@ -162,7 +162,7 @@ def notifier(data, report_time=""):
 
     async def send(text):
         sent.append(text)
-    return Notifier(reader(data), send, report_time, NOW), sent
+    return Notifier(reader(data), send, report_time, NOW, slow_every=1), sent
 
 
 def ticks(target, times=1, now=NOW):
@@ -368,6 +368,79 @@ def test_rebalance_of_market_pick_account_is_alerted_once():
     data["/market/paper-accounts"] = [{**ACCOUNT, "strategy_state": {**STATE, "trade_date": "2027-01-04"}}, US]
     ticks(target, 2)
     assert len(sent) == 2 and "2027-01-04" in sent[1]
+
+
+def test_day_trade_account_alerts_halt_and_daily_result_once():
+    trade = {"instrument_id": "XKRX:000660", "name": "SK하이닉스", "bought_at": "09:32", "sold_at": "09:41", "reason_label": "손절", "pnl": "-30500"}
+    state = {"day": "2026-12-24", "halted": None, "halted_label": None, "final": False, "trades": [], "wins": 0, "pnl": "0"}
+    trader = {**ACCOUNT, "id": "d1", "name": "단타", "strategy": "day_trade", "strategy_state": state}
+    data = core_data()
+    data["/market/paper-accounts"] = [trader, US]
+    target, sent = notifier(data)
+    ticks(target, 2)
+    assert sent == []
+
+    halted = {**state, "halted": "daily_loss", "halted_label": "하루 손실 한도에 닿아 모두 팔고 쉽니다", "trades": [trade] * 3, "pnl": "-91500"}
+    data["/market/paper-accounts"] = [{**trader, "strategy_state": halted}, US]
+    ticks(target, 3)
+    assert len(sent) == 1 and "하루 손실 한도" in sent[0] and "-91,500원" in sent[0] and "가상 자금" in sent[0]
+
+    data["/market/paper-accounts"] = [{**trader, "strategy_state": {**halted, "final": True}}, US]
+    ticks(target, 3)
+    assert len(sent) == 2 and "거래 3번 중 0번 이익" in sent[1] and "SK하이닉스 09:32→09:41 손절 -30,500원" in sent[1]
+    # 거래가 없던 날과 연속 손실로 쉰 것은 따로 알리지 않는다
+    quiet = {**state, "day": "2026-12-28", "final": True, "halted": "loss_streak", "halted_label": "연속으로 잃어 오늘은 새로 사지 않습니다"}
+    data["/market/paper-accounts"] = [{**trader, "strategy_state": quiet}, US]
+    ticks(target, 2)
+    assert len(sent) == 2
+
+
+def test_split_account_shows_each_method_and_alerts_its_day_trades():
+    trade = {"instrument_id": "XKRX:000660", "name": "SK하이닉스", "bought_at": "09:32", "sold_at": "09:41", "reason_label": "목표가", "pnl": "5000"}
+    day = {"day": "2026-12-24", "halted": None, "halted_label": None, "final": True, "trades": [trade], "wins": 1, "pnl": "5000"}
+    parts = [{"key": "index", "label": "시장 ETF", "weight": 40, "actual": "41.2", "value": "1", "profit": "-1200"},
+             {"key": "cash", "label": "현금", "weight": 10, "actual": "9.6", "value": "1", "profit": None}]
+    mixed = {**ACCOUNT, "id": "m1", "name": "내 계좌", "strategy": "mix", "allocation": parts, "strategy_state": {**STATE, "day_trade": day}}
+    text = messages.accounts([mixed])
+    assert "시장 ETF 41% (목표 40%) -1,200원" in text and "현금 10% (목표 10%)" in text
+
+    data = core_data()
+    target, sent = notifier(data)
+    ticks(target)
+    data["/market/paper-accounts"] = [mixed, US]
+    ticks(target, 3)
+    # 종목 교체와 단타 결과가 한 번에 묶여 나갈 수 있다
+    joined = "\n".join(sent)
+    assert joined.count("단타 결과") == 1 and "SK하이닉스 09:32→09:41 목표가 +5,000원" in joined and joined.count("종목을 다시 골랐습니다") == 1
+
+
+def test_issue_trades_and_learning_are_alerted_once():
+    plan = {"name": "SK하이닉스", "label": "공급계약 공시가 나온 종목", "grade": "trial", "exit_label": "5거래일 보유 뒤 매도", "ordered_at": "2026-12-24T14:00:00+09:00"}
+    sold = {"instrument_id": "XKRX:035720", "name": "카카오", "label": "자기주식 소각 공시가 나온 종목", "bought_on": "2026-12-10",
+            "sold_on": "2026-12-17", "return": -0.0231, "exit_label": "x", "reason": "5거래일 보유 뒤 매도"}
+    book = {"id": "p1", "entries": [{"signal": "c", "label": "공급계약 공시가 나온 종목", "grade_now": "confirmed", "exit_now": "day",
+                                          "exit_now_label": "당일 매도", "size": 1.0, "change": None}],
+            "summary": {"start": "2020-01-02", "end": "2026-12-22", "split_date": "2024-03-04", "counts": {"confirmed": 1, "trial": 0, "avoid": 2},
+                        "rehearsal": {"trades": 9, "return": 0.12, "max_drawdown": -0.2}}}
+    mixed = {**ACCOUNT, "id": "m1", "name": "내 계좌", "strategy": "mix", "strategy_state": {"issue": {"positions": {}, "closed": []}}}
+    data = core_data()
+    data["/market/paper-accounts"], data["/market/issue-playbooks"] = [mixed], [{**book, "id": "p0", "entries": []}]
+    target, sent = notifier(data)
+    ticks(target, 2)
+    assert sent == []
+    data["/market/paper-accounts"] = [{**mixed, "strategy_state": {"issue": {"positions": {"XKRX:000660": plan}, "closed": [sold]}}}]
+    data["/market/issue-playbooks"] = [book]
+    ticks(target, 3)
+    joined = "\n".join(sent)
+    assert joined.count("매수 주문 (가상") == 1 and "[시험]" in joined and joined.count("매도 완료 -2.31%") == 1
+    assert joined.count("대응이 바뀌었습니다") == 1 and "당일 매도 [확인됨]" in joined
+    # 날마다 다시 배워도 대응이 같으면 조용하고, 모의매매에서 배워 달라지면 알린다
+    data["/market/issue-playbooks"] = [{**book, "id": "p2"}]
+    ticks(target, 2)
+    count = len(sent)
+    data["/market/issue-playbooks"] = [{**book, "id": "p3", "entries": [{**book["entries"][0], "size": 0.0, "change": "paused"}]}]
+    ticks(target, 2)
+    assert len(sent) == count + 1 and "모의매매에서 잃어 멈춤" in sent[-1]
 
 
 def test_report_shows_return_against_market():
@@ -604,3 +677,123 @@ def test_deposit_is_recorded_after_confirmation():
     assert "금액을 함께" in sent[0] and "어느 계좌인가요" in sent[1] and "500,000원을 더 넣은 것으로" in sent[2]
     assert "입금을 기록했습니다" in sent[3] and "10,500,000원" in sent[3]
     assert data["posts"][0] == ("/market/paper-accounts/a1/deposits", {"amount": "500000", "note": "Telegram 기록"})
+
+
+def test_finished_study_is_alerted_once():
+    def item(key, **summary):
+        return {"id": key, "synthetic": False, "summary": {"start": "2020-01-02", "end": "2026-12-22", "instruments": 2831, **summary}}
+    data = core_data()
+    data["/market/pattern-studies"] = [item("old")]
+    target, sent = notifier(data)
+    ticks(target)
+    data["/market/pattern-studies"] = [item("new", buy=0, avoid=20), item("old")]
+    ticks(target, 3)
+    assert len(sent) == 1 and "이익이 확인된 조건은 없습니다" in sent[0] and "피할 조건 20개" in sent[0] and "2,831종목" in sent[0]
+    data["/market/pattern-studies"] = [item("next", buy=2, avoid=1)]
+    ticks(target, 2)
+    assert "사서 이익인 조건 2개" in sent[1]
+
+
+def test_weekly_summary_compares_the_same_days_with_the_market():
+    def point(day, equity, adjusted, market):
+        return {"date": day, "equity": equity, "withdrawn": "0", "adjusted_equity": adjusted, "market_return": market}
+    stock = {"quantity": 1, "instrument_id": "XKRX:000660"}
+    account = {**ACCOUNT, "positions": [{**stock, "name": "SK하이닉스", "market_value": "110", "unrealized_pnl": "10"},
+                                        {**stock, "name": "현대차", "market_value": "90", "unrealized_pnl": "-10"}]}
+    points = [point("2026-12-15", "90", "90", "0"), point("2026-12-18", "100", "100", "0.10"),
+              point("2026-12-26", "52", "104", "0.155")]  # 한 주 사이에 절반을 출금했다
+    text = messages.weekly(datetime(2026, 12, 26, 10, tzinfo=timezone.utc), [(account, points), (US, [])], [])
+    assert "12-19 ~ 12-26" in text and "모멘텀: +4.00% (시장 +5.00%, 차이 -1.00%p)" in text
+    assert "SK하이닉스 +10.00%, 현대차 -10.00%" in text and "이번 주 기록 없음" in text
+
+
+@pytest.mark.parametrize(("day", "expected"), [(25, ["요약]"]), (26, ["한 주 요약]"]), (27, [])])
+def test_saturday_gets_weekly_summary_and_sunday_rests(day, expected):
+    at = datetime(2026, 12, day, 10, 0, tzinfo=timezone.utc)  # 19:00 KST
+    sent = []
+
+    async def scenario():
+        async def send(text):
+            sent.append(text)
+        target = Notifier(reader(core_data()), send, "19:00", at - timedelta(seconds=30))
+        await target.tick(at)
+        await target.tick(at + timedelta(seconds=30))
+    asyncio.run(scenario())
+    assert len(sent) == len(expected) and all(e in s for e, s in zip(expected, sent))
+
+
+def test_finished_rule_comparison_is_alerted_with_holdout_result():
+    def variant(name, found, held):
+        return {"name": name, "discovery": {"return": found}, "holdout": {"return": held}}
+    job = {"id": "b1", "result": {"start": "2021-01-06", "end": "2026-12-22", "synthetic": False, "market": {"holdout": {"return": 0.2}},
+                                  "variants": [variant("기준", 0.22, 0.17), variant("오른 종목 먼저", 0.52, 0.11), variant("피할 조건", 0.31, 0.24),
+                                               {"name": "자료 없음", "discovery": None, "holdout": None}]}}
+    text = messages.backtest(job)
+    # 앞 기간 1위가 확인 기간에는 시장에 졌다는 것이 그대로 드러난다
+    assert "조합 3개" in text and "앞 기간 1위: 오른 종목 먼저" in text and "확인 기간 +11.00% (시장 +20.00%)" in text
+    assert "시장을 이긴 조합 1개" in text and "우연일 수" in text
+    assert "계산된 조합이 없습니다" in messages.backtest({"id": "b2", "result": {"variants": []}})
+    # 끝난 비교만 한 번 알린다
+    data = core_data()
+    target, sent = notifier(data)
+    ticks(target)
+    data["/market/jobs"] = [{**job, "kind": "pick_backtest", "status": "succeeded"}, {"id": "x", "kind": "pick_backtest", "status": "running"}]
+    ticks(target, 3)
+    assert len(sent) == 1 and "규칙 조합 비교가 끝났습니다" in sent[0]
+
+
+def test_wrong_looking_prices_are_alerted_once_per_day_and_kind():
+    issue = {"code": "big_moves", "trade_date": "2026-12-16", "count": 2, "examples": ["XKRX:000020", "XKRX:000050"], "detail": None}
+    data = core_data()
+    data["/market/data-quality"] = {"source": "data_go_kr", "last_trade_date": "2026-12-15", "days_checked": 5, "issues": []}
+    target, sent = notifier(data)
+    ticks(target)
+    data["/market/data-quality"] = {"source": "data_go_kr", "last_trade_date": "2026-12-16", "days_checked": 5, "issues": [issue]}
+    ticks(target, 3)
+    assert len(sent) == 1 and "시세 점검 2026-12-16 국내 전 종목 시세" in sent[0] and "31% 넘게" in sent[0] and "XKRX:000020" in sent[0]
+
+
+def test_slow_sources_are_read_only_every_few_ticks():
+    calls, sent = [], []
+
+    async def send(text):
+        sent.append(text)
+    data = core_data()
+    data["/market/data-quality"] = {"source": "data_go_kr", "last_trade_date": None, "days_checked": 0, "issues": []}
+    target = Notifier(reader(data, calls), send, "", NOW, slow_every=3)
+    ticks(target, 6)
+    paths = [c.url.path.removeprefix("/api/v1") for c in calls]
+    assert paths.count("/market/data-quality") == 2 and paths.count("/decisions") == 6
+
+
+def test_muted_alert_kinds_stay_quiet_and_do_not_flood_when_turned_back_on():
+    data = core_data()
+    data["/control/notifications"] = {"muted": ["jobs", "services"], "daily_report": True, "weekly_report": True}
+    target, sent = notifier(data)
+    ticks(target)
+    data["/market/jobs"] = [{"id": "j", "kind": "ingest_news", "status": "failed", "error": None}]
+    data["/decisions"] = [decision("d2", "proposed"), *data["/decisions"]]
+    data["/system"]["services"]["memory"] = False
+    ticks(target, 3)
+    # 끈 종류(작업 실패, 서비스 중단)는 빠지고 켜 둔 종류(투자 판단)만 온다
+    assert len(sent) == 1 and "투자 판단" in sent[0] and "ingest_news" not in sent[0] and "응답하지" not in sent[0]
+    data["/control/notifications"] = {"muted": []}
+    ticks(target, 2)
+    assert len(sent) == 1  # 다시 켜도 끈 동안의 일은 보내지 않는다
+
+
+@pytest.mark.parametrize(("day", "settings", "count"), [(25, {"daily_report": False}, 0), (26, {"weekly_report": False}, 0),
+                                                         (26, {"daily_report": False}, 1)])
+def test_reports_can_be_turned_off(day, settings, count):
+    at = datetime(2026, 12, day, 10, 0, tzinfo=timezone.utc)
+    sent = []
+
+    async def scenario():
+        async def send(text):
+            sent.append(text)
+        data = core_data()
+        data["/control/notifications"] = {"muted": [], **settings}
+        target = Notifier(reader(data), send, "19:00", at - timedelta(seconds=30))
+        await target.tick(at)
+    asyncio.run(scenario())
+    assert len(sent) == count

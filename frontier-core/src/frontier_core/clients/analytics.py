@@ -75,6 +75,10 @@ class AnalyticsClient:
         return await self._call("POST", f"/api/v1/paper/accounts/{account_id}/deposits", request_id,
                                 json={"amount": amount, "note": note}, headers={"Idempotency-Key": key} if key else {})
 
+    async def send(self, method: str, path: str, body: dict[str, Any], request_id: str | None = None, key: str | None = None) -> Any:
+        """바꾸는 요청. 화면의 제어 API가 정해 둔 경로와 입력으로만 부른다."""
+        return await self._call(method, path, request_id, json=body, headers={"Idempotency-Key": key} if key else {})
+
     async def is_ready(self) -> bool:
         """서비스와 그 DB가 정상인지. 화면 표시용이라 재시도하지 않는다."""
         try:
