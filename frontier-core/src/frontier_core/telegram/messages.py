@@ -1,6 +1,5 @@
 """Telegram 메시지 문구: core 조회 결과를 짧은 한국어 문장으로 바꾼다. 외부에서 온 글이 섞이므로 서식 없는 글자로만 보낸다."""
 
-import re
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -40,6 +39,8 @@ HELP = """Frontier Stock 봇입니다. 주문, 투자 판단 승인, 설정 변�
 /accounts 모의투자 수익
 /holdings 보유 종목과 이번에 고른 종목
 /withdraw 금액 [계좌 이름] — 출금 예정 금액 잡아 두기 (0이면 해제)
+  "모멘텀 계좌에서 50만원 출금할 거야"라고 말해도 됩니다
+  실제로 출금한 뒤에는 "출금했어", 돈을 더 넣었으면 "50만원 입금했어"라고 보내 주세요
 /decisions 최근 투자 판단
 /report 오늘 요약"""
 
@@ -114,22 +115,7 @@ def when(value: str) -> str:
     return datetime.fromisoformat(value).astimezone(KST).strftime("%m-%d %H:%M")
 
 
-_UNITS = {"억": 100_000_000, "만": 10_000, "천": 1_000, "": 1}
-_AMOUNT = re.compile(r"\s*((?:\d[\d,.]*\s*(?:억|만|천)?\s*)+)(?:원|달러)?\s*(.*)$", re.S)
 WITHDRAW_USAGE = "예) /withdraw 50만 전 종목 규칙\n   /withdraw 0 전 종목 규칙 (해제)\n   /withdraw (지금 잡아 둔 금액 보기)"
-
-
-def parse_amount(text: str) -> tuple[Decimal | None, str]:
-    """"1억 5000만 계좌 이름" → (150000000, "계좌 이름"). 금액으로 시작하지 않으면 (None, 원문)."""
-    match = _AMOUNT.match(text)
-    if not match:
-        return None, text.strip()
-    try:
-        parts = re.findall(r"(\d[\d,.]*)\s*(억|만|천)?", match[1])
-        total = sum((Decimal(number.replace(",", "")) * _UNITS[unit] for number, unit in parts), Decimal(0))
-    except ArithmeticError:
-        return None, text.strip()
-    return total, match[2].strip()
 
 
 def reserve_line(a: dict[str, Any]) -> str:
@@ -151,6 +137,25 @@ def reserves(accounts: list[dict[str, Any]]) -> str:
     return "\n".join(["[출금 예정] 이 금액은 매수에 쓰지 않습니다", *(f"• {reserve_line(a)}" for a in kept)])
 
 
+AFTER_WITHDRAWAL = "실제 출금은 직접 하셔야 합니다. 출금한 뒤 \"출금했어\"라고 보내 주시면 계좌에서 뺍니다."
+
+
+def deposit_result(result: dict[str, Any]) -> str:
+    """입금 기록 결과."""
+    a = result["account"]
+    return (f"✅ {_name(a)}: {money(result['amount'], a['currency'])} 입금을 기록했습니다. 평가액 {money(a['equity'], a['currency'])}\n"
+            "전략 계좌면 다음에 종목을 바꿀 때 이 돈까지 나눠 담습니다. 수익률은 입금의 영향을 빼고 계산합니다.")
+
+
+def withdrawal_result(result: dict[str, Any]) -> str:
+    """출금 기록 결과."""
+    a = result["account"]
+    text = f"✅ {_name(a)}: {money(result['amount'], a['currency'])} 출금을 기록했습니다. 남은 평가액 {money(a['equity'], a['currency'])}"
+    if Decimal(a.get("reserved_cash") or 0) > 0:
+        text += f"\n아직 잡아 둔 출금 예정 금액: {money(a['reserved_cash'], a['currency'])}"
+    return text + "\n수익률은 출금의 영향을 빼고 계산합니다."
+
+
 def reserve_result(result: dict[str, Any]) -> str:
     """출금 예정 금액을 정한 결과."""
     a, orders = result["account"], [o for o in result["orders"] if o["status"] != "rejected"]
@@ -159,15 +164,15 @@ def reserve_result(result: dict[str, Any]) -> str:
     text = f"💰 {_name(a)}: 출금 예정 {money(a['reserved_cash'], a['currency'])}을 잡아 두었습니다. 이 금액은 매수에 쓰지 않습니다."
     shortfall = Decimal(a.get("reserve_shortfall") or 0)
     if shortfall <= 0:
-        return text + f"\n현금 {money(a['cash'], a['currency'])}이 있어 바로 준비됐습니다."
+        return text + f"\n현금 {money(a['cash'], a['currency'])}이 있어 바로 준비됐습니다.\n{AFTER_WITHDRAWAL}"
     text += f"\n현금이 {money(shortfall, a['currency'])} 모자랍니다."
     if orders:
         names = ", ".join(f"{o.get('name') or o['instrument_id']} {o['quantity']:,}주" for o in orders[:10])
         text += (f"\n보유 종목을 비중대로 조금씩 파는 가상 주문 {len(orders)}건을 냈습니다(다음 장 시가 체결): {clip(names, 400)}"
                  "\n준비되면 알려 드리겠습니다.")
     else:
-        text += "\n지금은 팔 수 있는 종목이 없습니다. 다음 시세가 들어오면 다시 시도합니다."
-    return text + "\n실제 출금은 직접 하셔야 하고, 출금한 뒤에는 /withdraw 0 으로 풀어 주세요."
+        text += "\n이미 낸 매도의 체결을 기다리는 중이거나 지금 팔 수 있는 종목이 없습니다. 다음 시세가 들어오면 모자란 만큼 다시 팝니다."
+    return f"{text}\n{AFTER_WITHDRAWAL}"
 
 
 def held_names(accounts: list[dict[str, Any]]) -> dict[str, str]:
@@ -230,7 +235,7 @@ def accounts(items: list[dict[str, Any]]) -> str:
         own = [a for a in items if a["currency"] == currency]
         lines += ["", market] + ([] if own else ["계좌 없음"])
         for a in own:
-            profit = Decimal(a["equity"]) - Decimal(a["initial_cash"])
+            profit = Decimal(a["equity"]) + Decimal(a.get("withdrawn") or 0) - Decimal(a["initial_cash"])
             held = f"  보유 {len(a['positions'])}종목" if a.get("positions") else ""
             lines += [f"• {_name(a)}", f"  {money(a['equity'], currency)}  {money(profit, currency, True)} ({percent(a['return'])}){held}"]
             if Decimal(a.get("reserved_cash") or 0) > 0:
@@ -303,7 +308,8 @@ def report(day: datetime, histories: list[tuple[dict[str, Any], list[dict[str, A
                 continue
             line = f"• {market} {_name(account)}: 누적 {percent(account['return'])}"
             if len(points) > 1:
-                change = Decimal(points[-1]["equity"]) - Decimal(points[-2]["equity"])
+                last, before = (Decimal(p["equity"]) + Decimal(p.get("withdrawn") or 0) for p in (points[-1], points[-2]))
+                change = last - before
                 line += f", {points[-1]['date'][5:]} 기록 {money(change, currency, True)}"
             if points and points[-1].get("market_excess_return") is not None:
                 line += f", 시장 대비 {percent(points[-1]['market_excess_return'])}p"

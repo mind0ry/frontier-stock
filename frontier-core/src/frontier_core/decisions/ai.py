@@ -133,10 +133,10 @@ async def prepare(
     if not close:
         raise Conflict("no market price for this instrument")
     price, equity = Decimal(str(close)), Decimal(account["equity"])
-    # 아직 체결되지 않은 매수에 쓸 현금은 남겨 둔다
+    # 아직 체결되지 않은 매수에 쓸 현금과 출금 예정 금액은 남겨 둔다
     reserved = sum((Decimal(o["reference_price"]) * o["quantity"] * PRICE_BUFFER for o in waiting if o["side"] == "buy"), Decimal(0))
     selling = sum(o["quantity"] for o in waiting if o["side"] == "sell" and o["instrument_id"] == instrument_id)
-    cash = max(Decimal(0), Decimal(account["cash"]) - reserved)
+    cash = max(Decimal(0), Decimal(account["cash"]) - reserved - Decimal(account.get("reserved_cash") or 0))
     position = next((p for p in account["positions"] if p["instrument_id"] == instrument_id), None)
     held = max(0, (position["quantity"] if position else 0) - selling)
 

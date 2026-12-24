@@ -57,6 +57,9 @@ class Analytics:
         self.clock, self.positions, self.news, self.waiting = replay_clock, list(positions), list(news), list(orders)
         self.placed, self.advanced = [], []
 
+    # 출금 예정 금액
+    reserved = "0"
+
     def client(self) -> AnalyticsClient:
         return AnalyticsClient("http://analytics", transport=httpx.MockTransport(self.handle))
 
@@ -77,6 +80,7 @@ class Analytics:
             return httpx.Response(200, json=self.news)
         if "/paper/accounts/" in path:
             return httpx.Response(200, json={"id": ACCOUNT, "currency": "KRW", "cash": "10000000", "equity": "10000000", "strategy": None,
+                                             "reserved_cash": self.reserved,
                                              "replay_clock": self.clock, "positions": self.positions})
         return httpx.Response(200, json=[])
 
@@ -119,6 +123,15 @@ def test_answer_becomes_proposal_that_needs_review(client):
     assert (decision["status"], decision["action"], decision["quantity"]) == ("proposed", "BUY", 5)
     assert (decision["model"], decision["knowledge"], decision["task_id"]) == ("test-model", None, task["id"])
     assert decision["evidence"][0]["value"].startswith("[모의 계좌]") and decision["context_snapshot"]["status"] == "ok"
+
+
+def test_ai_purchase_leaves_money_reserved_for_withdrawal(client):
+    _decision_task(client)
+    analytics = Analytics()
+    analytics.reserved = "9800000"
+    done = _work(Provider(BUY), analytics)
+    # 1,000만 × 10%를 사려 해도 출금 예정 980만을 뺀 20만 원 안에서만 산다: 2주
+    assert client.get(f"/api/v1/decisions/{done.result_meta['decision_id']}").json()["quantity"] == 2
 
 
 def test_invalid_answers_never_become_decisions(client, migrated_db):

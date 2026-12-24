@@ -9,9 +9,9 @@ import logging
 import uuid
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NoReturn
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
@@ -58,6 +58,28 @@ async def paper_accounts(request: Request, request_id: RequestIdDep):
     return await _fetch(request, request_id, "/api/v1/paper/accounts")
 
 
+class WithdrawalIn(BaseModel):
+    """실제로 출금한 금액. 비우면 출금 예정 금액 전부."""
+
+    amount: Decimal | None = Field(default=None, gt=0, max_digits=18, decimal_places=2)
+    note: str | None = Field(default=None, max_length=200)
+
+
+class DepositIn(BaseModel):
+    """계좌에 더 넣은 금액."""
+
+    amount: Decimal = Field(gt=0, max_digits=18, decimal_places=2)
+    note: str | None = Field(default=None, max_length=200)
+
+
+def _refused(exc: AnalyticsClientError, reason: str) -> NoReturn:
+    if exc.status_code == 404:
+        raise to_http(NotFound("paper account not found"))
+    if exc.status_code in (400, 409):
+        raise to_http(DomainError(reason))
+    raise to_http(UpstreamError(f"analytics unavailable: {exc}"))
+
+
 class ReserveIn(BaseModel):
     """출금 예정 금액. 0이면 해제한다."""
 
@@ -74,11 +96,29 @@ async def reserve_cash(account_id: uuid.UUID, body: ReserveIn, request: Request,
     try:
         return await request.app.state.analytics_client.reserve(str(account_id), format(body.amount, "f"), body.note, request_id)
     except AnalyticsClientError as exc:
-        if exc.status_code == 404:
-            raise to_http(NotFound("paper account not found"))
-        if exc.status_code == 400:
-            raise to_http(DomainError("reserve rejected: check that the amount does not exceed the account value"))
-        raise to_http(UpstreamError(f"analytics unavailable: {exc}"))
+        _refused(exc, "reserve rejected: check that the amount does not exceed the account value")
+
+
+@router.post("/market/paper-accounts/{account_id}/withdrawals", response_model=dict[str, Any], status_code=201)
+async def record_withdrawal(account_id: uuid.UUID, body: WithdrawalIn, request: Request, request_id: RequestIdDep,
+                            idempotency_key: Annotated[str | None, Header(max_length=200)] = None):
+    """CEO가 실제로 출금했다고 알린 금액을 모의 계좌에 기록한다. 돈을 옮기지는 않는다. 화면 로그인으로는 쓸 수 없다."""
+    amount = None if body.amount is None else format(body.amount, "f")
+    try:
+        return await request.app.state.analytics_client.withdraw(str(account_id), amount, body.note, idempotency_key, request_id)
+    except AnalyticsClientError as exc:
+        _refused(exc, "withdrawal rejected: the amount must be covered by cash and leave something in the account")
+
+
+@router.post("/market/paper-accounts/{account_id}/deposits", response_model=dict[str, Any], status_code=201)
+async def record_deposit(account_id: uuid.UUID, body: DepositIn, request: Request, request_id: RequestIdDep,
+                         idempotency_key: Annotated[str | None, Header(max_length=200)] = None):
+    """CEO가 더 넣었다고 알린 돈을 모의 계좌에 기록한다. 화면 로그인으로는 쓸 수 없다."""
+    try:
+        return await request.app.state.analytics_client.deposit(str(account_id), format(body.amount, "f"), body.note, idempotency_key,
+                                                                request_id)
+    except AnalyticsClientError as exc:
+        _refused(exc, "deposit rejected")
 
 
 @router.get("/market/paper-accounts/{account_id}/equity", response_model=dict[str, Any])
@@ -89,6 +129,12 @@ async def equity(account_id: uuid.UUID, request: Request, request_id: RequestIdD
 @router.get("/market/paper-accounts/{account_id}/orders", response_model=list[dict[str, Any]])
 async def orders(account_id: uuid.UUID, request: Request, request_id: RequestIdDep, limit: Limit = 50):
     return await _fetch(request, request_id, f"/api/v1/paper/accounts/{account_id}/orders", limit=limit)
+
+
+@router.get("/market/paper-accounts/{account_id}/selections", response_model=list[dict[str, Any]])
+async def paper_selections(account_id: uuid.UUID, request: Request, request_id: RequestIdDep):
+    """전 종목 규칙 계좌가 달마다 고른 종목과 피한 종목의 이후 수익률 비교."""
+    return await _fetch(request, request_id, f"/api/v1/paper/accounts/{account_id}/selections")
 
 
 @router.get("/market/paper-comparison", response_model=dict[str, Any])
@@ -109,8 +155,9 @@ async def paper_comparison(
 
 
 @router.get("/market/news", response_model=list[dict[str, Any]])
-async def news(request: Request, request_id: RequestIdDep, settings: SettingsDep, limit: Limit = 50):
-    return await _fetch(request, request_id, "/api/v1/news", limit=limit,
+async def news(request: Request, request_id: RequestIdDep, settings: SettingsDep, limit: Limit = 50, held: bool = False):
+    """held=true면 모의 계좌가 보유했거나 매수를 기다리는 종목의 글만."""
+    return await _fetch(request, request_id, "/api/v1/news", limit=limit, held=str(held).lower(),
                         include_synthetic=str(settings.allow_synthetic_market_data).lower())
 
 

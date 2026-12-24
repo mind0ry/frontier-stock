@@ -2101,6 +2101,152 @@
         }
       }
     },
+    "/api/v1/market/paper-accounts/{account_id}/withdrawals": {
+      "post": {
+        "tags": [
+          "market"
+        ],
+        "summary": "Record Withdrawal",
+        "description": "CEO가 실제로 출금했다고 알린 금액을 모의 계좌에 기록한다. 돈을 옮기지는 않는다. 화면 로그인으로는 쓸 수 없다.",
+        "operationId": "record_withdrawal_api_v1_market_paper_accounts__account_id__withdrawals_post",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawalIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Record Withdrawal Api V1 Market Paper Accounts  Account Id  Withdrawals Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/market/paper-accounts/{account_id}/deposits": {
+      "post": {
+        "tags": [
+          "market"
+        ],
+        "summary": "Record Deposit",
+        "description": "CEO가 더 넣었다고 알린 돈을 모의 계좌에 기록한다. 화면 로그인으로는 쓸 수 없다.",
+        "operationId": "record_deposit_api_v1_market_paper_accounts__account_id__deposits_post",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepositIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Record Deposit Api V1 Market Paper Accounts  Account Id  Deposits Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/market/paper-accounts/{account_id}/equity": {
       "get": {
         "tags": [
@@ -2189,6 +2335,55 @@
                     "additionalProperties": true
                   },
                   "title": "Response Orders Api V1 Market Paper Accounts  Account Id  Orders Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/market/paper-accounts/{account_id}/selections": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "Paper Selections",
+        "description": "전 종목 규칙 계좌가 달마다 고른 종목과 피한 종목의 이후 수익률 비교.",
+        "operationId": "paper_selections_api_v1_market_paper_accounts__account_id__selections_get",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response Paper Selections Api V1 Market Paper Accounts  Account Id  Selections Get"
                 }
               }
             }
@@ -2303,6 +2498,7 @@
           "market"
         ],
         "summary": "News",
+        "description": "held=true면 모의 계좌가 보유했거나 매수를 기다리는 종목의 글만.",
         "operationId": "news_api_v1_market_news_get",
         "parameters": [
           {
@@ -2315,6 +2511,16 @@
               "minimum": 1,
               "default": 50,
               "title": "Limit"
+            }
+          },
+          {
+            "name": "held",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Held"
             }
           }
         ],
@@ -3334,6 +3540,40 @@
         ],
         "title": "DecisionTarget",
         "description": "투자 판단 업무의 대상. 답변이 형식 검증을 통과하면 이 계좌의 판단 제안이 된다."
+      },
+      "DepositIn": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "amount"
+        ],
+        "title": "DepositIn",
+        "description": "계좌에 더 넣은 금액."
       },
       "EmployeeOut": {
         "properties": {
@@ -5734,6 +5974,40 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WithdrawalIn": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "title": "WithdrawalIn",
+        "description": "실제로 출금한 금액. 비우면 출금 예정 금액 전부."
       }
     }
   }

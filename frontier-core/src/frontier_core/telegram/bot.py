@@ -11,7 +11,6 @@ import signal
 import sys
 from collections.abc import Awaitable, Callable
 from datetime import datetime, time, timezone
-from decimal import Decimal
 
 from telegram import BotCommand, BotCommandScopeChat, LinkPreviewOptions, Update
 from telegram.constants import ChatAction
@@ -24,6 +23,7 @@ from frontier_core.observability import JsonFormatter, configure_logging
 from frontier_core.telegram import alerts, messages
 from frontier_core.telegram.desk import EMPLOYEES, Desk, split_employee, split_participants
 from frontier_core.telegram.reader import CoreReader, CoreUnavailable
+from frontier_core.telegram.withdraw import Withdrawals
 
 logger = logging.getLogger("core.telegram")
 MENU = [BotCommand("task", "직원에게 업무 지시"), BotCommand("meeting", "직원 회의 열기"), BotCommand("results", "최근 업무·회의 결과"),
@@ -112,6 +112,7 @@ def build_application(token: str, user_id: int, reader: CoreReader, request: Bas
         return handler
 
     desk = Desk(reader)
+    withdrawals = Withdrawals(reader, desk)
 
     def key(update: Update) -> str:
         # 메시지 번호는 봇마다 1부터 시작하므로 시각을 함께 쓴다
@@ -119,6 +120,9 @@ def build_application(token: str, user_id: int, reader: CoreReader, request: Bas
         return f"telegram:{int(message.date.timestamp())}:{message.message_id}"
 
     async def chat(update: Update) -> str:
+        # 출금하겠다는 말은 직원에게 묻지 않고 계좌와 금액을 되묻는다
+        if (answer_text := await withdrawals.talk(update.effective_message.text, key(update))) is not None:
+            return answer_text
         employee_id, question = split_employee(update.effective_message.text)
         if employee_id:
             await desk.switch(employee_id)
@@ -151,22 +155,7 @@ def build_application(token: str, user_id: int, reader: CoreReader, request: Bas
         return f"회의를 시작합니다. 참석: {', '.join(EMPLOYEES[p] for p in participants)}\n끝나면 결론을 보내겠습니다."
 
     async def withdraw(update: Update) -> str:
-        """/withdraw 금액 [계좌 이름]: 그 금액은 매수에 쓰지 않고, 현금이 모자라면 보유 종목을 판다(모의 계좌, 가상 주문)."""
-        accounts = [a for a in await reader.get("/market/paper-accounts") if a.get("replay_clock") is None]
-        text = argument(update)
-        if not text:
-            return messages.reserves(accounts)
-        amount, name = messages.parse_amount(text)
-        if amount is None:
-            return f"금액을 먼저 써 주세요.\n{messages.WITHDRAW_USAGE}"
-        matched = [a for a in accounts if name.replace(" ", "") in a["name"].replace(" ", "")] if name else accounts
-        if len(matched) != 1:
-            names = "\n".join(f"• {a['name']}" for a in (matched or accounts)[:20])
-            return (f"어느 계좌인지 이름을 함께 써 주세요.\n{names}" if matched or not name
-                    else f"'{messages.clip(name, 40)}' 계좌를 찾지 못했습니다.\n{names}")
-        if amount > Decimal(matched[0]["equity"]):
-            return f"계좌 평가액({messages.money(matched[0]['equity'], matched[0]['currency'])})보다 큰 금액은 잡아 둘 수 없습니다."
-        return messages.reserve_result(await desk.reserve(matched[0]["id"], format(amount, "f"), "Telegram 요청"))
+        return await withdrawals.command(argument(update))
 
     def talk(make: Callable[[Update], Awaitable[str]]):
         async def handler(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:

@@ -42,7 +42,9 @@ def test_login_gives_read_only_access(client):
     assert client.get("/api/v1/status").status_code == 200
     for method, path in (("POST", "/api/v1/decisions"), ("POST", "/api/v1/policies"), ("PATCH", "/api/v1/schedules/x"),
                          # 출금 예정 금액은 화면 로그인으로 바꿀 수 없다 (Telegram 봇만)
-                         ("POST", "/api/v1/market/paper-accounts/00000000-0000-0000-0000-000000000001/reserve")):
+                         ("POST", "/api/v1/market/paper-accounts/00000000-0000-0000-0000-000000000001/reserve"),
+                         ("POST", "/api/v1/market/paper-accounts/00000000-0000-0000-0000-000000000001/withdrawals"),
+                         ("POST", "/api/v1/market/paper-accounts/00000000-0000-0000-0000-000000000001/deposits")):
         assert client.request(method, path, json={}).status_code == 403
     # 잘못된 토큰을 함께 보내면 쿠키로 대신 통과시키지 않는다
     assert client.get("/api/v1/status", headers={"Authorization": "Bearer bad"}).status_code == 401

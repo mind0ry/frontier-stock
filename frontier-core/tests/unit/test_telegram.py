@@ -11,7 +11,7 @@ from telegram import Update
 from telegram.error import NetworkError
 from telegram.request import BaseRequest
 
-from frontier_core.telegram import alerts, messages
+from frontier_core.telegram import alerts, messages, withdraw
 from frontier_core.telegram.bot import Notifier, RedactingFormatter, build_application, report_due
 from frontier_core.telegram.desk import DEFAULT_PARTICIPANTS, split_employee, split_participants
 from frontier_core.telegram.reader import CoreReader
@@ -437,14 +437,25 @@ def test_resting_month_is_explained():
     assert "현금으로 쉽니다" in text and "담을 종목이 없습니다" not in text
 
 
-def test_amounts_are_read_in_korean_units():
-    from decimal import Decimal
+@pytest.mark.parametrize(("text", "amount", "rest"), [
+    ("50만 전 종목 규칙", 500_000, "전 종목 규칙"), ("1억 5000만원", 150_000_000, ""), ("1억 5천만", 150_000_000, ""),
+    ("2천만원 모멘텀", 20_000_000, "모멘텀"), ("3백만", 3_000_000, ""), ("1.5억", 150_000_000, ""), ("1만5천원", 15_000, ""),
+    ("1,234,000원 모멘텀", 1_234_000, "모멘텀"), ("500000", 500_000, ""), ("0 모멘텀", 0, "모멘텀"),
+    ("전 종목 50만", None, "전 종목 50만"), ("3번 계좌", None, "3번 계좌"),
+])
+def test_amounts_are_read_in_korean_units(text, amount, rest):
+    assert withdraw.parse_amount(text) == (amount, rest)
 
-    assert messages.parse_amount("50만 전 종목 규칙") == (Decimal(500000), "전 종목 규칙")
-    assert messages.parse_amount("1억 5000만원") == (Decimal(150000000), "")
-    assert messages.parse_amount("1,234,000원 모멘텀") == (Decimal(1234000), "모멘텀")
-    assert messages.parse_amount("0") == (Decimal(0), "")
-    assert messages.parse_amount("전 종목 50만")[0] is None
+
+@pytest.mark.parametrize(("text", "amount"), [
+    ("50만원 출금할 거야", 500_000), ("1월에 모멘텀 계좌에서 2천만원 출금 예정", 20_000_000), ("다음 주에 300만원 뺄게", 3_000_000),
+    ("현금 1,500,000원 인출하려고", 1_500_000), ("출금 취소할게", 0), ("출금 안 할래", 0),
+    # 질문, 지난 일, 금액이 없거나 둘인 말은 출금 요청이 아니다
+    ("50만원 출금하면 어떻게 돼?", None), ("출금 50만원 가능할까", None), ("출금할 거야", None),
+    ("50만원이나 70만원 출금할 거야", None), ("삼성전자 50만원어치 분석해 줘", None), ("3종목 빼고 봐 줘", None), ("출금 취소되면 어떻게 돼?", None),
+])
+def test_spoken_withdrawal_is_told_apart_from_questions(text, amount):
+    assert withdraw.spoken_request(text) == amount
 
 
 def test_withdraw_reserves_cash_on_one_named_account():
@@ -458,7 +469,7 @@ def test_withdraw_reserves_cash_on_one_named_account():
     assert "찾지 못했습니다" in sent[3] and "보다 큰 금액" in sent[4]
     assert data["posts"] == [(f"/market/paper-accounts/{ACCOUNT['id']}/reserve", {"amount": "500000", "note": "Telegram 요청"})]
     assert "출금 예정 500,000원을 잡아 두었습니다" in sent[5] and "120,000원 모자랍니다" in sent[5]
-    assert "가상 주문 1건" in sent[5] and "SK하이닉스 3주" in sent[5] and "/withdraw 0" in sent[5]
+    assert "가상 주문 1건" in sent[5] and "SK하이닉스 3주" in sent[5] and "출금했어" in sent[5]
 
     done["account"] = {**ACCOUNT, "reserved_cash": "0", "reserve_shortfall": "0", "cash": "500000"}
     assert "풀었습니다" in talk("/withdraw 0 모멘텀", data)[0]
@@ -478,3 +489,118 @@ def test_reserved_cash_is_reported_and_alerted_when_ready():
     data["/market/paper-accounts"] = [{**waiting, "reserve_shortfall": "0"}, US]
     ticks(target, 3)
     assert len(sent) == 1 and "출금 준비 완료" in sent[0] and "500,000원 (현금으로 준비됨)" in sent[0]
+
+
+def _withdraw_data():
+    data = desk_data()
+    accounts = [{**ACCOUNT, "name": "전 종목 규칙", "cash": "100000"}, {**ACCOUNT, "id": "a2", "name": "전 종목 규칙 2", "cash": "9000000"}]
+    data["/market/paper-accounts"] = accounts
+    answer = data["POST"]
+
+    def post(path, body):
+        if not path.endswith("/reserve"):
+            return answer(path, body)
+        data["posts"].append((path, body))
+        return {"account": {**accounts[0], "reserved_cash": body["amount"], "reserve_shortfall": "0"}, "orders": []}
+    data["POST"] = post
+    return data
+
+
+def test_spoken_withdrawal_asks_before_doing_anything():
+    data = _withdraw_data()
+    sent = talk(["전 종목 규칙에서 50만원 출금할 거야", "네"], data)
+    assert "전 종목 규칙에서 500,000원을 출금 예정으로" in sent[0] and "400,000원 모자라" in sent[0] and "\"네\"" in sent[0]
+    assert data["posts"] == [("/market/paper-accounts/a1/reserve", {"amount": "500000", "note": "Telegram 요청"})]
+    assert "잡아 두었습니다" in sent[1]
+
+
+def test_spoken_withdrawal_asks_which_account_and_can_be_cancelled():
+    data = _withdraw_data()
+    sent = talk(["50만원 출금할 거야", "전 종목 규칙 2", "아니요", "네"], data)
+    assert "어느 계좌인가요" in sent[0] and "전 종목 규칙 2에서" in sent[1] and "팔지 않아도" in sent[1] and "바꾸지 않았습니다" in sent[2]
+    # 취소한 뒤의 "네"는 그냥 직원에게 한 말이다
+    assert not any(path.endswith("/reserve") for path, _ in data["posts"]) and "답변" in sent[3]
+
+
+def test_other_talk_drops_the_question_and_old_answers_expire():
+    data = _withdraw_data()
+    talk(["전 종목 규칙에서 50만원 출금할 거야", "삼성전자 어때?", "네"], data)
+    assert not any(path.endswith("/reserve") for path, _ in data["posts"])
+
+    now = [0.0]
+
+    async def late():
+        core = reader(data)
+        desk = withdraw.Withdrawals(core, withdraw.Desk(core), lambda: now[0])
+        assert "잡아 둘까요" in await desk.talk("전 종목 규칙에서 50만원 출금할 거야", "k")
+        now[0] = withdraw.CONFIRM_SECONDS + 1
+        return await desk.talk("네", "k")
+    assert asyncio.run(late()) is None
+
+
+def test_exact_account_name_wins_over_longer_names():
+    data = _withdraw_data()
+    talk("/withdraw 5만 전 종목 규칙", data)
+    assert data["posts"][0][0] == "/market/paper-accounts/a1/reserve"
+
+
+def test_cash_that_was_ready_from_the_start_is_not_alerted_again():
+    data = core_data()
+    target, sent = notifier(data)
+    ticks(target)
+    data["/market/paper-accounts"] = [{**ACCOUNT, "reserved_cash": "500000", "reserve_shortfall": "0"}]
+    ticks(target, 3)
+    assert sent == []
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("출금했어", (True, None)), ("50만원 출금 완료", (True, 500_000)), ("어제 모멘텀 계좌에서 2천만원 인출했어", (True, 20_000_000)),
+    ("출금했어?", (False, None)), ("출금했으면 어떻게 돼", (False, None)), ("출금할 거야", (False, None)), ("50만원이나 70만원 출금했어", (False, None)),
+])
+def test_finished_withdrawal_is_recognized(text, expected):
+    assert withdraw.spoken_done(text) == expected
+
+
+def test_finished_withdrawal_is_recorded_after_confirmation():
+    data = _withdraw_data()
+    data["/market/paper-accounts"][1].update(reserved_cash="500000", reserve_shortfall="0")
+    answer = {"amount": "500000", "account": {**ACCOUNT, "name": "전 종목 규칙 2", "equity": "9500000", "reserved_cash": "0"}}
+    calls = []
+    data["POST"] = lambda path, body: (data["posts"].append((path, body)), answer)[1]
+    sent = talk(["출금했어", "네"], data, calls=calls)
+    assert "전 종목 규칙 2에서 500,000원을 실제로 출금한 것으로" in sent[0] and "출금을 기록했습니다" in sent[1] and "9,500,000원" in sent[1]
+    assert data["posts"] == [("/market/paper-accounts/a2/withdrawals", {"amount": "500000", "note": "Telegram 기록"})]
+    assert [c.headers["Idempotency-Key"] for c in calls if c.method == "POST"] == ["telegram:1:2"]
+
+
+def test_finished_withdrawal_needs_amount_and_cash():
+    data = _withdraw_data()
+    assert "출금한 금액을 함께" in talk("출금했어", data)[0]
+    assert "현금(100,000원)보다 많아" in talk("전 종목 규칙에서 50만원 출금했어", {**data, "/market/paper-accounts": data["/market/paper-accounts"][:1]})[0]
+    assert "어느 계좌인가요" in talk("5만원 출금했어", data)[0] and data["posts"] == []
+
+
+def test_profit_and_report_do_not_count_withdrawal_as_loss():
+    account = {**ACCOUNT, "equity": "5432000", "withdrawn": "5000000"}
+    assert "+432,000원" in messages.accounts([account])
+    points = [{"date": "2026-12-22", "equity": "10000000", "withdrawn": "0"}, {"date": "2026-12-23", "equity": "5432000", "withdrawn": "5000000"}]
+    assert "+432,000원" in messages.report(datetime(2026, 12, 24, tzinfo=timezone.utc), [(account, points)], [])
+
+
+def test_currency_narrows_accounts_and_bare_yes_keeps_the_question():
+    data = _withdraw_data()
+    data["/market/paper-accounts"] = [*data["/market/paper-accounts"], {**US, "equity": "10000", "cash": "10000"}]
+    sent = talk(["5만원 출금할 거야", "네", "전 종목 규칙", "네"], data)
+    assert "어느 계좌인가요" in sent[0] and US["name"] not in sent[0] and "계좌 이름을 그대로" in sent[1]
+    assert "전 종목 규칙에서 50,000원" in sent[2] and data["posts"][0][0] == "/market/paper-accounts/a1/reserve"
+    assert f"{US['name']}에서 $500.00" in talk("500달러 출금할 거야", data)[0]
+
+
+def test_deposit_is_recorded_after_confirmation():
+    data = _withdraw_data()
+    answer = {"amount": "500000", "account": {**ACCOUNT, "name": "전 종목 규칙", "equity": "10500000"}}
+    data["POST"] = lambda path, body: (data["posts"].append((path, body)), answer)[1]
+    sent = talk(["입금했어", "50만원 입금했어", "전 종목 규칙", "네", "50만원 입금하면 어떻게 돼?"], data)
+    assert "금액을 함께" in sent[0] and "어느 계좌인가요" in sent[1] and "500,000원을 더 넣은 것으로" in sent[2]
+    assert "입금을 기록했습니다" in sent[3] and "10,500,000원" in sent[3]
+    assert data["posts"][0] == ("/market/paper-accounts/a1/deposits", {"amount": "500000", "note": "Telegram 기록"})

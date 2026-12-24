@@ -26,7 +26,7 @@ AI 직원 및 업무 조정. 직원 5명·대화·업무 큐·worker·정기 일
 
 worker: `python -m frontier_core.worker` (compose의 `worker`/`core-worker` 서비스).
 
-Telegram 봇: `python -m frontier_core.telegram.bot` (통합 Compose의 `core-telegram`, 선택 프로필 `telegram`). 허용된 사용자 한 명에게만 답한다. 조회(`/status`, `/accounts`, `/holdings`, `/decisions`, `/report`, `/results`)와 질문·업무 지시·회의 요청, 모의 계좌의 출금 예정 금액(`/withdraw`)만 하며 주문·승인 요청은 없다. 설정은 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USER_ID`, `TELEGRAM_REPORT_TIME`, `CORE_URL`, `API_TOKEN`.
+Telegram 봇: `python -m frontier_core.telegram.bot` (통합 Compose의 `core-telegram`, 선택 프로필 `telegram`). 허용된 사용자 한 명에게만 답한다. 조회(`/status`, `/accounts`, `/holdings`, `/decisions`, `/report`, `/results`)와 질문·업무 지시·회의 요청, 모의 계좌의 출금 예정 금액과 입출금 기록(`/withdraw` 또는 평소 말투, 말투는 되물은 뒤 실행)만 하며 주문·승인 요청은 없다. 설정은 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USER_ID`, `TELEGRAM_REPORT_TIME`, `CORE_URL`, `API_TOKEN`.
 
 ### AI 포함 재생 비교
 

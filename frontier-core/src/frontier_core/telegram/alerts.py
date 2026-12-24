@@ -35,7 +35,7 @@ SOURCES = {
     "jobs": ("/market/jobs", {"limit": 100}),
     "accounts": ("/market/paper-accounts", {}),
     "data": ("/market/data-status", {}),
-    "news": ("/market/news", {"limit": 100}),
+    "news": ("/market/news", {"limit": 100, "held": "true"}),
 }
 # 이보다 오래된 공시는 알리지 않는다 (종목을 새로 담았을 때 지난 공시가 몰려오지 않게)
 NEWS_AGE = timedelta(hours=24)
@@ -50,6 +50,8 @@ class State:
     stale: frozenset[str] = frozenset()
     # 목록 이름 → 이미 본 항목. 아직 한 번도 읽지 못한 목록은 없다
     seen: dict[str, frozenset[str]] = field(default_factory=dict)
+    # 출금 예정 금액보다 현금이 모자란 계좌와 금액
+    short: frozenset[str] = frozenset()
 
 
 async def collect(reader: CoreReader) -> dict[str, Any]:
@@ -79,11 +81,6 @@ def _events(snapshot: dict[str, Any]) -> dict[str, dict[str, str]]:
         # 전 종목 규칙 계좌가 종목을 바꾼 날마다 한 번
         result["accounts"] = {f"{a['id']}:{a['strategy_state']['trade_date']}": rebalance(a) for a in snapshot["accounts"]
                               if (a.get("strategy_state") or {}).get("trade_date")}
-    if "accounts" in snapshot:
-        # 출금 예정 금액이 현금으로 모두 준비됐을 때 (금액이 바뀌면 다시 알린다)
-        result["reserve"] = {
-            f"{a['id']}:{a['reserved_cash']}": f"💰 출금 준비 완료 - {reserve_line(a)}\n출금한 뒤 /withdraw 0 으로 풀어 주세요."
-            for a in reserved(snapshot["accounts"]) if Decimal(a.get("reserve_shortfall") or 0) <= 0}
     if "news" in snapshot and "accounts" in snapshot:
         names, since = held_names(snapshot["accounts"]), datetime.now(timezone.utc) - NEWS_AGE
         result["news"] = {
@@ -131,6 +128,14 @@ def compare(state: State, snapshot: dict[str, Any]) -> tuple[list[str], State]:
         lines += [f"✅ {data_name(r)}가 다시 최신입니다 ({r['last_trade_date']}까지)." for key, r in fresh.items() if key in stale]
         stale = frozenset(late)
 
+    short = state.short
+    if "accounts" in snapshot:
+        # 모자랐던 현금이 모두 마련됐을 때 알린다. 처음부터 충분했으면 요청할 때 이미 답했다
+        kept = {f"{a['id']}:{a['reserved_cash']}": a for a in reserved(snapshot["accounts"])}
+        short = frozenset(key for key, a in kept.items() if Decimal(a.get("reserve_shortfall") or 0) > 0)
+        lines += [f"💰 출금 준비 완료 - {reserve_line(a)}\n실제로 출금한 뒤 \"출금했어\"라고 보내 주세요."
+                  for key, a in kept.items() if key in state.short and key not in short]
+
     seen = dict(state.seen)
     for name, items in _events(snapshot).items():
         if name in seen:
@@ -138,4 +143,4 @@ def compare(state: State, snapshot: dict[str, Any]) -> tuple[list[str], State]:
         seen[name] = frozenset(items)
     if len(lines) > MAX_LINES:
         lines = lines[:MAX_LINES] + [f"외 {len(lines) - MAX_LINES}건"]
-    return lines, State(failures, kill_switch, blocked, stale, seen)
+    return lines, State(failures, kill_switch, blocked, stale, seen, short)

@@ -63,6 +63,18 @@ class AnalyticsClient:
         """모의 계좌의 출금 예정 금액을 정한다(0이면 해제). 반환: 계좌와 현금을 마련하려고 낸 가상 매도 주문."""
         return await self._call("PUT", f"/api/v1/paper/accounts/{account_id}/reserve", request_id, json={"amount": amount, "note": note})
 
+    async def withdraw(self, account_id: str, amount: str | None, note: str | None, key: str | None,
+                       request_id: str | None = None) -> dict[str, Any]:
+        """CEO가 실제로 출금한 금액을 모의 계좌의 현금에서 뺀다. amount가 없으면 출금 예정 금액 전부."""
+        return await self._call("POST", f"/api/v1/paper/accounts/{account_id}/withdrawals", request_id,
+                                json={"amount": amount, "note": note}, headers={"Idempotency-Key": key} if key else {})
+
+    async def deposit(self, account_id: str, amount: str, note: str | None, key: str | None,
+                      request_id: str | None = None) -> dict[str, Any]:
+        """CEO가 더 넣은 돈을 모의 계좌의 현금에 더한다."""
+        return await self._call("POST", f"/api/v1/paper/accounts/{account_id}/deposits", request_id,
+                                json={"amount": amount, "note": note}, headers={"Idempotency-Key": key} if key else {})
+
     async def is_ready(self) -> bool:
         """서비스와 그 DB가 정상인지. 화면 표시용이라 재시도하지 않는다."""
         try:
