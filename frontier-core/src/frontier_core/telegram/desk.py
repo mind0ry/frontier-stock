@@ -1,6 +1,7 @@
-"""Telegram에서 직원에게 말을 거는 통로: 질문, 업무 지시, 회의 요청 세 가지만 core에 보낸다.
+"""Telegram에서 core에 보내는 요청: 질문, 업무 지시, 회의 요청, 모의 계좌의 출금 예정 금액 네 가지만 있다.
 
 core 토큰은 모든 API를 쓸 수 있으므로 여기서 범위를 좁힌다. 투자 판단의 승인·실행, 정책, 주문 기능은 두지 않는다.
+출금 예정 금액은 사용자 지시(2026-12-24)로 넣었다. 모의 계좌에만 적용되고 가상 매도 주문만 만든다.
 """
 
 import re
@@ -107,6 +108,10 @@ class Desk:
         title = " ".join(instruction.split())[:80]
         return await self._post("/tasks", {"employee_id": employee_id, "kind": "directive", "title": title, "instruction": instruction,
                                            "priority": 7, "dedupe_key": key})
+
+    async def reserve(self, account_id: str, amount: str, note: str | None = None) -> dict[str, Any]:
+        """모의 계좌의 출금 예정 금액을 정한다(0이면 해제)."""
+        return await self._post(f"/market/paper-accounts/{account_id}/reserve", {"amount": amount, "note": note}, timeout=60)
 
     async def meet(self, participants: list[str], topic: str) -> dict[str, Any]:
         return await self._post("/meetings", {"topic": topic, "participants": participants, "background": True})

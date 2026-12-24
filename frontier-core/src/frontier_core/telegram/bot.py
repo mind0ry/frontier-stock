@@ -11,6 +11,7 @@ import signal
 import sys
 from collections.abc import Awaitable, Callable
 from datetime import datetime, time, timezone
+from decimal import Decimal
 
 from telegram import BotCommand, BotCommandScopeChat, LinkPreviewOptions, Update
 from telegram.constants import ChatAction
@@ -27,7 +28,7 @@ from frontier_core.telegram.reader import CoreReader, CoreUnavailable
 logger = logging.getLogger("core.telegram")
 MENU = [BotCommand("task", "직원에게 업무 지시"), BotCommand("meeting", "직원 회의 열기"), BotCommand("results", "최근 업무·회의 결과"),
         BotCommand("new", "새 대화 시작"), BotCommand("status", "시스템 상태"), BotCommand("accounts", "모의투자 수익"),
-        BotCommand("holdings", "보유 종목"),
+        BotCommand("holdings", "보유 종목"), BotCommand("withdraw", "출금 예정 금액"),
         BotCommand("decisions", "최근 투자 판단"), BotCommand("report", "오늘 요약")]
 # 텔레그램이 "입력 중" 표시를 지우는 5초보다 짧게
 TYPING_SECONDS = 4
@@ -45,7 +46,14 @@ class RedactingFormatter(JsonFormatter):
 
 
 async def status_text(reader: CoreReader) -> str:
-    return messages.status(await reader.get("/system"), await reader.get("/market/execution", limit=1))
+    async def optional(path: str) -> list[dict] | None:
+        try:
+            return await reader.get(path)
+        except CoreUnavailable:  # 분석 서비스가 멈춰도 나머지 상태는 보여 준다
+            return None
+
+    return messages.status(await reader.get("/system"), await reader.get("/market/execution", limit=1),
+                           await optional("/market/data-status"), await optional("/market/job-schedules"))
 
 
 async def holdings_text(reader: CoreReader) -> str:
@@ -142,6 +150,24 @@ def build_application(token: str, user_id: int, reader: CoreReader, request: Bas
         await desk.meet(participants, topic)
         return f"회의를 시작합니다. 참석: {', '.join(EMPLOYEES[p] for p in participants)}\n끝나면 결론을 보내겠습니다."
 
+    async def withdraw(update: Update) -> str:
+        """/withdraw 금액 [계좌 이름]: 그 금액은 매수에 쓰지 않고, 현금이 모자라면 보유 종목을 판다(모의 계좌, 가상 주문)."""
+        accounts = [a for a in await reader.get("/market/paper-accounts") if a.get("replay_clock") is None]
+        text = argument(update)
+        if not text:
+            return messages.reserves(accounts)
+        amount, name = messages.parse_amount(text)
+        if amount is None:
+            return f"금액을 먼저 써 주세요.\n{messages.WITHDRAW_USAGE}"
+        matched = [a for a in accounts if name.replace(" ", "") in a["name"].replace(" ", "")] if name else accounts
+        if len(matched) != 1:
+            names = "\n".join(f"• {a['name']}" for a in (matched or accounts)[:20])
+            return (f"어느 계좌인지 이름을 함께 써 주세요.\n{names}" if matched or not name
+                    else f"'{messages.clip(name, 40)}' 계좌를 찾지 못했습니다.\n{names}")
+        if amount > Decimal(matched[0]["equity"]):
+            return f"계좌 평가액({messages.money(matched[0]['equity'], matched[0]['currency'])})보다 큰 금액은 잡아 둘 수 없습니다."
+        return messages.reserve_result(await desk.reserve(matched[0]["id"], format(amount, "f"), "Telegram 요청"))
+
     def talk(make: Callable[[Update], Awaitable[str]]):
         async def handler(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
             typing = asyncio.create_task(_typing(update))
@@ -163,7 +189,7 @@ def build_application(token: str, user_id: int, reader: CoreReader, request: Bas
                        "decisions": decisions_text, "report": report_text,
                        "results": results_text}.items():
         app.add_handler(CommandHandler(name, answer(make), filters=allowed))
-    for name, make in {"task": order, "meeting": meet, "new": new}.items():
+    for name, make in {"task": order, "meeting": meet, "new": new, "withdraw": withdraw}.items():
         app.add_handler(CommandHandler(name, talk(make), filters=allowed))
     # 답변을 기다리는 동안에도 다른 명령에 답할 수 있게 기다리지 않는다
     app.add_handler(MessageHandler(allowed & filters.TEXT & ~filters.COMMAND, talk(chat), block=False))

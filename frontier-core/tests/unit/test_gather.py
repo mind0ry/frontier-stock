@@ -101,3 +101,10 @@ def test_account_lines_use_names_and_explain_selection():
     assert selection_line(ACCOUNT) is None
     assert "삼성전자(XKRX:005930) 100주" in position_line(ACCOUNT, {**ACCOUNT["positions"][0], "name": "삼성전자"})
     assert "XKRX:005930 매수" in order_line(ACCOUNT, ORDER)
+
+
+def test_account_line_tells_reserved_cash():
+    from frontier_core.context.account_context import account_line
+
+    assert "출금 예정 500,000" in account_line({**ACCOUNT, "reserved_cash": "500000"}) and "매수에 쓰지 않음" in account_line({**ACCOUNT, "reserved_cash": "500000"})
+    assert "출금 예정" not in account_line({**ACCOUNT, "reserved_cash": "0"}) and "출금 예정" not in account_line(ACCOUNT)

@@ -5,9 +5,23 @@
 """
 
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any
 
-from frontier_core.telegram.messages import SERVICES, clip, decision_line, rebalance
+from frontier_core.telegram.messages import (
+    SERVICES,
+    STALE_SESSIONS,
+    clip,
+    data_line,
+    data_name,
+    decision_line,
+    disclosure,
+    held_names,
+    rebalance,
+    reserve_line,
+    reserved,
+)
 from frontier_core.telegram.reader import CoreReader, CoreUnavailable
 
 # 연속으로 이만큼 실패해야 중단으로 본다 (재시작 중의 짧은 끊김 제외)
@@ -20,7 +34,11 @@ SOURCES = {
     "tasks": ("/tasks", {"status": "failed", "limit": 100}),
     "jobs": ("/market/jobs", {"limit": 100}),
     "accounts": ("/market/paper-accounts", {}),
+    "data": ("/market/data-status", {}),
+    "news": ("/market/news", {"limit": 100}),
 }
+# 이보다 오래된 공시는 알리지 않는다 (종목을 새로 담았을 때 지난 공시가 몰려오지 않게)
+NEWS_AGE = timedelta(hours=24)
 
 
 @dataclass(frozen=True)
@@ -28,6 +46,8 @@ class State:
     failures: dict[str, int] = field(default_factory=dict)
     kill_switch: bool = False
     blocked: frozenset[str] = frozenset()
+    # 시세가 밀린 출처 (켤 때 이미 밀려 있어도 알린다)
+    stale: frozenset[str] = frozenset()
     # 목록 이름 → 이미 본 항목. 아직 한 번도 읽지 못한 목록은 없다
     seen: dict[str, frozenset[str]] = field(default_factory=dict)
 
@@ -59,6 +79,18 @@ def _events(snapshot: dict[str, Any]) -> dict[str, dict[str, str]]:
         # 전 종목 규칙 계좌가 종목을 바꾼 날마다 한 번
         result["accounts"] = {f"{a['id']}:{a['strategy_state']['trade_date']}": rebalance(a) for a in snapshot["accounts"]
                               if (a.get("strategy_state") or {}).get("trade_date")}
+    if "accounts" in snapshot:
+        # 출금 예정 금액이 현금으로 모두 준비됐을 때 (금액이 바뀌면 다시 알린다)
+        result["reserve"] = {
+            f"{a['id']}:{a['reserved_cash']}": f"💰 출금 준비 완료 - {reserve_line(a)}\n출금한 뒤 /withdraw 0 으로 풀어 주세요."
+            for a in reserved(snapshot["accounts"]) if Decimal(a.get("reserve_shortfall") or 0) <= 0}
+    if "news" in snapshot and "accounts" in snapshot:
+        names, since = held_names(snapshot["accounts"]), datetime.now(timezone.utc) - NEWS_AGE
+        result["news"] = {
+            n["id"]: disclosure(n, names) for n in snapshot["news"]
+            if n["kind"] == "disclosure" and n["category"] and names.keys() & set(n["instrument_ids"])
+            and datetime.fromisoformat(n["available_at"]) >= since
+        }
     if "jobs" in snapshot:
         result["jobs"] = {j["id"]: f"⚠️ 수집·분석 실패: {j['kind']} ({clip(j['error'] or '이유 없음', 150)})"
                           for j in snapshot["jobs"] if j["status"] == "failed"}
@@ -91,6 +123,14 @@ def compare(state: State, snapshot: dict[str, Any]) -> tuple[list[str], State]:
                   for key, a in stopped.items() if key not in state.blocked]
         blocked = frozenset(stopped)
 
+    stale = state.stale
+    if "data" in snapshot:
+        late = {f"{r['source']}:{r['currency']}": r for r in snapshot["data"] if r["missing_sessions"] >= STALE_SESSIONS}
+        lines += [f"{data_line(r)}. 수집 일정과 컴퓨터가 켜져 있는지 확인하세요." for key, r in late.items() if key not in stale]
+        fresh = {f"{r['source']}:{r['currency']}": r for r in snapshot["data"] if r["missing_sessions"] < STALE_SESSIONS}
+        lines += [f"✅ {data_name(r)}가 다시 최신입니다 ({r['last_trade_date']}까지)." for key, r in fresh.items() if key in stale]
+        stale = frozenset(late)
+
     seen = dict(state.seen)
     for name, items in _events(snapshot).items():
         if name in seen:
@@ -98,4 +138,4 @@ def compare(state: State, snapshot: dict[str, Any]) -> tuple[list[str], State]:
         seen[name] = frozenset(items)
     if len(lines) > MAX_LINES:
         lines = lines[:MAX_LINES] + [f"외 {len(lines) - MAX_LINES}건"]
-    return lines, State(failures, kill_switch, blocked, seen)
+    return lines, State(failures, kill_switch, blocked, stale, seen)

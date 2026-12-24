@@ -1,5 +1,6 @@
 """Telegram 메시지 문구: core 조회 결과를 짧은 한국어 문장으로 바꾼다. 외부에서 온 글이 섞이므로 서식 없는 글자로만 보낸다."""
 
+import re
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -10,6 +11,11 @@ KST = ZoneInfo("Asia/Seoul")
 MAX_LENGTH = 4000
 MARKETS = {"KRW": "국내", "USD": "미국"}
 SERVICES = {"core": "업무·판단", "analytics": "분석·수집", "memory": "기억"}
+DATA_SOURCES = {"data_go_kr": "국내 전 종목 시세", "kis": "KIS 시세", "fixture-synthetic": "합성 시세"}
+CATEGORIES = {"earnings": "실적", "risk": "위험", "capital": "자본", "contract": "계약", "structure": "합병·분할·지분",
+              "management": "경영진",              "dividend": "배당", "legal": "소송", "inquiry": "조회공시"}
+# 시세가 이만큼의 거래일 넘게 밀리면 알린다 (정기 수집 전 몇 시간은 1일이 밀려 보인다)
+STALE_SESSIONS = 2
 ACTIONS = {"BUY": "매수", "ADD": "추가 매수", "HOLD": "보유", "SELL": "매도", "WAIT": "관망"}
 STATUSES = {
     "proposed": "검토 대기", "approved": "승인", "rejected": "거절", "submitted": "주문 진행 중", "shadowed": "검증만 함",
@@ -33,6 +39,7 @@ HELP = """Frontier Stock 봇입니다. 주문, 투자 판단 승인, 설정 변�
 /status 시스템 상태
 /accounts 모의투자 수익
 /holdings 보유 종목과 이번에 고른 종목
+/withdraw 금액 [계좌 이름] — 출금 예정 금액 잡아 두기 (0이면 해제)
 /decisions 최근 투자 판단
 /report 오늘 요약"""
 
@@ -107,7 +114,92 @@ def when(value: str) -> str:
     return datetime.fromisoformat(value).astimezone(KST).strftime("%m-%d %H:%M")
 
 
-def status(system: dict[str, Any], execution: dict[str, Any]) -> str:
+_UNITS = {"억": 100_000_000, "만": 10_000, "천": 1_000, "": 1}
+_AMOUNT = re.compile(r"\s*((?:\d[\d,.]*\s*(?:억|만|천)?\s*)+)(?:원|달러)?\s*(.*)$", re.S)
+WITHDRAW_USAGE = "예) /withdraw 50만 전 종목 규칙\n   /withdraw 0 전 종목 규칙 (해제)\n   /withdraw (지금 잡아 둔 금액 보기)"
+
+
+def parse_amount(text: str) -> tuple[Decimal | None, str]:
+    """"1억 5000만 계좌 이름" → (150000000, "계좌 이름"). 금액으로 시작하지 않으면 (None, 원문)."""
+    match = _AMOUNT.match(text)
+    if not match:
+        return None, text.strip()
+    try:
+        parts = re.findall(r"(\d[\d,.]*)\s*(억|만|천)?", match[1])
+        total = sum((Decimal(number.replace(",", "")) * _UNITS[unit] for number, unit in parts), Decimal(0))
+    except ArithmeticError:
+        return None, text.strip()
+    return total, match[2].strip()
+
+
+def reserve_line(a: dict[str, Any]) -> str:
+    """계좌의 출금 예정 금액과 준비 상태 한 줄."""
+    shortfall = Decimal(a.get("reserve_shortfall") or 0)
+    ready = "현금으로 준비됨" if shortfall <= 0 else f"현금 {money(shortfall, a['currency'])} 모자람(매도 진행 중)"
+    note = f" · {clip(a['reserve_note'], 60)}" if a.get("reserve_note") else ""
+    return f"{_name(a)}: {money(a['reserved_cash'], a['currency'])} ({ready}){note}"
+
+
+def reserved(accounts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [a for a in accounts if Decimal(a.get("reserved_cash") or 0) > 0]
+
+
+def reserves(accounts: list[dict[str, Any]]) -> str:
+    kept = reserved(accounts)
+    if not kept:
+        return f"[출금 예정]\n잡아 둔 금액이 없습니다.\n{WITHDRAW_USAGE}"
+    return "\n".join(["[출금 예정] 이 금액은 매수에 쓰지 않습니다", *(f"• {reserve_line(a)}" for a in kept)])
+
+
+def reserve_result(result: dict[str, Any]) -> str:
+    """출금 예정 금액을 정한 결과."""
+    a, orders = result["account"], [o for o in result["orders"] if o["status"] != "rejected"]
+    if Decimal(a["reserved_cash"]) <= 0:
+        return f"{_name(a)}: 출금 예정 금액을 풀었습니다. 현금을 다시 매수에 쓸 수 있습니다."
+    text = f"💰 {_name(a)}: 출금 예정 {money(a['reserved_cash'], a['currency'])}을 잡아 두었습니다. 이 금액은 매수에 쓰지 않습니다."
+    shortfall = Decimal(a.get("reserve_shortfall") or 0)
+    if shortfall <= 0:
+        return text + f"\n현금 {money(a['cash'], a['currency'])}이 있어 바로 준비됐습니다."
+    text += f"\n현금이 {money(shortfall, a['currency'])} 모자랍니다."
+    if orders:
+        names = ", ".join(f"{o.get('name') or o['instrument_id']} {o['quantity']:,}주" for o in orders[:10])
+        text += (f"\n보유 종목을 비중대로 조금씩 파는 가상 주문 {len(orders)}건을 냈습니다(다음 장 시가 체결): {clip(names, 400)}"
+                 "\n준비되면 알려 드리겠습니다.")
+    else:
+        text += "\n지금은 팔 수 있는 종목이 없습니다. 다음 시세가 들어오면 다시 시도합니다."
+    return text + "\n실제 출금은 직접 하셔야 하고, 출금한 뒤에는 /withdraw 0 으로 풀어 주세요."
+
+
+def held_names(accounts: list[dict[str, Any]]) -> dict[str, str]:
+    """모의 계좌가 보유했거나 이번에 담기로 한 종목 ID → 이름."""
+    names: dict[str, str] = {}
+    for a in accounts:
+        for item in [*a.get("positions", []), *(a.get("strategy_state") or {}).get("picked", [])]:
+            names[item["instrument_id"]] = item.get("name") or item["instrument_id"]
+    return names
+
+
+def disclosure(item: dict[str, Any], names: dict[str, str]) -> str:
+    """보유 종목에 나온 중요 공시 알림."""
+    stocks = ", ".join(names[i] for i in item["instrument_ids"] if i in names)
+    kind = CATEGORIES.get(item["category"], item["category"])
+    return f"📢 보유 종목 공시 ({kind}): {stocks}\n{clip(item['title'], 200)}\n{item['url']}"
+
+
+def data_name(row: dict[str, Any]) -> str:
+    return f"{DATA_SOURCES.get(row['source'], row['source'])}({MARKETS.get(row['currency'], row['currency'])})"
+
+
+def data_line(row: dict[str, Any]) -> str:
+    """시세가 어디까지 들어왔는지 한 줄."""
+    last = row["last_trade_date"] or "없음"
+    if row["missing_sessions"] >= STALE_SESSIONS:
+        return f"⚠️ {data_name(row)}: {last}까지, 거래일 {row['missing_sessions']}일 밀림"
+    return f"{data_name(row)}: {last}까지"
+
+
+def status(system: dict[str, Any], execution: dict[str, Any], data: list[dict[str, Any]] | None = None,
+           schedules: list[dict[str, Any]] | None = None) -> str:
     lines = ["[시스템 상태]"]
     lines += [f"{'✅' if ok else '❌'} {SERVICES.get(name, name)}" for name, ok in system["services"].items()]
     if system["services"].get("core"):
@@ -116,6 +208,10 @@ def status(system: dict[str, Any], execution: dict[str, Any]) -> str:
     if system["ai_provider"] == "mock":
         lines.append("AI: 미연결 (답변과 판단은 시험용)")
     lines.append(f"실제 주문: {'켜짐' if system['live_trading'] else '꺼짐'}")
+    lines += [data_line(row) for row in data or []]
+    if schedules is not None:
+        on = sum(s["enabled"] for s in schedules)
+        lines.append(f"자동 수집 일정: 켜짐 {on}개, 꺼짐 {len(schedules) - on}개" if on else "⚠️ 자동 수집 일정이 모두 꺼져 있습니다")
     if not execution["available"]:
         lines.append("모의 주문 서비스: 꺼짐")
     elif (execution["kill_switch"] or {}).get("engaged"):
@@ -137,6 +233,8 @@ def accounts(items: list[dict[str, Any]]) -> str:
             profit = Decimal(a["equity"]) - Decimal(a["initial_cash"])
             held = f"  보유 {len(a['positions'])}종목" if a.get("positions") else ""
             lines += [f"• {_name(a)}", f"  {money(a['equity'], currency)}  {money(profit, currency, True)} ({percent(a['return'])}){held}"]
+            if Decimal(a.get("reserved_cash") or 0) > 0:
+                lines.append(f"  출금 예정 {money(a['reserved_cash'], currency)}")
     return "\n".join(lines)
 
 
@@ -147,7 +245,10 @@ def rebalance(account: dict[str, Any]) -> str:
     labels, counts = state.get("labels", {}), state.get("avoided", {})
     avoided = ", ".join(f"{labels.get(key, key)} {n}" for key, n in counts.items() if n)
     text = f"🔁 {_name(account)}: {state['trade_date']} 시세로 종목을 다시 골랐습니다 (가상 주문, 다음 장 시가 체결)."
-    text += f"\n담을 종목 {len(picked)}개: {clip(', '.join(picked), 300)}" if picked else "\n담을 종목이 없습니다."
+    if state.get("resting"):
+        text += "\n시장이 하락 추세라 이번 달은 새로 담지 않고 현금으로 쉽니다."
+    else:
+        text += f"\n담을 종목 {len(picked)}개: {clip(', '.join(picked), 300)}" if picked else "\n담을 종목이 없습니다."
     if state.get("excluded"):
         text += f"\n피한 종목 {len(state['excluded'])}개" + (f" ({avoided})" if avoided else "")
     if state.get("unaffordable"):
@@ -180,7 +281,8 @@ def holdings(items: list[dict[str, Any]]) -> str:
 def decision_line(d: dict[str, Any]) -> str:
     quantity = f" {d['quantity']:,}주" if d["quantity"] else ""
     synthetic = " (합성 데이터)" if ((d["context_snapshot"] or {}).get("data") or {}).get("synthetic") else ""
-    return f"{d['instrument_id']} {ACTIONS.get(d['action'], d['action'])}{quantity} · {STATUSES.get(d['status'], d['status'])}{synthetic}"
+    name = ((d.get("context_snapshot") or {}).get("data") or {}).get("name") or d["instrument_id"]
+    return f"{name} {ACTIONS.get(d['action'], d['action'])}{quantity} · {STATUSES.get(d['status'], d['status'])}{synthetic}"
 
 
 def decisions(items: list[dict[str, Any]]) -> str:
@@ -208,6 +310,8 @@ def report(day: datetime, histories: list[tuple[dict[str, Any], list[dict[str, A
             lines.append(line)
     if not histories:
         lines.append("계좌 없음")
+    if kept := reserved([account for account, _ in histories]):
+        lines += ["", "출금 예정 (매수에 쓰지 않는 금액)", *(f"• {reserve_line(a)}" for a in kept)]
     made = [d for d in items if d["as_of"] is None and datetime.fromisoformat(d["created_at"]).astimezone(KST).date() == today]
     lines += ["", f"오늘 투자 판단 {len(made)}건"] + [f"• {decision_line(d)}" for d in made[:5]]
     return "\n".join(lines)

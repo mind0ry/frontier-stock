@@ -2045,6 +2045,62 @@
         }
       }
     },
+    "/api/v1/market/paper-accounts/{account_id}/reserve": {
+      "post": {
+        "tags": [
+          "market"
+        ],
+        "summary": "Reserve Cash",
+        "description": "모의 계좌의 출금 예정 금액을 정한다. 그 금액은 매수에 쓰지 않고, 현금이 모자라면 보유 종목을 파는 가상 주문이 나간다.\n\n화면 로그인은 조회만 할 수 있어 이 주소를 쓸 수 없다. Telegram 봇(서비스 토큰)이 CEO의 요청을 전달할 때 쓴다.",
+        "operationId": "reserve_cash_api_v1_market_paper_accounts__account_id__reserve_post",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Reserve Cash Api V1 Market Paper Accounts  Account Id  Reserve Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/market/paper-accounts/{account_id}/equity": {
       "get": {
         "tags": [
@@ -2334,6 +2390,60 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/market/job-schedules": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "Job Schedules",
+        "description": "자동 수집·분석 일정 목록 (켜짐 여부, 다음·마지막 실행 시각).",
+        "operationId": "job_schedules_api_v1_market_job_schedules_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array",
+                  "title": "Response Job Schedules Api V1 Market Job Schedules Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/market/data-status": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "Data Status",
+        "description": "출처별 시세가 어디까지 들어왔는지. 합성 자료는 허용한 환경에서만 보여 준다.",
+        "operationId": "data_status_api_v1_market_data_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array",
+                  "title": "Response Data Status Api V1 Market Data Status Get"
                 }
               }
             }
@@ -4824,6 +4934,40 @@
           "finished_at"
         ],
         "title": "ReplayComparisonOut"
+      },
+      "ReserveIn": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "amount"
+        ],
+        "title": "ReserveIn",
+        "description": "출금 예정 금액. 0이면 해제한다."
       },
       "ReviewerSummary": {
         "properties": {

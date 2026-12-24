@@ -19,12 +19,15 @@ MAX_ROWS = 10
 
 
 def account_line(a: dict[str, Any]) -> str:
+    # 출금 예정 금액은 매수에 쓰지 않는 현금이다
+    kept = a.get("reserved_cash")
+    reserve = f", 출금 예정 {money(kept, a['currency'])}(매수에 쓰지 않음)" if kept and float(kept) > 0 else ""
     return (
         f"[모의계좌] {a['name'][:60]} ({'국내' if a['currency'] == 'KRW' else '미국'}, "
         f"전략: {STRATEGIES.get(a.get('strategy') or '', a.get('strategy') or '없음')}) "
         f"시작 자본 {money(a['initial_cash'], a['currency'])}, 평가액 {money(a['equity'], a['currency'])}, "
         f"현금 {money(a['cash'], a['currency'])}, 수익률 {percent(a['return'])}"
-        f"{' (합성 데이터)' if a['allow_synthetic'] else ''}"
+        f"{reserve}{' (합성 데이터)' if a['allow_synthetic'] else ''}"
     )
 
 
@@ -38,6 +41,8 @@ def selection_line(a: dict[str, Any]) -> str | None:
     state = a.get("strategy_state") or {}
     if not state.get("trade_date"):
         return None
+    if state.get("resting"):
+        return f"[종목 선정] {a['name'][:60]}: {state['trade_date']} 시세 기준으로 시장이 하락 추세라 새로 담지 않고 현금으로 쉬고 있다."
     labels = state.get("labels", {})
     skipped = [f"{_stock(e)}: {'·'.join(labels.get(r, r) for r in e['reasons'])}" for e in state.get("excluded", [])[:MAX_ROWS]]
     return (

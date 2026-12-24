@@ -8,10 +8,11 @@ import asyncio
 import logging
 import uuid
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from frontier_core.api.deps import RequestIdDep, SessionDep, SettingsDep
@@ -19,7 +20,7 @@ from frontier_core.clients.analytics import AnalyticsClientError
 from frontier_core.clients.execution import ExecutionClientError
 from frontier_core.db import session_factory
 from frontier_core.evaluation.usage import by_account
-from frontier_core.errors import NotFound, UpstreamError, to_http
+from frontier_core.errors import DomainError, NotFound, UpstreamError, to_http
 from frontier_core.tasks.models import Task
 
 logger = logging.getLogger(__name__)
@@ -55,6 +56,29 @@ async def _fetch(request: Request, request_id: str, path: str, **params: Any) ->
 @router.get("/market/paper-accounts", response_model=list[dict[str, Any]])
 async def paper_accounts(request: Request, request_id: RequestIdDep):
     return await _fetch(request, request_id, "/api/v1/paper/accounts")
+
+
+class ReserveIn(BaseModel):
+    """출금 예정 금액. 0이면 해제한다."""
+
+    amount: Decimal = Field(ge=0, max_digits=18, decimal_places=2)
+    note: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/market/paper-accounts/{account_id}/reserve", response_model=dict[str, Any])
+async def reserve_cash(account_id: uuid.UUID, body: ReserveIn, request: Request, request_id: RequestIdDep):
+    """모의 계좌의 출금 예정 금액을 정한다. 그 금액은 매수에 쓰지 않고, 현금이 모자라면 보유 종목을 파는 가상 주문이 나간다.
+
+    화면 로그인은 조회만 할 수 있어 이 주소를 쓸 수 없다. Telegram 봇(서비스 토큰)이 CEO의 요청을 전달할 때 쓴다.
+    """
+    try:
+        return await request.app.state.analytics_client.reserve(str(account_id), format(body.amount, "f"), body.note, request_id)
+    except AnalyticsClientError as exc:
+        if exc.status_code == 404:
+            raise to_http(NotFound("paper account not found"))
+        if exc.status_code == 400:
+            raise to_http(DomainError("reserve rejected: check that the amount does not exceed the account value"))
+        raise to_http(UpstreamError(f"analytics unavailable: {exc}"))
 
 
 @router.get("/market/paper-accounts/{account_id}/equity", response_model=dict[str, Any])
@@ -93,6 +117,19 @@ async def news(request: Request, request_id: RequestIdDep, settings: SettingsDep
 @router.get("/market/jobs", response_model=list[dict[str, Any]])
 async def jobs(request: Request, request_id: RequestIdDep, limit: Limit = 50):
     return await _fetch(request, request_id, "/api/v1/jobs", limit=limit)
+
+
+@router.get("/market/job-schedules", response_model=list[dict[str, Any]])
+async def job_schedules(request: Request, request_id: RequestIdDep):
+    """자동 수집·분석 일정 목록 (켜짐 여부, 다음·마지막 실행 시각)."""
+    return await _fetch(request, request_id, "/api/v1/job-schedules")
+
+
+@router.get("/market/data-status", response_model=list[dict[str, Any]])
+async def data_status(request: Request, request_id: RequestIdDep, settings: SettingsDep):
+    """출처별 시세가 어디까지 들어왔는지. 합성 자료는 허용한 환경에서만 보여 준다."""
+    rows = await _fetch(request, request_id, "/api/v1/data-status")
+    return [r for r in rows if settings.allow_synthetic_market_data or not r["synthetic"]]
 
 
 @router.get("/market/execution", response_model=ExecutionOverview)

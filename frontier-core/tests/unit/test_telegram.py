@@ -385,3 +385,96 @@ def test_holdings_show_names_and_why_stocks_were_avoided():
     assert US["name"] not in text
     data["/market/paper-accounts"] = []
     assert "보유한 종목이 없습니다" in talk("/holdings", data)[0]
+
+
+def test_late_prices_are_alerted_even_at_start_and_on_recovery():
+    row = {"source": "data_go_kr", "currency": "KRW", "synthetic": False, "last_trade_date": "2026-12-18", "missing_sessions": 3}
+    data = core_data()
+    data["/market/data-status"] = [row, {**row, "source": "kis", "missing_sessions": 1}]
+    target, sent = notifier(data)
+    ticks(target, 3)
+    assert len(sent) == 1 and "국내 전 종목 시세(국내): 2026-12-18까지, 거래일 3일 밀림" in sent[0] and "KIS" not in sent[0]
+
+    data["/market/data-status"] = [{**row, "last_trade_date": "2026-12-23", "missing_sessions": 0}]
+    ticks(target, 2)
+    assert len(sent) == 2 and "다시 최신" in sent[1]
+    status = talk("/status", data)[0]
+    assert "국내 전 종목 시세(국내): 2026-12-23까지" in status and "밀림" not in status
+
+
+def test_important_disclosure_of_held_stock_is_alerted_once():
+    def item(key, instrument, hours=1, **extra):
+        return {"id": key, "kind": "disclosure", "category": "capital", "title": f"{key} 유상증자결정", "url": f"https://dart.example/{key}",
+                "instrument_ids": [instrument], "available_at": (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(), **extra}
+
+    held = {"instrument_id": "XKRX:000660", "name": "SK하이닉스", "quantity": 1, "market_value": "1", "unrealized_pnl": "0"}
+    data = core_data()
+    data["/market/paper-accounts"] = [{**ACCOUNT, "positions": [held]}]
+    data["/market/news"] = [item("old", "XKRX:000660")]
+    target, sent = notifier(data)
+    ticks(target)
+    assert sent == []  # 켜기 전에 있던 공시는 알리지 않는다
+
+    data["/market/news"] = [item("new", "XKRX:000660"), item("other", "XKRX:005930"), item("stale", "XKRX:000660", hours=30),
+                            item("minor", "XKRX:000660", category=None), item("press", "XKRX:000660", kind="news"), *data["/market/news"]]
+    ticks(target, 3)
+    assert len(sent) == 1
+    assert "보유 종목 공시 (자본): SK하이닉스" in sent[0] and "new 유상증자결정" in sent[0] and "https://dart.example/new" in sent[0]
+    assert all(word not in sent[0] for word in ("other", "stale", "minor", "press"))
+
+
+def test_status_tells_whether_automatic_collection_is_on():
+    data = core_data()
+    data["/market/data-status"] = []
+    data["/market/job-schedules"] = [{"id": "a", "enabled": False}]
+    assert "자동 수집 일정이 모두 꺼져 있습니다" in talk("/status", data)[0]
+    data["/market/job-schedules"] = [{"id": "a", "enabled": True}, {"id": "b", "enabled": False}]
+    assert "자동 수집 일정: 켜짐 1개, 꺼짐 1개" in talk("/status", data)[0]
+
+
+def test_resting_month_is_explained():
+    text = messages.rebalance({**ACCOUNT, "strategy_state": {**STATE, "picked": [], "resting": True, "market_trend": "bear"}})
+    assert "현금으로 쉽니다" in text and "담을 종목이 없습니다" not in text
+
+
+def test_amounts_are_read_in_korean_units():
+    from decimal import Decimal
+
+    assert messages.parse_amount("50만 전 종목 규칙") == (Decimal(500000), "전 종목 규칙")
+    assert messages.parse_amount("1억 5000만원") == (Decimal(150000000), "")
+    assert messages.parse_amount("1,234,000원 모멘텀") == (Decimal(1234000), "모멘텀")
+    assert messages.parse_amount("0") == (Decimal(0), "")
+    assert messages.parse_amount("전 종목 50만")[0] is None
+
+
+def test_withdraw_reserves_cash_on_one_named_account():
+    data = desk_data()
+    done = {"account": {**ACCOUNT, "reserved_cash": "500000", "reserve_shortfall": "120000", "cash": "380000", "reserve_note": "Telegram 요청"},
+            "orders": [{"instrument_id": "XKRX:000660", "name": "SK하이닉스", "quantity": 3, "status": "pending"},
+                       {"instrument_id": "XKRX:005930", "name": None, "quantity": 1, "status": "rejected"}]}
+    data["POST"] = lambda path, body: (data["posts"].append((path, body)), done)[1]
+    sent = talk(["/withdraw", "/withdraw 50만", "/withdraw 얼마", "/withdraw 50만 없는계좌", "/withdraw 9억 모멘텀", "/withdraw 50만 모멘텀"], data)
+    assert "잡아 둔 금액이 없습니다" in sent[0] and "어느 계좌인지" in sent[1] and "금액을 먼저" in sent[2]
+    assert "찾지 못했습니다" in sent[3] and "보다 큰 금액" in sent[4]
+    assert data["posts"] == [(f"/market/paper-accounts/{ACCOUNT['id']}/reserve", {"amount": "500000", "note": "Telegram 요청"})]
+    assert "출금 예정 500,000원을 잡아 두었습니다" in sent[5] and "120,000원 모자랍니다" in sent[5]
+    assert "가상 주문 1건" in sent[5] and "SK하이닉스 3주" in sent[5] and "/withdraw 0" in sent[5]
+
+    done["account"] = {**ACCOUNT, "reserved_cash": "0", "reserve_shortfall": "0", "cash": "500000"}
+    assert "풀었습니다" in talk("/withdraw 0 모멘텀", data)[0]
+
+
+def test_reserved_cash_is_reported_and_alerted_when_ready():
+    waiting = {**ACCOUNT, "reserved_cash": "500000", "reserve_shortfall": "120000", "reserve_note": None}
+    data = core_data()
+    data["/market/paper-accounts"] = [waiting, US]
+    target, sent = notifier(data)
+    ticks(target)
+    assert sent == []
+    assert "출금 예정 500,000원" in talk("/accounts", data)[0]
+    assert "500,000원 (현금 120,000원 모자람(매도 진행 중))" in talk("/withdraw", data)[0]
+    assert "출금 예정 (매수에 쓰지 않는 금액)" in talk("/report", data)[0]
+
+    data["/market/paper-accounts"] = [{**waiting, "reserve_shortfall": "0"}, US]
+    ticks(target, 3)
+    assert len(sent) == 1 and "출금 준비 완료" in sent[0] and "500,000원 (현금으로 준비됨)" in sent[0]
