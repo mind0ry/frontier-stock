@@ -1,7 +1,7 @@
 // 표시 형식과 그래프 계산 테스트.
 import { expect, test } from 'vitest'
-import { linePath, ticks } from '../src/chart'
-import { label, money, percent, safeUrl, time } from '../src/format'
+import { inRange, linePath, profits, profitSeries, ticks } from '../src/chart'
+import { label, money, percent, safeUrl, signedMoney, time } from '../src/format'
 
 test('금액과 비율', () => {
   expect(money('1234567.89', 'KRW')).toBe('1,234,568원')
@@ -34,4 +34,37 @@ test('눈금은 값 범위를 덮는다', () => {
 
 test('값이 없는 구간에서 선이 끊긴다', () => {
   expect(linePath([1, 2, null, 3], (i) => i, (v) => v)).toBe('M0.0,1.0L1.0,2.0M3.0,3.0')
+})
+
+const point = (date: string, equity: number, benchmark: number | null = null) =>
+  ({ date, equity: String(equity), benchmark_equity: benchmark === null ? null : String(benchmark) })
+
+test('손익 금액의 부호', () => {
+  expect([signedMoney(1500, 'KRW'), signedMoney('-1500', 'KRW'), signedMoney(-0.4, 'KRW'), signedMoney(-2.5, 'USD')]).toEqual(['+1,500원', '-1,500원', '0원', '-$2.50'])
+})
+
+test('기간은 시작일의 기록이 없으면 직전 기록부터', () => {
+  const points = ['2026-01-30', '2026-02-27', '2026-03-02', '2026-03-31'].map((d) => point(d, 1))
+  // 3월 31일의 한 달 전은 2월 28일
+  expect(inRange(points, 1).map((p) => p.date)).toEqual(['2026-02-27', '2026-03-02', '2026-03-31'])
+  expect(inRange(points, 12)).toHaveLength(4)
+  expect(inRange(points, null)).toHaveLength(4)
+  expect(inRange([], 1)).toEqual([])
+})
+
+test('전체는 시작 자본, 일부 기간은 첫 기록이 기준', () => {
+  const points = [point('2026-01-01', 110, 100), point('2026-01-02', 121, 120)]
+  const whole = profitSeries(points, 100)
+  expect(whole.amount).toEqual({ account: [10, 21], benchmark: [0, 20] })
+  const part = profitSeries(points, null)
+  expect(part.rate.account[1]).toBeCloseTo(0.1)
+  expect(part.rate.benchmark[0]).toBeCloseTo(0)
+  expect(part.rate.benchmark[1]).toBeCloseTo(0.2)
+})
+
+test('일별·월별 손익의 합은 기간 손익과 같다', () => {
+  const points = [point('2026-01-30', 100), point('2026-01-31', 90), point('2026-02-01', 120), point('2026-02-02', 125)]
+  expect(profits(points, null, false).map((p) => p.value)).toEqual([-10, 30, 5])
+  expect(profits(points, null, true)).toEqual([{ label: '2026-01', value: -10 }, { label: '2026-02', value: 35 }])
+  expect(profits(points, 95, true)[0]).toEqual({ label: '2026-01', value: -5 })
 })

@@ -88,6 +88,7 @@ export interface EmployeeScore {
 
 export interface Position {
   instrument_id: string
+  name?: string | null
   quantity: number
   avg_price: string
   last_price: string
@@ -99,6 +100,7 @@ export interface Account {
   id: string
   name: string
   currency: string
+  initial_cash: string
   cash: string
   equity: string
   return: string
@@ -106,6 +108,18 @@ export interface Account {
   allow_synthetic: boolean
   positions: Position[]
   performance: { closed_trades?: number; win_rate?: number | null }
+  strategy_state?: Selection | null
+}
+
+/** 전 종목 규칙 계좌가 마지막으로 고른 종목과 피한 종목·이유 */
+export interface Selection {
+  trade_date?: string
+  candidates?: number
+  unaffordable?: number
+  labels?: Record<string, string>
+  picked?: { instrument_id: string; name?: string | null }[]
+  excluded?: { instrument_id: string; name?: string | null; reasons: string[] }[]
+  kept_unsold?: string[]
 }
 
 export interface EquityPoint {
@@ -117,6 +131,7 @@ export interface EquityPoint {
 export interface Order {
   id: string
   instrument_id: string
+  name?: string | null
   side: string
   quantity: number
   filled_quantity: number
@@ -146,6 +161,54 @@ export interface Job {
   error: string | null
   created_at: string
   finished_at: string | null
+}
+
+export interface Comparison {
+  currency: string
+  start: string | null
+  end: string | null
+  days: number
+  market: { instrument_id: string; return: string } | null
+  accounts: {
+    account_id: string; name: string; comparison_group: string | null; strategy: string | null; end_equity: string; return: string
+    max_drawdown: number; market_excess_return: string | null; orders: number; trading_costs: string; ai_usage: { decisions: number }
+  }[]
+  excluded: { name: string }[]
+}
+
+export interface Meeting {
+  id: string
+  topic: string
+  participants: string[]
+  token_limit: number
+  tokens_used: number
+  status: string
+  summary: string | null
+  error: string | null
+  context: { references?: string[] }
+  created_at: string
+  finished_at: string | null
+  messages: { round: number; seq: number; employee_id: string; content: string }[]
+}
+
+export interface Memory {
+  id: string
+  content: string
+  mode: string
+  source: string
+  observed_at: string
+}
+
+export interface Lesson {
+  id: string
+  employee_id: string
+  rule: string
+  applies_when: string
+  horizon_days: number
+  provider: string
+  status: string
+  applied: number
+  hits: number
 }
 
 export interface ExecutionAccount {
