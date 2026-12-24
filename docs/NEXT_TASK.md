@@ -8,13 +8,17 @@
 배경과 이유는 `docs/261224_중간점검.md`. Windows 작업은 커밋되지 않았으므로 0번이 먼저다.
 
 0. **두 PC 합치기.** Windows에서 커밋·푸시(사용자 요청 시) → Mac의 커밋하지 않은 memory 작업을 먼저 커밋 → `git pull`. `docs/PROGRESS.md`가 양쪽에서 바뀌었으므로 충돌하면 두 세션 로그를 모두 남긴다.
-1. **개발 스택 확인 (T50).** `make dev` → core 마이그레이션 `0014`, analytics `0020` 적용 확인 → core 177, analytics 227 테스트 → 회의를 `background: true`로 열어 회의록 화면에서 본다. 화면 9개는 T43.
-2. **Telegram 실제 연결 (T49).** U5가 끝나면 `.env`에 `COMPOSE_PROFILES=telegram` → `make deploy`. 질문, `/task`, `/meeting`, 다른 계정 무시를 확인한다.
+1. **개발 스택 확인 (T50).** `make dev` → core 마이그레이션 `0014`, analytics `0022` 적용 확인 → core 185, analytics 236 테스트 → 회의를 `background: true`로 열어 회의록 화면에서 본다. 화면 9개는 T43.
+2. **Telegram 실제 연결 (T49).** U5가 끝나면 `.env`에 `COMPOSE_PROFILES=telegram` → `make deploy`. 질문, `/task`, `/meeting`, 다른 계정 무시를 확인한다. 출금 예정 금액(`/withdraw`, T52)도 함께 본다.
 3. **피할 조건 대조.** 운영 연구 `6faf2ab4-…`의 `confirmed` 조건 이름을 `paper_trading/market_pick.py`의 `DEFAULT_AVOID`와 비교한다. 다르면 코드를 고치고 DECISIONS에 적는다.
-4. **과거로 돌려 보기.** `python3 infra/scripts/replay_market_pick.py --start 2021-06-01 --end 2026-12-01` (운영 analytics, 읽기와 재생 계좌 생성만 함). 규칙 계좌와 기준 계좌의 수익률·최대 손실폭·시장 ETF 대비를 사용자에게 설명한다. 실제 넣을 금액(U6)이 정해지면 `--cash`를 그 값으로 한 번 더 돌려 작은 계좌에서도 담기는지 본다.
+4. **과거로 돌려 보기.** `python3 infra/scripts/replay_market_pick.py --start 2021-06-01 --end 2026-12-01` (운영 analytics, 읽기와 재생 계좌 생성만 함). 규칙 계좌, 기준 계좌, 하락장 쉬기 계좌의 수익률·최대 손실폭·시장 ETF 대비를 사용자에게 설명한다. 실제 넣을 금액(U6)이 정해지면 `--cash`를 그 값으로 한 번 더 돌려 작은 계좌에서도 담기는지 본다.
+4-1. **시세 밀림 확인.** 운영에서 `GET /api/v1/data-status`가 `data_go_kr`의 마지막 날짜와 `missing_sessions: 0`(13~14시 사이에는 1)을 주는지 본다. 응답이 느리면(전 종목 550만 건) 실행 계획을 확인한다.
+5-1. **장중 공시 수집 켜기 (사용자 확인 후).** 먼저 한 번 직접 실행해 하루치 호출 수를 `ingestion_runs`에서 확인하고 OpenDART 하루 한도와 비교한다. 문제없으면 일정을 등록한다:
+   `PUT /api/v1/job-schedules/disclosures-intraday` `{"kind": "ingest_news", "params": {"provider": "opendart", "lookback_days": 0}, "local_time": "08:00", "repeat_minutes": 15, "until_time": "18:30", "calendar": "XKRX", "enabled": true}`
+   밤사이·주말 공시는 `lookback_days: 3`인 아침 일정 하나를 따로 둔다. 보유 종목 공시가 Telegram으로 오는지 본다.
 5. **전 종목 계좌 시작 (T51, 사용자 확인 후).** analytics README의 계좌 두 개 생성 → `ingest_market_bars` 매일 14시 일정 등록. 기록은 켠 날부터 쌓인다.
 6. **연구 다시 실행.** 공시 수집이 끝나면 `pattern_study`를 `{"horizons": [5, 20, 60]}`로 실행한다. 6개월·1년 수익률 조건 4개가 추가됐다. 조건이 늘어 확인 기준이 더 엄격해진다.
-7. **재무를 전 종목으로.** `ingest_financials`(`include_share_counts=false`)를 200종목씩 나눠 실행한다. OpenDART 하루 한도를 먼저 확인한다. 그 뒤 재무 조건(싼 정도, 이익 성장)을 연구에 넣는 개발을 한다.
+7. **재무를 전 종목으로.** `python3 infra/scripts/ingest_all_financials.py --years 5 --max-batches 2`로 시작해 호출 수를 보고 늘린다(멈추면 출력된 `--start-offset`으로 이어 받음). 다 받으면 6번 연구를 다시 실행한다. 재무 조건 6개가 결과에 `financial:*`로 나온다. 싼 정도(PER·PBR) 조건은 주식 수 수집 뒤의 개발 과제다.
 8. **정리 (memory).** memory의 `_session_factory`를 `session_factory`로 바꾸고(src 3곳, tests 2곳), 검색 평가 코드를 넣지 않는다면 빈 `evaluation` 폴더를 지운다. Mac의 memory 작업을 커밋한 뒤에 한다. 다른 앱은 Windows에서 끝냈다.
 9. **사용자 결정 대기:** 실제 투입 금액과 승격 기준(U6), 실제 AI 한도(U4).
 

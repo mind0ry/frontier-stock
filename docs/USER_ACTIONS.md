@@ -48,7 +48,7 @@
 2. 생성한 봇과의 **개인 대화**에서 **Start**를 누르거나 `/start`를 보낸다. 봇을 만들기 위해 BotFather에 보낸 명령과 별개다.
 3. 프로젝트 최상위에서 `python3 infra/scripts/check_telegram.py`를 실행한다. 출력된 `TELEGRAM_ALLOWED_USER_ID=숫자`의 값을 같은 `.env` 항목에 넣는다. Windows에서는 `python infra/scripts/check_telegram.py`를 사용한다. 이 도구는 봇 정보와 보낸 사람의 숫자 ID를 확인한다. [Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
 4. 봇을 켜려면 같은 `.env`에 `COMPOSE_PROFILES=telegram`을 추가하고(모의 주문도 쓰면 `telegram,execution`), 매일 요약을 받고 싶으면 `TELEGRAM_REPORT_TIME=19:00`처럼 한국 시각을 적는다. 코드를 커밋한 뒤 `make deploy`로 켠다. 봇 하나는 운영과 개발 중 한 곳에서만 켠다.
-5. 글을 그냥 보내면 직원에게 하는 질문이 된다. "기업 분석가, 삼성전자 어때?"처럼 이름을 붙이면 그 직원이 답한다. 명령: `/task`(업무 지시), `/meeting`(회의), `/results`(최근 결과), `/new`(새 대화), `/status`, `/accounts`, `/holdings`(보유 종목과 이번에 고른 종목), `/decisions`, `/report`. 주문과 승인은 할 수 없다. 실제 AI를 연결하기 전에는 시험용 답이 온다. 질문, 계좌 이름, 평가액, 판단 내용이 Telegram 서버를 거친다.
+5. 글을 그냥 보내면 직원에게 하는 질문이 된다. "기업 분석가, 삼성전자 어때?"처럼 이름을 붙이면 그 직원이 답한다. 명령: `/task`(업무 지시), `/meeting`(회의), `/results`(최근 결과), `/new`(새 대화), `/status`, `/accounts`, `/holdings`(보유 종목과 이번에 고른 종목), `/withdraw 금액 계좌이름`(출금 예정 금액: 그만큼은 사지 않고, 모자라면 팔아서 마련. `/withdraw 0 계좌이름`으로 해제), `/decisions`, `/report`. 보유 종목에 중요 공시가 나오거나 시세가 2거래일 넘게 밀리면 봇이 먼저 알린다. 주문과 승인은 할 수 없다. 실제 AI를 연결하기 전에는 시험용 답이 온다. 질문, 계좌 이름, 평가액, 판단 내용이 Telegram 서버를 거친다.
 
 U4~U8은 급하지 않다. U4를 정하기 전까지 AI 직원의 답변은 시험용 가짜다.
 

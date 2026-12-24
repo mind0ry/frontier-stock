@@ -45,7 +45,8 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `infra/scripts/restore.sh` | 백업 체크섬 검증과 운영 DB별 복원·행 수 대조 |
 | `infra/scripts/rotate_service_token.py` | Compose 내부 API 토큰 교체, 관련 컨테이너 인증 검증 및 실패 시 복구 |
 | `infra/scripts/check_telegram.py` | 최상위 `.env`로 Telegram 봇과 개인 대화 `/start` 발신자 ID 조회 |
-| `infra/scripts/replay_market_pick.py` | 전 종목 규칙 계좌와 기준 계좌를 과거 기간으로 재생해 비교 (재생 계좌만 생성) |
+| `infra/scripts/replay_market_pick.py` | 전 종목 규칙·기준·하락장 쉬기 계좌를 과거 기간으로 재생해 비교 (재생 계좌만 생성) |
+| `infra/scripts/ingest_all_financials.py` | 국내 상장 보통주 전체의 재무 주요계정을 200종목씩 나눠 수집 (이어받기 가능) |
 | `infra/scripts/seed_dart_memory.py` | Analytics API에 저장된 OpenDART·SEC EDGAR 공시 제목·재무 주요계정을 페이지별로 읽어 Memory API에 출처 있는 공용 참고 문서로 적재 |
 | `infra/tests/replay_e2e.py` | 자체 모의매매의 가상 시계·체결·비교와 가짜 AI 복기·교훈 재확인 흐름을 격리 프로젝트에서 검증 |
 | `infra/tests/test_operational_scripts.py` | 토큰 교체 범위·복구·충돌 방지 및 Telegram 준비 점검의 단위 테스트 |
@@ -162,7 +163,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `migrations/versions/0007_decision_evaluations.py` | 구현 | decision_evaluations |
 | `migrations/versions/0008_market_return.py` | 구현 | decision_evaluations에 시장 기준 ETF 수익률 추가 |
 | `migrations/versions/0009_schedule_calendar.py` | 구현 | 정기 업무의 거래소 달력 |
-| `src/frontier_core/telegram/` | 구현(검증 대기) | CEO용 봇: `bot.py`(실행·명령·알림 주기), `desk.py`(질문·업무 지시·회의 요청, 주문·승인 없음), `reader.py`(core GET 조회), `alerts.py`(새 알림 판정), `messages.py`(문구). 테스트 `tests/unit/test_telegram.py` |
+| `src/frontier_core/telegram/` | 구현(검증 대기) | CEO용 봇: `bot.py`(실행·명령·알림 주기), `desk.py`(질문·업무 지시·회의 요청·출금 예정 금액, 주문·승인 없음), `reader.py`(core GET 조회), `alerts.py`(새 알림 판정), `messages.py`(문구). 테스트 `tests/unit/test_telegram.py` |
 | `src/frontier_core/session.py`, `api/session.py`, `api/market.py` | 구현 | CEO 로그인 쿠키, 로그인 API, 화면용 조회 대행(analytics, execution) |
 | `src/frontier_core/context/market_context.py` | 구현 | 참고 자료로 붙일 시세·재무·경제지표·뉴스 문장 |
 | `src/frontier_core/context/gather.py` | 구현 | 업무·대화·회의가 함께 쓰는 자료 모으기(기억, 시세, 뉴스, 모의계좌, 시장 상태, 문서) |
@@ -295,8 +296,12 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `backtest/models.py`, `service.py` | 구현 | backtest_runs 저장, 전략+벤치마크 실행 |
 | `paper_trading/models.py`, `service.py` | 구현 | 가상 계좌·보유·주문, 최근 종가 기준 체결·거절 규칙·멱등·평가 |
 | `paper_trading/strategy_runner.py` | 구현 | 전략 계좌 실행: 신호 → 목표 비중 → 가상 주문 (기준일·종목당 1회) |
+| `data_quality/freshness.py` | 구현 | 출처별 마지막 일봉 날짜와 빠진 거래일 수 (`GET /api/v1/data-status`). 테스트 `integration/test_data_status.py` |
 | `paper_trading/market_pick.py` | 구현 | 전 종목 규칙 계좌: 거래대금 상위에서 피할 조건을 빼고 고름, 월 1회 교체, 선정 기록 저장 |
 | `migrations/versions/0020_strategy_state.py` | 구현 | 모의 계좌의 전략 실행 기록(고른 종목·피한 이유) |
+| `migrations/versions/0021_schedule_repeat.py` | 구현 | 정기 일정의 하루 안 반복(몇 분마다, 몇 시까지) |
+| `migrations/versions/0022_reserved_cash.py` | 구현 | 모의 계좌의 출금 예정 금액과 메모 |
+| `paper_trading/reserve.py` | 구현 | 출금 예정 금액: 매수에서 제외, 모자란 현금을 비중대로 파는 가상 주문 |
 | `paper_trading/replay_comparison.py` | 구현 | 같은 출처·가상 기간·초기 자본을 사용하는 규칙 전략 모의 계좌를 작업별로 만들고 공통 평가일 비교 |
 | `paper_trading/decision_comparison.py` | 구현 | AI 포함 재생 비교의 네 계좌 생성과 일봉에서 재생 이벤트 추출(저장·발행 안 함) |
 | `api/schemas/` | 구현 | API 스키마(금액 문자열). `common`·`market`·`research`·`paper`·`jobs`로 나뉘고 `__init__.py`가 모두 다시 내보낸다 |
@@ -352,7 +357,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `src/overview.tsx` | 개요: 모니터용 상황판(상태 줄, 국내·미국, 실계좌·판단·작업·뉴스) |
 | `src/accounts.tsx` | 모의투자·실계좌 화면(국내·미국 두 칸) |
 | `src/pages.tsx`, `ui.tsx`, `styles.css` | 판단·업무·뉴스 화면, 공통 조각, 어두운·밝은 모드 스타일 |
-| `src/insights.tsx` | 전략 비교, 회의록, 학습(기억 후보·교훈) 화면. 조회만 한다 |
+| `src/insights.tsx` | 전략 비교, 회의록, 학습(기억 후보·교훈), 수집 현황(시세 날짜·자동 일정·최근 작업) 화면. 조회만 한다 |
 | `src/ProfitChart.tsx` | 누적 수익 선, 일별·월별 손익 막대, 표, 목록용 작은 선 |
 | `public/theme.js` | 첫 화면을 그리기 전에 저장된 화면 모드 적용 |
 | `src/api.ts`, `format.ts`, `chart.ts` | core 호출·타입, 표시 형식, 그래프 계산 |
