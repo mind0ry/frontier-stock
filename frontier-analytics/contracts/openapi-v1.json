@@ -1057,6 +1057,32 @@
         }
       }
     },
+    "/api/v1/data-status": {
+      "get": {
+        "tags": [
+          "ingestion"
+        ],
+        "summary": "Get Data Status",
+        "description": "출처·통화별 마지막 일봉 날짜와 빠진 거래일 수. 수집 일정이 돌지 않는 상황을 찾는 데 쓴다.",
+        "operationId": "get_data_status_api_v1_data_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DataStatusOut"
+                  },
+                  "type": "array",
+                  "title": "Response Get Data Status Api V1 Data Status Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ingestion/instruments": {
       "post": {
         "tags": [
@@ -1726,6 +1752,60 @@
                     "$ref": "#/components/schemas/PaperAccountOut"
                   },
                   "title": "Response List Accounts Api V1 Paper Accounts Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/paper/accounts/{account_id}/reserve": {
+      "put": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Put Reserve",
+        "description": "출금 예정 금액을 정한다(0이면 해제). 이 금액은 매수에 쓰지 않고, 현금이 모자라면 보유 종목을 비중대로 파는 가상 주문을 낸다.",
+        "operationId": "put_reserve_api_v1_paper_accounts__account_id__reserve_put",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReservePut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveOut"
                 }
               }
             }
@@ -3601,6 +3681,66 @@
         ],
         "title": "DailyBarsResponse"
       },
+      "DataStatusOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "synthetic": {
+            "type": "boolean",
+            "title": "Synthetic"
+          },
+          "last_trade_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Trade Date"
+          },
+          "instruments": {
+            "type": "integer",
+            "title": "Instruments"
+          },
+          "expected_trade_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Trade Date"
+          },
+          "missing_sessions": {
+            "type": "integer",
+            "title": "Missing Sessions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "currency",
+          "synthetic",
+          "last_trade_date",
+          "instruments",
+          "expected_trade_date",
+          "missing_sessions"
+        ],
+        "title": "DataStatusOut",
+        "description": "출처·통화별 일봉이 어디까지 들어왔는지."
+      },
       "EquityHistoryOut": {
         "properties": {
           "account_id": {
@@ -4456,6 +4596,28 @@
             ],
             "title": "Calendar"
           },
+          "repeat_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat Minutes"
+          },
+          "until_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until Time"
+          },
           "enabled": {
             "type": "boolean",
             "title": "Enabled"
@@ -4561,6 +4723,31 @@
               }
             ],
             "title": "Calendar"
+          },
+          "repeat_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 240.0,
+                "minimum": 5.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat Minutes"
+          },
+          "until_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until Time"
           },
           "enabled": {
             "type": "boolean",
@@ -5387,6 +5574,32 @@
               }
             ],
             "title": "Replay Clock"
+          },
+          "reserved_cash": {
+            "type": "string",
+            "title": "Reserved Cash",
+            "default": "0"
+          },
+          "reserve_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserve Note"
+          },
+          "available_cash": {
+            "type": "string",
+            "title": "Available Cash",
+            "default": "0"
+          },
+          "reserve_shortfall": {
+            "type": "string",
+            "title": "Reserve Shortfall",
+            "default": "0"
           },
           "strategy_state": {
             "anyOf": [
@@ -6471,6 +6684,61 @@
         ],
         "title": "ReplayStrategyComparisonRequest",
         "description": "같은 가상 시계·시세·자본에서 비교할 규칙 전략 묶음."
+      },
+      "ReserveOut": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/PaperAccountOut"
+          },
+          "orders": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Orders"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account",
+          "orders"
+        ],
+        "title": "ReserveOut"
+      },
+      "ReservePut": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "amount"
+        ],
+        "title": "ReservePut",
+        "description": "출금 예정 금액. 0이면 해제한다."
       },
       "ScreenerItemOut": {
         "properties": {

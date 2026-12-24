@@ -72,6 +72,21 @@ class IngestionRunOut(BaseModel):
     finished_at: datetime | None
 
 
+class DataStatusOut(BaseModel):
+    """출처·통화별 일봉이 어디까지 들어왔는지."""
+
+    source: str
+    currency: str
+    synthetic: bool
+    last_trade_date: date | None
+    # 마지막 날짜에 일봉이 있는 종목 수
+    instruments: int
+    # 지금쯤 들어와 있어야 하는 가장 최근 거래일
+    expected_trade_date: date | None
+    # last_trade_date 다음부터 expected_trade_date까지 빠진 거래일 수
+    missing_sessions: int
+
+
 class ProviderOut(BaseModel):
     name: str
     description: str
@@ -319,10 +334,15 @@ class FinancialsIngestRequest(BaseModel):
     include_share_counts: bool = Field(default=True, exclude_if=lambda value: value is True,
                                        description="OpenDART에서 false면 다중회사 주요계정만 받아 넓게 수집")
 
+    # 값을 주면 instrument_ids 대신 국내 상장 보통주를 종목 ID 순으로 이 위치부터 200개 수집한다 (전 종목을 나눠 받을 때)
+    listed_offset: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
+
     @model_validator(mode="after")
     def _dart_share_option(self):
         if not self.include_share_counts and self.provider != "opendart":
             raise ValueError("include_share_counts=false requires provider=opendart")
+        if self.listed_offset is not None and self.instrument_ids:
+            raise ValueError("listed_offset cannot be combined with instrument_ids")
         return self
 
 

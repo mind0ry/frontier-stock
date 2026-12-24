@@ -44,6 +44,9 @@ class JobSchedulePut(BaseModel):
     timezone: str = Field(default="Asia/Seoul", max_length=50)
     # 지정하면 휴장일을 건너뛴다. 날짜 기준이 어긋나지 않게 timezone은 거래소 현지 시간대여야 한다
     calendar: Literal["XKRX", "XNYS"] | None = None
+    # 둘 다 주면 그날 local_time부터 until_time까지 repeat_minutes마다 실행한다 (예: 장중 공시 수집)
+    repeat_minutes: int | None = Field(default=None, ge=5, le=240)
+    until_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     enabled: bool = False
 
     @field_validator("timezone")
@@ -54,6 +57,14 @@ class JobSchedulePut(BaseModel):
         except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
             raise ValueError(f"unknown timezone {value}") from exc
         return value
+
+    @model_validator(mode="after")
+    def _repeat_window(self):
+        if (self.repeat_minutes is None) != (self.until_time is None):
+            raise ValueError("repeat_minutes and until_time must be given together")
+        if self.until_time is not None and self.until_time <= self.local_time:
+            raise ValueError("until_time must be later than local_time")
+        return self
 
     @model_validator(mode="after")
     def _calendar_matches(self):
@@ -75,6 +86,8 @@ class JobScheduleOut(BaseModel):
     local_time: str
     timezone: str
     calendar: str | None = None
+    repeat_minutes: int | None = None
+    until_time: str | None = None
     enabled: bool
     next_run_at: datetime | None
     last_run_at: datetime | None

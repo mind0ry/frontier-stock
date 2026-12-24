@@ -1,4 +1,4 @@
-"""조건별 모의 매매 연구 실행: DB의 전 종목 일봉과 공시를 행렬로 읽어 계산하고 결과를 저장한다."""
+"""조건별 모의 매매 연구 실행: DB의 전 종목 일봉, 공시, 재무 보고서를 행렬로 읽어 계산하고 결과를 저장한다."""
 
 import uuid
 from datetime import date, datetime, time, timezone
@@ -10,7 +10,10 @@ from sqlalchemy import Float, cast, select
 from sqlalchemy.orm import Session
 
 from frontier_analytics.backtest.engine import CostModel
+from decimal import Decimal, InvalidOperation
+
 from frontier_analytics.errors import DomainError, NotFound
+from frontier_analytics.fundamentals.models import FinancialReportRecord
 from frontier_analytics.instruments.models import Instrument
 from frontier_analytics.news_intelligence.models import NewsItem, NewsItemInstrument
 from frontier_analytics.news_intelligence.rules import capital_detail
@@ -30,6 +33,18 @@ DISCLOSURES = {
     "contract": "공급계약", "dividend": "배당", "earnings": "실적", "structure": "합병·분할·지분 변동", "risk": "위험(횡령·관리종목 등)",
     "legal": "소송", "inquiry": "조회공시·풍문",
 }
+
+
+# 재무 보고서가 처음 공개된 뒤 첫 장에 두는 신호. 같은 보고서에 적힌 전년 같은 기간과 비교한다. 기준값(30%, 20%)은 검증 전 가정이다
+FINANCIALS = {
+    "profit_up": "영업이익이 전년 같은 기간보다 30% 이상 늘었다고 발표한 종목",
+    "profit_down": "영업이익이 전년 같은 기간보다 30% 이상 줄었다고 발표한 종목",
+    "turn_profit": "영업손익이 적자에서 흑자로 바뀌었다고 발표한 종목",
+    "turn_loss": "영업손익이 흑자에서 적자로 바뀌었다고 발표한 종목",
+    "sales_up": "매출이 전년 같은 기간보다 20% 이상 늘었다고 발표한 종목",
+    "sales_down": "매출이 전년 같은 기간보다 20% 이상 줄었다고 발표한 종목",
+}
+PROFIT_CHANGE, SALES_CHANGE = Decimal("0.3"), Decimal("0.2")
 
 
 def _universe_ids(session: Session, source: str) -> list[str]:
@@ -97,10 +112,60 @@ def disclosure_signals(session: Session, days: list[date], ids: list[str], synth
     return found
 
 
+def _amount(values: dict[str, Any], account: str) -> Decimal | None:
+    try:
+        value = Decimal(values[account])
+    except (KeyError, TypeError, InvalidOperation):
+        return None
+    return value if value.is_finite() else None
+
+
+def financial_kinds(values: dict[str, Any], prior: dict[str, Any]) -> list[str]:
+    """보고서 한 건이 해당하는 재무 신호. 전년 값이 없으면 판단하지 않는다."""
+    found = []
+    profit, before = _amount(values, "operating_income"), _amount(prior, "operating_income")
+    if profit is not None and before is not None:
+        if before > 0:
+            found += ["turn_loss"] if profit <= 0 else (["profit_up"] if profit >= before * (1 + PROFIT_CHANGE) else
+                                                        ["profit_down"] if profit <= before * (1 - PROFIT_CHANGE) else [])
+        elif profit > 0:
+            found.append("turn_profit")
+    sales, before = _amount(values, "revenue"), _amount(prior, "revenue")
+    if sales is not None and before is not None and before > 0:
+        found += ["sales_up"] if sales >= before * (1 + SALES_CHANGE) else ["sales_down"] if sales <= before * (1 - SALES_CHANGE) else []
+    return found
+
+
+def financial_signals(session: Session, days: list[date], ids: list[str], synthetic_sources: tuple[str, ...], synthetic: bool,
+                      as_of: datetime | None = None) -> dict[str, np.ndarray]:
+    """재무 보고서가 처음 공개된 뒤 처음 열리는 장. 같은 결산기의 정정 보고서는 쓰지 않는다(가장 먼저 공개된 것만)."""
+    column = {i: n for n, i in enumerate(ids)}
+    opens = np.array([datetime.combine(d, OPEN, KST).timestamp() for d in days])
+    table = FinancialReportRecord
+    query = (select(table.instrument_id, table.period_end, table.months, table.available_at, table.values, table.prior)
+             .where(table.source.in_(synthetic_sources) if synthetic else table.source.not_in(synthetic_sources),
+                    table.available_at >= datetime.combine(days[0], time.min, KST))
+             .order_by(table.available_at, table.report_id))
+    if as_of:
+        query = query.where(table.available_at <= as_of)
+    found: dict[str, np.ndarray] = {}
+    seen: set[tuple[str, date, int]] = set()
+    for instrument_id, period_end, months, available_at, values, prior in session.execute(query):
+        if instrument_id not in column or (instrument_id, period_end, months) in seen:
+            continue
+        seen.add((instrument_id, period_end, months))
+        day = int(np.searchsorted(opens, available_at.timestamp(), side="right"))
+        if 0 < day < len(days):
+            for kind in financial_kinds(values, prior or {}):
+                found.setdefault(f"financial:{kind}", np.zeros((len(days), len(ids)), bool))[day, column[instrument_id]] = True
+    return found
+
+
 def describe(result: dict[str, Any]) -> str:
     """확인된 규칙을 사람이 읽는 문장으로."""
     signal = result["signal"]
-    subject = SIGNALS.get(signal) or f"{DISCLOSURES[signal.partition(':')[2]]} 공시가 나온 종목"
+    kind, _, name = signal.partition(":")
+    subject = SIGNALS.get(signal) or (FINANCIALS[name] if kind == "financial" else f"{DISCLOSURES[name]} 공시가 나온 종목")
     after = result["holdout"]
     text = (f"국내 주식({GROUPS[result['group']]})에서 {subject}은 이후 {result['horizon']}거래일 동안 같은 날 살 수 있었던 종목 평균보다 "
             f"평균 {abs(after['mean']) * 100:.2f}%p {'더 올랐다' if after['mean'] > 0 else '덜 올랐다'}.")
@@ -110,7 +175,7 @@ def describe(result: dict[str, Any]) -> str:
 
 
 def run_study(session: Session, study_id: uuid.UUID, source: str, horizons: list[int], split_date: date | None,
-              costs: CostModel, synthetic: bool) -> PatternStudy:
+              costs: CostModel, synthetic: bool, synthetic_sources: tuple[str, ...] = ()) -> PatternStudy:
     if existing := session.get(PatternStudy, study_id):
         return existing
     days, ids, panel = load_panel(session, source)
@@ -121,6 +186,7 @@ def run_study(session: Session, study_id: uuid.UUID, source: str, horizons: list
     # 장 마감 자료로 만든 신호를 실제로 살 수 있는 날로 옮긴다
     signals = {key: lag(value, SIGNAL_LAG) for key, value in price_signals(panel, eligible).items()}
     signals |= disclosure_signals(session, days, ids, synthetic)
+    signals |= financial_signals(session, days, ids, synthetic_sources, synthetic)
     cost = float(costs.rate(2 * costs.commission_bps + 2 * costs.slippage_bps + costs.sell_tax_bps))
     results = study(panel, signals, lag(eligible, SIGNAL_LAG), lag(large, SIGNAL_LAG), sorted(set(horizons)), split, cost)
     for item in results:

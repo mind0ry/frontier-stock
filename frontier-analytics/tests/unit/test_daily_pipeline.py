@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal as D
 from types import SimpleNamespace
 
@@ -98,11 +99,26 @@ def test_next_run_at_uses_local_time_and_weekdays():
     assert exactly == NOW + timedelta(days=7)
 
 
+def test_next_run_at_repeats_within_the_day():
+    def after(hour, minute, day=24):
+        at = datetime(2026, 12, day, hour, minute, tzinfo=ZoneInfo("Asia/Seoul"))
+        return next_run_at([0, 1, 2, 3, 4], "08:00", "Asia/Seoul", at, "XKRX", 15, "18:30").astimezone(ZoneInfo("Asia/Seoul"))
+
+    assert (after(7, 0).hour, after(7, 0).minute) == (8, 0)
+    assert (after(8, 0).hour, after(8, 0).minute) == (8, 15)
+    assert (after(10, 7).hour, after(10, 7).minute) == (10, 15)
+    assert (after(18, 20).hour, after(18, 20).minute) == (18, 30)
+    # 마지막 회차 뒤에는 다음 거래일 첫 회차 (12-25는 휴장, 26·27은 주말)
+    assert (after(18, 30).day, after(18, 30).hour, after(18, 30).minute) == (28, 8, 0)
+
+
 def test_schedule_validation():
     ok = {"kind": "daily_pipeline", "params": {}, "local_time": "07:30"}
     assert JobSchedulePut(**ok).enabled is False
+    assert JobSchedulePut(**ok, repeat_minutes=15, until_time="18:30").repeat_minutes == 15
     for bad in ({"local_time": "24:00"}, {"timezone": "Asia/Nowhere"}, {"weekdays": [7]}, {"weekdays": []},
-                {"kind": "replay"}):
+                {"kind": "replay"}, {"repeat_minutes": 15}, {"until_time": "18:00"}, {"repeat_minutes": 1, "until_time": "18:00"},
+                {"repeat_minutes": 15, "until_time": "07:00"}):
         with pytest.raises(ValidationError):
             JobSchedulePut(**{**ok, **bad})
 

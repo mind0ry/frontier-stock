@@ -102,6 +102,14 @@ def test_study_runs_on_stored_prices_once(client, migrated_db):
                           "available_at, observed_at, synthetic) VALUES (:id, 'disclosure', 'opendart', 'x', '유상증자결정', 'u', 'p', 'capital', :id, "
                           ":a, true, :a, now(), false)"), {"id": item, "a": datetime(2022, 6, 1, 15, tzinfo=timezone.utc)})
         conn.execute(text("INSERT INTO news_item_instruments VALUES (:id, 'XKRX:000010')"), {"id": item})
+        # 같은 결산기의 정정 보고서(나중에 공개)는 쓰지 않는다: 먼저 공개된 '영업이익 급증'만 신호가 된다
+        conn.execute(text("INSERT INTO financial_reports (id, instrument_id, source, report_id, period_end, months, basis, currency, \"values\", prior, "
+                          "available_at, observed_at) VALUES (gen_random_uuid(), 'XKRX:000020', 'opendart', :r, '2022-03-31', 3, 'consolidated', 'KRW', "
+                          "cast(:v as jsonb), cast(:p as jsonb), :a, now())"),
+                     [{"r": "1", "v": '{"operating_income": "150", "revenue": "1000"}', "p": '{"operating_income": "100", "revenue": "990"}',
+                       "a": datetime(2022, 5, 16, 8, tzinfo=timezone.utc)},
+                      {"r": "2", "v": '{"operating_income": "-5", "revenue": "1000"}', "p": '{"operating_income": "100", "revenue": "990"}',
+                       "a": datetime(2022, 6, 20, 8, tzinfo=timezone.utc)}])
     kind, job = JOB_KINDS["pattern_study"], uuid.uuid4()
     with session_factory()() as session:
         outcome = kind.run(session, kind.schema(), get_settings(), job)
@@ -109,6 +117,8 @@ def test_study_runs_on_stored_prices_once(client, migrated_db):
     assert outcome["id"] == str(job)
     result = client.get(f"/api/v1/pattern-studies/{job}").json()
     assert result["summary"]["instruments"] == 40 and result["summary"]["days"] == 620 and result["summary"]["simulated_trades"] > 1000
-    assert "disclosure:paid_capital_increase" in {r["signal"] for r in result["results"]}
+    signals = {r["signal"] for r in result["results"]}
+    assert "disclosure:paid_capital_increase" in signals
+    assert "financial:profit_up" in signals and "financial:turn_loss" not in signals
     assert "results" not in client.get("/api/v1/pattern-studies").json()[0]
     assert client.get(f"/api/v1/pattern-studies/{uuid.uuid4()}").status_code == 404

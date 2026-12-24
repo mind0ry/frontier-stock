@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from frontier_analytics.api.schemas import (
@@ -35,9 +36,11 @@ from frontier_analytics.collectors.models import IngestionRun
 from frontier_analytics.config import Settings, event_thresholds
 from frontier_analytics.errors import DomainError
 from frontier_analytics.fundamentals.service import ingest_financials
+from frontier_analytics.instruments.models import Instrument
 from frontier_analytics.macro.service import ingest_macro
 from frontier_analytics.news_intelligence.service import ingest_news
 from frontier_analytics.paper_trading import market_pick
+from frontier_analytics.paper_trading.models import PaperPosition
 from frontier_analytics.paper_trading.replay_comparison import run_comparison
 from frontier_analytics.paper_trading.service import PAPER_COSTS, list_accounts
 from frontier_analytics.paper_trading.snapshots import take_snapshots
@@ -46,6 +49,10 @@ from frontier_analytics.pattern_research.service import run_study
 from frontier_analytics.pipelines.daily import run_daily
 from frontier_analytics.providers.registry import SYNTHETIC_SOURCES, get_provider
 from frontier_analytics.replay import service as replay
+
+
+# 전 종목 재무를 나눠 받을 때 작업 하나가 맡는 종목 수 (FinancialsIngestRequest.instrument_ids의 상한과 같다)
+LISTED_BATCH = 200
 
 
 class RunStrategyRequest(BaseModel):
@@ -124,8 +131,13 @@ def _daily_pipeline(session: Session, body: DailyPipelineRequest, settings: Sett
 
 
 def _watch(session: Session, instrument_ids: list[str]) -> list[str]:
-    """입력이 비면 전략 계좌들의 종목."""
-    return instrument_ids or sorted({i for a in list_accounts(session) if a.strategy for i in a.instrument_ids})
+    """입력이 비면 전략 계좌의 대상 종목과 모의 계좌가 보유한 종목 (전 종목 규칙 계좌는 대상 종목이 없고 보유 종목만 있다)."""
+    if instrument_ids:
+        return instrument_ids
+    accounts = list_accounts(session)
+    held = session.scalars(select(PaperPosition.instrument_id).where(
+        PaperPosition.quantity > 0, PaperPosition.account_id.in_([a.id for a in accounts])).distinct())
+    return sorted({i for a in accounts if a.strategy for i in a.instrument_ids} | set(held))
 
 
 def _news(session: Session, body: NewsIngestRequest, settings: Settings, _job_id: uuid.UUID) -> dict[str, Any]:
@@ -138,7 +150,19 @@ def _news(session: Session, body: NewsIngestRequest, settings: Settings, _job_id
 
 def _financials(session: Session, body: FinancialsIngestRequest, settings: Settings, _job_id: uuid.UUID) -> dict[str, Any]:
     provider = get_provider(body.provider, settings, "financials", include_share_counts=body.include_share_counts)
-    return _ingestion_result(ingest_financials(session, provider, _watch(session, body.instrument_ids), body.years))
+    if body.listed_offset is None:
+        return _ingestion_result(ingest_financials(session, provider, _watch(session, body.instrument_ids), body.years))
+    # 국내 상장 보통주를 종목 ID 순으로 나눠 받는다 (우선주·스팩 제외: 조건별 연구의 대상과 같다)
+    targets = list(session.scalars(
+        select(Instrument.instrument_id)
+        .where(Instrument.asset_type == "stock", Instrument.exchange.in_(("XKRX", "XKOS")), Instrument.is_active.is_(True),
+               Instrument.symbol.endswith("0"), ~Instrument.name.contains("스팩"))
+        .order_by(Instrument.instrument_id).offset(body.listed_offset).limit(LISTED_BATCH)))
+    if not targets:
+        return {"resource": "ingestion/runs", "id": None, "status": "succeeded", "instruments": 0, "next_offset": None}
+    result = _ingestion_result(ingest_financials(session, provider, targets, body.years))
+    return result | {"instruments": len(targets),
+                     "next_offset": body.listed_offset + LISTED_BATCH if len(targets) == LISTED_BATCH else None}
 
 
 def _macro(session: Session, body: MacroIngestRequest, settings: Settings, _job_id: uuid.UUID) -> dict[str, Any]:
@@ -169,7 +193,7 @@ def _market_bars(session: Session, body: MarketBarsIngestRequest, settings: Sett
 
 def _pattern_study(session: Session, body: PatternStudyRequest, settings: Settings, job_id: uuid.UUID) -> dict[str, Any]:
     record = run_study(session, job_id, body.data_source, body.horizons, body.split_date, PAPER_COSTS,
-                       body.data_source in SYNTHETIC_SOURCES)
+                       body.data_source in SYNTHETIC_SOURCES, SYNTHETIC_SOURCES)
     return {"resource": "pattern-studies", "id": str(record.id), "counts": record.summary["counts"]}
 
 

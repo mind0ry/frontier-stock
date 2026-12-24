@@ -233,13 +233,16 @@ def _execute(session: Session, account: PaperAccount, order: PaperOrder, bar: Da
     position = session.get(PaperPosition, (account.id, order.instrument_id), with_for_update=True)
 
     if order.side == "buy":
+        # 출금 예정 금액은 매수에 쓰지 않는다
+        spendable = max(account.cash - (account.reserved_cash or 0), Decimal(0))
         if order.fill_timing == "next_open":
             # 시가를 모르고 낸 주문이므로 가격이 올랐으면 현금으로 살 수 있는 만큼만 산다
-            quantity = min(quantity, max(0, int(account.cash / (price * (1 + fee_rate)))))
+            quantity = min(quantity, max(0, int(spendable / (price * (1 + fee_rate)))))
         gross = price * (quantity or order.quantity)
         fee, tax = gross * fee_rate, Decimal(0)
-        if quantity == 0 or gross + fee > account.cash:
-            return reject(f"insufficient cash: need {gross + fee:.2f}, have {account.cash:.2f}")
+        if quantity == 0 or gross + fee > spendable:
+            held_back = f" ({account.reserved_cash:.2f} reserved for withdrawal)" if account.reserved_cash > 0 else ""
+            return reject(f"insufficient cash: need {gross + fee:.2f}, have {spendable:.2f}{held_back}")
         account.cash -= gross + fee
         if position is None:
             position = PaperPosition(

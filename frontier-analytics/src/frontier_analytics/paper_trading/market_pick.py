@@ -6,6 +6,8 @@
 - avoid를 빈 목록으로 만든 계좌가 비교 기준이 된다. 두 계좌의 차이가 피할 조건의 효과다.
 - 그 달 첫 일봉이 나오면 바꾼다. 그날 못 돌았으면 그 달 안에 처음 도는 날 바꾼다. 한 번의 주문은 모두 저장되거나 모두 취소된다.
 - 한 자리에 배정된 돈으로 한 주도 못 사는 종목은 건너뛰고 다음 순위를 담는다. 작은 계좌는 싼 종목 쪽으로 기운다.
+- cash_in_downtrend를 켠 계좌는 교체하는 날 시장 ETF가 하락 추세(market_regime의 bear)면 새로 담지 않고 팔 수 있는 종목을 모두 판다.
+  한 달에 한 번만 확인하므로 달 중간의 급락에는 반응하지 않는다. 효과는 검증 전이며 켜지 않은 계좌와 비교하려고 둔 선택 규칙이다.
 - 오늘 일봉이 없는 보유 종목(거래정지 등)은 팔 수 없으므로 그대로 두고, 나머지 금액만 나눈다.
 """
 
@@ -20,6 +22,7 @@ from sqlalchemy.orm import Session
 from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.errors import DomainError
 from frontier_analytics.instruments.service import instrument_names
+from frontier_analytics.market_regime.rules import LOOKBACK_BARS, classify
 from frontier_analytics.paper_trading.models import PaperAccount, PaperOrder
 from frontier_analytics.paper_trading.service import (
     STALE_DAYS,
@@ -30,7 +33,9 @@ from frontier_analytics.paper_trading.service import (
     valuation,
 )
 from frontier_analytics.pattern_research.engine import LARGE_COUNT, SIGNALS, WARMUP, rolling_mean, price_signals, universe
-from frontier_analytics.pattern_research.service import DISCLOSURES, KST, disclosure_signals, load_panel
+from frontier_analytics.pattern_research.service import DISCLOSURES, FINANCIALS, KST, disclosure_signals, financial_signals, load_panel
+from frontier_analytics.paper_trading.snapshots import MARKET_BENCHMARKS
+from frontier_analytics.storage.adjustments import adjusted_bars
 from frontier_analytics.storage.market_data import DailyBarRecord
 
 NAME = "market_pick"
@@ -47,6 +52,8 @@ LABELS = {
     "year_losers": "1년 수익률 하위", "year_winners": "1년 수익률 상위", "year_high": "1년 최고가", "year_low": "1년 최저가",
     "calm": "변동성 하위", "volatile": "변동성 상위",
     **{f"disclosure:{key}": f"{name} 공시" for key, name in DISCLOSURES.items()},
+    "financial:profit_up": "영업이익 급증 발표", "financial:profit_down": "영업이익 급감 발표", "financial:turn_profit": "흑자 전환 발표",
+    "financial:turn_loss": "적자 전환 발표", "financial:sales_up": "매출 급증 발표", "financial:sales_down": "매출 급감 발표",
 }
 # 250거래일 최고·최저와 MAX_AVOID_DAYS까지 계산할 수 있는 달력 일수
 HISTORY = timedelta(days=430)
@@ -55,21 +62,24 @@ HISTORY = timedelta(days=430)
 class MarketPick:
     """계좌에 저장하는 설정. 잘못된 값은 ValueError."""
 
-    def __init__(self, size: int = 20, avoid: list[str] | None = None, avoid_days: int = 1):
+    def __init__(self, size: int = 20, avoid: list[str] | None = None, avoid_days: int = 1, cash_in_downtrend: bool = False):
         avoid = list(DEFAULT_AVOID) if avoid is None else avoid
         if type(size) is not int or not 5 <= size <= 50:
             raise ValueError("size must be an integer between 5 and 50")
         if type(avoid_days) is not int or not 1 <= avoid_days <= MAX_AVOID_DAYS:
             raise ValueError(f"avoid_days must be an integer between 1 and {MAX_AVOID_DAYS}")
-        allowed = {*SIGNALS, *(f"disclosure:{key}" for key in DISCLOSURES)}
+        allowed = {*SIGNALS, *(f"disclosure:{key}" for key in DISCLOSURES), *(f"financial:{key}" for key in FINANCIALS)}
         if not isinstance(avoid, list) or any(key not in allowed for key in avoid):
             raise ValueError(f"avoid must be a list of: {', '.join(sorted(allowed))}")
         # 기본값이 나중에 바뀌어도 이미 만든 계좌의 규칙은 그대로이도록 모두 저장한다
-        self.size, self.avoid, self.avoid_days = size, sorted(set(avoid)), avoid_days
-        self.params = {"size": size, "avoid": self.avoid, "avoid_days": avoid_days}
+        if type(cash_in_downtrend) is not bool:
+            raise ValueError("cash_in_downtrend must be true or false")
+        self.size, self.avoid, self.avoid_days, self.cash_in_downtrend = size, sorted(set(avoid)), avoid_days, cash_in_downtrend
+        self.params = {"size": size, "avoid": self.avoid, "avoid_days": avoid_days, "cash_in_downtrend": cash_in_downtrend}
 
 
-def pick(session: Session, source: str, synthetic: bool, rules: MarketPick, now: datetime) -> dict[str, Any]:
+def pick(session: Session, source: str, synthetic: bool, rules: MarketPick, now: datetime,
+         synthetic_sources: tuple[str, ...] = ()) -> dict[str, Any]:
     """now까지 알 수 있었던 자료로 피할 조건을 뺀 후보(ranked, 거래대금 순). 뺀 종목 수는 조건별로 세며 한 종목이 여러 번 세질 수 있다."""
     days, ids, panel = load_panel(session, source, start=now.astimezone(KST).date() - HISTORY, as_of=now,
                                   min_days=WARMUP + rules.avoid_days)
@@ -78,14 +88,29 @@ def pick(session: Session, source: str, synthetic: bool, rules: MarketPick, now:
     candidates = sorted(np.flatnonzero(eligible[-1]), key=lambda n: (-turnover[n], ids[n]))[:LARGE_COUNT]
 
     found = {key: value[-rules.avoid_days:].any(axis=0) for key, value in price_signals(panel, eligible).items() if key in rules.avoid}
+    # 마지막 일봉 뒤에 나온 공시·재무 보고서도 보도록 내일 장을 하나 더 둔다
+    later = [*days, now.astimezone(KST).date() + timedelta(days=1)]
+    filings: dict[str, np.ndarray] = {}
     if any(key.startswith("disclosure:") for key in rules.avoid):
-        # 마지막 일봉 뒤에 나온 공시도 보도록 내일 장을 하나 더 둔다
-        filings = disclosure_signals(session, [*days, now.astimezone(KST).date() + timedelta(days=1)], ids, synthetic, as_of=now)
-        found |= {key: value[-rules.avoid_days - 1:].any(axis=0) for key, value in filings.items() if key in rules.avoid}
+        filings |= disclosure_signals(session, later, ids, synthetic, as_of=now)
+    if any(key.startswith("financial:") for key in rules.avoid):
+        filings |= financial_signals(session, later, ids, synthetic_sources, synthetic, as_of=now)
+    found |= {key: value[-rules.avoid_days - 1:].any(axis=0) for key, value in filings.items() if key in rules.avoid}
     avoided = {key: int(hit[candidates].sum()) for key, hit in sorted(found.items())}
     reasons = {ids[n]: [key for key, hit in sorted(found.items()) if hit[n]] for n in candidates}
     return {"trade_date": days[-1], "candidates": len(candidates), "avoided": avoided,
             "ranked": [i for i, hit in reasons.items() if not hit], "excluded": {i: hit for i, hit in reasons.items() if hit}}
+
+
+def market_trend(session: Session, source: str, now: datetime) -> str | None:
+    """시장 ETF의 추세(bull | bear | sideways). 같은 출처의 일봉이 모자라면 None."""
+    rows = list(reversed(session.scalars(
+        select(DailyBarRecord)
+        .where(DailyBarRecord.instrument_id == MARKET_BENCHMARKS["KRW"], DailyBarRecord.source == source,
+               DailyBarRecord.adjusted.is_(False), DailyBarRecord.available_at <= now)
+        .order_by(DailyBarRecord.trade_date.desc()).limit(LOOKBACK_BARS)).all()))
+    regimes = classify([r.close for r in adjusted_bars(session, rows)]) if rows else []
+    return regimes[-1].trend if regimes and regimes[-1] is not None else None
 
 
 def _last_day(session: Session, source: str, now: datetime) -> tuple[date, datetime] | None:
@@ -117,22 +142,29 @@ def run_market_pick(session: Session, account: PaperAccount, costs: CostModel, s
     if last is None or now - last[1] > timedelta(days=STALE_DAYS):
         return finish(skipped=f"no fresh {source} prices")
     day = last[0]
-    if session.scalar(select(PaperOrder.id).where(
+    # 주문이 하나도 없던 달(같은 종목을 그대로 두었거나 쉬는 달)도 선정 기록으로 이미 바꾼 달임을 안다
+    chosen_on = (account.strategy_state or {}).get("trade_date")
+    if (chosen_on and date.fromisoformat(chosen_on) >= day.replace(day=1)) or session.scalar(select(PaperOrder.id).where(
             PaperOrder.account_id == account.id, PaperOrder.client_ref == CLIENT_REF,
             PaperOrder.reference_date >= day.replace(day=1)).limit(1)):
         return finish(skipped="already rebalanced this month")
 
-    chosen = pick(session, source, synthetic, rules, now)
+    chosen = pick(session, source, synthetic, rules, now, synthetic_sources)
     value = valuation(session, account, synthetic_sources, now)
     held = {p["instrument_id"]: p for p in value["positions"]}
     waiting = {o.instrument_id for o in pending_orders(session, account.id)}
     # 팔 수 없는 종목의 금액은 나눌 돈에서 뺀다
     stuck = {i for i, p in held.items() if p["price_date"] != day or i in waiting}
-    investable = value["equity"] - sum((held[i]["market_value"] for i in stuck), Decimal(0))
+    # 팔 수 없는 종목과 출금 예정 금액은 나눌 돈에서 뺀다
+    investable = max(value["equity"] - sum((held[i]["market_value"] for i in stuck), Decimal(0)) - account.reserved_cash, Decimal(0))
     closes = dict(session.execute(select(DailyBarRecord.instrument_id, DailyBarRecord.close).where(
         DailyBarRecord.source == source, DailyBarRecord.adjusted.is_(False), DailyBarRecord.trade_date == day,
         DailyBarRecord.instrument_id.in_({*chosen["ranked"], *held}))).tuples().all())
     slots = max(rules.size - len(stuck), 0)
+    trend = market_trend(session, source, now) if rules.cash_in_downtrend else None
+    resting = trend == "bear"
+    if resting:
+        slots = 0
     # 슬리피지·수수료를 포함한 예상 매수가로 수량을 잡는다
     markup = (1 + CostModel.rate(costs.slippage_bps)) * (1 + CostModel.rate(costs.commission_bps))
     targets = {i: 0 for i in held if i not in stuck}
@@ -173,4 +205,7 @@ def run_market_pick(session: Session, account: PaperAccount, costs: CostModel, s
         "excluded": [{"instrument_id": i, "name": names.get(i), "reasons": keys} for i, keys in excluded.items()],
         "kept_unsold": sorted(stuck),
     }
+    if rules.cash_in_downtrend:
+        # resting이면 시장이 하락 추세라 새로 담지 않았다. market_trend가 None이면 시장 ETF 일봉이 없어 확인하지 못한 것이다
+        account.strategy_state |= {"market_trend": trend, "resting": resting}
     return finish(plans=plans, orders=orders, selection=selection)

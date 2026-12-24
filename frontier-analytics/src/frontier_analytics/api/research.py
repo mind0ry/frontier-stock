@@ -5,6 +5,7 @@
 과거 재생 계좌의 시계 이동(`/paper/accounts/{id}/advance`)."""
 
 import uuid
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
@@ -23,6 +24,8 @@ from frontier_analytics.api.schemas import (
     PaperPositionOut,
     PortfolioBacktestRequest,
     ReplayAdvance,
+    ReserveOut,
+    ReservePut,
     StrategySignalOut,
     WalkForwardRequest,
 )
@@ -31,7 +34,7 @@ from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.db import get_session
 from frontier_analytics.errors import DomainError, to_http
 from frontier_analytics.instruments.service import instrument_names
-from frontier_analytics.paper_trading import comparison, replay
+from frontier_analytics.paper_trading import comparison, replay, reserve
 from frontier_analytics.paper_trading import service as paper
 from frontier_analytics.paper_trading import snapshots
 from frontier_analytics.paper_trading.models import PaperAccount
@@ -98,6 +101,9 @@ def _account_out(session: Session, account: PaperAccount) -> PaperAccountOut:
         strategy=account.strategy, strategy_params=account.strategy_params or {},
         instrument_ids=account.instrument_ids or [], data_source=account.data_source,
         comparison_group=account.comparison_group, replay_clock=account.replay_clock, strategy_state=account.strategy_state,
+        reserved_cash=account.reserved_cash, reserve_note=account.reserve_note,
+        available_cash=max(account.cash - account.reserved_cash, Decimal(0)),
+        reserve_shortfall=max(account.reserved_cash - account.cash, Decimal(0)),
         market_value=value["market_value"], equity=value["equity"], return_=value["return"],
         positions=[PaperPositionOut(**p) for p in value["positions"]],
         performance=paper.performance(session, account.id), created_at=account.created_at,
@@ -123,6 +129,16 @@ def list_accounts(session: SessionDep, replay_only: Annotated[bool, Query(alias=
     """모의 계좌와 평가액·수익률 (전략별 성과 비교용, 수익률 내림차순). 과거 재생 계좌는 replay=true일 때만 준다."""
     accounts = [_account_out(session, a) for a in paper.list_accounts(session, replay_only)]
     return sorted(accounts, key=lambda a: a.return_, reverse=True)
+
+
+@router.put("/paper/accounts/{account_id}/reserve", response_model=ReserveOut, response_model_by_alias=True)
+def put_reserve(account_id: uuid.UUID, body: ReservePut, session: SessionDep):
+    """출금 예정 금액을 정한다(0이면 해제). 이 금액은 매수에 쓰지 않고, 현금이 모자라면 보유 종목을 비중대로 파는 가상 주문을 낸다."""
+    try:
+        account, orders = reserve.set_reserve(session, account_id, body.amount, body.note, PAPER_COSTS, SYNTHETIC_SOURCES)
+    except DomainError as exc:
+        raise to_http(exc)
+    return ReserveOut(account=_account_out(session, account), orders=orders)
 
 
 @router.post("/paper/accounts/{account_id}/run-strategy", response_model=dict)

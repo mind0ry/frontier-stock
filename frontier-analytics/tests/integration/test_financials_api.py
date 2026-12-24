@@ -2,7 +2,10 @@
 
 from dataclasses import replace
 from datetime import date, datetime, timezone
+import uuid
 from decimal import Decimal
+
+from sqlalchemy import text
 
 from frontier_analytics.config import get_settings
 from frontier_analytics.db import session_factory
@@ -101,3 +104,36 @@ def test_valuation_uses_known_reports_and_rebases_shares(client):
     partial = client.get(path, params={"as_of": now.isoformat()}).json()["valuation"]
     assert not partial["company_wide"] and partial["market_cap"] == "800"
     assert partial["per"] is None and partial["pbr"] is None
+
+
+def test_listed_offset_walks_all_domestic_common_stocks(client, migrated_db, monkeypatch):
+    from types import SimpleNamespace
+
+    from frontier_analytics.jobs import handlers
+
+    with migrated_db.begin() as conn:
+        conn.execute(text("INSERT INTO instruments (instrument_id, exchange, symbol, name, currency, asset_type, is_active, external_ids, source) "
+                          "SELECT 'XKRX:' || lpad((n * 10)::text, 6, '0'), 'XKRX', lpad((n * 10)::text, 6, '0'), '종목' || n, 'KRW', 'stock', n <> 3, "
+                          "'{}', 'data_go_kr' FROM generate_series(1, 5) n"))
+        # 우선주(끝자리 5), 스팩, ETF는 뺀다
+        conn.execute(text("INSERT INTO instruments (instrument_id, exchange, symbol, name, currency, asset_type, is_active, external_ids, source) VALUES "
+                          "('XKRX:000015', 'XKRX', '000015', '종목1우', 'KRW', 'stock', true, '{}', 'x'), "
+                          "('XKOS:400000', 'XKOS', '400000', '어떤스팩1호', 'KRW', 'stock', true, '{}', 'x'), "
+                          "('XKRX:069500', 'XKRX', '069500', 'KODEX 200', 'KRW', 'etf', true, '{}', 'x')"))
+    seen = []
+    monkeypatch.setattr(handlers, "LISTED_BATCH", 3)
+    monkeypatch.setattr(handlers, "get_provider", lambda *args, **kwargs: None)
+    monkeypatch.setattr(handlers, "ingest_financials", lambda session, provider, targets, years: (
+        seen.append(targets), SimpleNamespace(id=uuid.uuid4(), status="succeeded", error=None))[1])
+    kind = handlers.JOB_KINDS["ingest_financials"]
+
+    def run(offset):
+        with session_factory()() as session:
+            return kind.run(session, kind.schema(provider="opendart", include_share_counts=False, listed_offset=offset), get_settings(), uuid.uuid4())
+
+    assert (run(0)["instruments"], run(0)["next_offset"]) == (3, 3)
+    last = run(3)
+    assert (last["instruments"], last["next_offset"]) == (1, None) and run(6)["instruments"] == 0
+    assert seen[0] == ["XKRX:000010", "XKRX:000020", "XKRX:000040"] and seen[2] == ["XKRX:000050"]
+    assert client.post("/api/v1/jobs", json={"kind": "ingest_financials", "params": {
+        "provider": "opendart", "listed_offset": 0, "instrument_ids": ["XKRX:000010"]}}).status_code == 422

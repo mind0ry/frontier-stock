@@ -55,5 +55,17 @@ def test_calendar_schedule_skips_holidays(client):
         s.commit()
         assert enqueue_due(s, due) == 1
         assert s.get(JobSchedule, "daily-close").next_run_at == datetime(2026, 12, 28, 9, 30, tzinfo=timezone.utc)
+    # 장중 반복: 10:00 회차 뒤에는 같은 날 10:15
+    repeated = client.put("/api/v1/job-schedules/disclosures", json={
+        "kind": "ingest_news", "params": {"provider": "fixture", "lookback_days": 0}, "local_time": "08:00", "calendar": "XKRX",
+        "repeat_minutes": 15, "until_time": "18:30", "enabled": True})
+    assert repeated.status_code == 201 and repeated.json()["repeat_minutes"] == 15, repeated.text
+    assert client.put("/api/v1/job-schedules/disclosures", json={**repeated.json(), "until_time": None}).status_code == 422
+    ten = datetime(2026, 12, 24, 1, 0, tzinfo=timezone.utc)
+    with session_factory()() as s:
+        s.get(JobSchedule, "disclosures").next_run_at = ten
+        s.commit()
+        assert enqueue_due(s, ten) == 1
+        assert s.get(JobSchedule, "disclosures").next_run_at == datetime(2026, 12, 24, 1, 15, tzinfo=timezone.utc)
     # 달력 없이 다시 저장하면 요일만 보는 일정으로 돌아간다
     assert client.put(url, json={k: v for k, v in body.items() if k != "calendar"}).json()["calendar"] is None

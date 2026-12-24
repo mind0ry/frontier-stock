@@ -1,6 +1,8 @@
-"""수집·공급자 API: 공급자 목록, 종목 마스터 수집, 일봉 수집 실행(현재 동기 실행), 수집 실행 기록 조회."""
+"""수집·공급자 API: 공급자 목록, 시세가 어디까지 들어왔는지(`GET /api/v1/data-status`),
+종목 마스터 수집, 일봉 수집 실행(현재 동기 실행), 수집 실행 기록 조회."""
 
 import uuid
+from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -8,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from frontier_analytics.api.schemas import (
     DailyBarIngestRequest,
+    DataStatusOut,
     IngestionRunOut,
     InstrumentIngestRequest,
     ProviderOut,
@@ -15,6 +18,7 @@ from frontier_analytics.api.schemas import (
 from frontier_analytics.collectors.batch import ingest_daily_bars, ingest_instruments
 from frontier_analytics.collectors.models import IngestionRun
 from frontier_analytics.config import Settings, event_thresholds, get_settings
+from frontier_analytics.data_quality.freshness import data_status
 from frontier_analytics.db import get_session
 from frontier_analytics.errors import DomainError, NotFound, to_http
 from frontier_analytics.providers.registry import SYNTHETIC_SOURCES, get_provider, is_configured, list_providers
@@ -45,6 +49,12 @@ def providers(settings: SettingsDep):
         )
         for info, implemented in list_providers()
     ]
+
+
+@router.get("/data-status", response_model=list[DataStatusOut])
+def get_data_status(session: SessionDep):
+    """출처·통화별 마지막 일봉 날짜와 빠진 거래일 수. 수집 일정이 돌지 않는 상황을 찾는 데 쓴다."""
+    return data_status(session, datetime.now(timezone.utc), SYNTHETIC_SOURCES)
 
 
 @router.post("/ingestion/instruments", response_model=IngestionRunOut)

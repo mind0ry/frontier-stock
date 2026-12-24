@@ -36,6 +36,9 @@ class PaperAccount(Base):
     data_source: Mapped[str | None] = mapped_column(String(50))
     # 비교 그룹: quant | ai | quant_ai | ai_memory | ai_team (없으면 비교 대상이 아님)
     comparison_group: Mapped[str | None] = mapped_column(String(20))
+    # 출금 예정 금액: 매수에 쓰지 않는 현금. 현금이 모자라면 보유 종목을 팔아 마련한다 (paper_trading/reserve.py)
+    reserved_cash: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
+    reserve_note: Mapped[str | None] = mapped_column(String(200))
     # 전략의 마지막 실행 기록 (전 종목 규칙 계좌: 고른 종목, 피한 종목과 이유). 설명용이며 계산에는 쓰지 않는다
     strategy_state: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # 과거 재생 전용 계좌의 가상 현재 시각 (없으면 일반 모의 계좌)

@@ -21,6 +21,7 @@ from frontier_analytics.instruments.service import get_instrument
 from frontier_analytics.news_intelligence.strategy_data import load_strategy_disclosures
 from frontier_analytics.paper_trading import market_pick
 from frontier_analytics.paper_trading.models import PaperAccount, PaperPosition
+from frontier_analytics.paper_trading.reserve import raise_cash
 from frontier_analytics.paper_trading.service import (
     OrderRequest,
     apply_corporate_actions,
@@ -107,13 +108,17 @@ def run_strategy(
     if account.replay_clock is not None and now is None:
         raise DomainError("replay account runs its strategy when the clock advances")
     now = now or datetime.now(timezone.utc)
+    # 출금 예정 금액보다 현금이 모자라면 먼저 판다. 같은 날 이 종목들은 전략 주문에서 대기 중으로 빠진다
+    reserve_orders = raise_cash(session, account, costs, synthetic_sources, now)
     if account.strategy in PORTFOLIO_STRATEGIES:
-        return PORTFOLIO_STRATEGIES[account.strategy](session, account, costs, synthetic_sources, now, commit=commit)
+        outcome = PORTFOLIO_STRATEGIES[account.strategy](session, account, costs, synthetic_sources, now, commit=commit)
+        return outcome | ({"reserve_orders": reserve_orders} if reserve_orders else {})
     if not account.strategy or not account.instrument_ids:
         raise DomainError("account has no strategy or instruments")
     apply_corporate_actions(session, account, synthetic_sources, now, commit=commit)
     strategy = build_strategy(account.strategy, account.strategy_params or {})
-    equity = valuation(session, account, synthetic_sources, now)["equity"]
+    # 출금 예정 금액은 투자할 돈에서 뺀다
+    equity = max(valuation(session, account, synthetic_sources, now)["equity"] - account.reserved_cash, Decimal(0))
     waiting = {o.instrument_id: o.idempotency_key for o in pending_orders(session, account.id)}
     n = len(account.instrument_ids)
 
@@ -166,4 +171,6 @@ def run_strategy(
                "run_at": now.isoformat()}
     if warnings:
         outcome["warnings"] = warnings
+    if reserve_orders:
+        outcome["reserve_orders"] = reserve_orders
     return outcome

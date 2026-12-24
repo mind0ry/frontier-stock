@@ -77,3 +77,16 @@ def test_delisted_stock_keeps_its_last_price():
 def test_student_tail_matches_known_values():
     assert student_tail(2.042, 30) == pytest.approx(0.025, abs=1e-4)
     assert student_tail(-1.812, 10) == pytest.approx(0.95, abs=1e-3)
+
+
+def test_financial_kinds_compare_with_the_same_period_last_year():
+    from frontier_analytics.pattern_research.service import financial_kinds
+
+    def kinds(profit, before, sales="100", sales_before="100"):
+        return financial_kinds({"operating_income": profit, "revenue": sales}, {"operating_income": before, "revenue": sales_before})
+
+    assert kinds("130", "100") == ["profit_up"] and kinds("129", "100") == [] and kinds("70", "100") == ["profit_down"]
+    assert kinds("0", "100") == ["turn_loss"] and kinds("5", "-10") == ["turn_profit"] and kinds("-5", "-10") == []
+    assert kinds("100", "100", "120") == ["sales_up"] and kinds("100", "100", "80") == ["sales_down"]
+    # 전년 값이 없거나 숫자가 아니면 판단하지 않는다
+    assert financial_kinds({"operating_income": "100"}, {}) == [] and kinds("abc", "100") == [] and kinds("100", "NaN") == []

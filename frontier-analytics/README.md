@@ -76,10 +76,16 @@ docker compose -f compose.yaml -f compose.prod.yaml exec -T analytics \
 이벤트 계약: `contracts/events/market-event-v1.schema.json`. outbox publisher: `python -m frontier_analytics.outbox_worker` (통합 compose의 `analytics-outbox`). 장기 작업: `POST /api/v1/jobs`(202)로 등록하고 `python -m frontier_analytics.job_worker`(통합 compose의 `analytics-worker`)가 실행한다.
 
 단독 개발: `docker compose up -d --build` (통합 환경과 동시 실행하지 말 것).
+출금 예정 금액: `PUT /api/v1/paper/accounts/{id}/reserve` `{"amount": "500000", "note": "1월 출금"}`. 그 금액은 매수에 쓰지 않고 전략의 투자 금액에서 뺀다. 현금이 모자라면 보유 종목을 평가액 비중대로 파는 가상 주문을 낸다(다음 장 시가). `amount: 0`이면 해제한다.
+
+정기 일정의 장중 반복: `PUT /api/v1/job-schedules/{id}`에 `repeat_minutes`(5~240)와 `until_time`을 함께 주면 그날 `local_time`부터 그 간격으로 실행한다. 공시를 장중에 받을 때 쓴다(`ingest_news`, `lookback_days: 0`).
+
+시세가 제때 들어오는지: `GET /api/v1/data-status` — 출처·통화별 마지막 일봉 날짜, 지금쯤 있어야 할 날짜, 빠진 거래일 수.
+
 ## 전 종목 수집과 모의 매매 연구
 
 1. `POST /api/v1/jobs` `{"kind": "ingest_market_bars", "params": {}}` — 금융위원회 자료로 국내 전 종목·ETF 일봉을 2020-01-02부터 이어 받는다. 하루 단위로 저장하므로 멈춰도 다음 실행이 이어 간다. 하루 1회 일정으로 등록할 수 있다(13시 이후).
-2. `POST /api/v1/jobs` `{"kind": "pattern_study", "params": {"horizons": [5, 20]}}` — 가격·거래량·공시 조건을 전 종목에 적용해 모의로 사고판다. 앞 60% 기간에서 찾고 뒤 40%에서 한 번 확인한다.
+2. `POST /api/v1/jobs` `{"kind": "pattern_study", "params": {"horizons": [5, 20]}}` — 가격·거래량·공시·재무 조건을 전 종목에 적용해 모의로 사고판다. 재무 조건은 `python3 infra/scripts/ingest_all_financials.py`로 재무를 받아 둔 종목에만 생긴다. 앞 60% 기간에서 찾고 뒤 40%에서 한 번 확인한다.
 3. `GET /api/v1/pattern-studies/{id}` — 조건별 결과. `confirmed`(재확인됨), `inconclusive`, `refuted`(뒤 기간에 반대), `no_effect`, `insufficient`(사례 부족).
 4. core `POST /api/v1/learning/pattern-studies/{id}/memories` — `confirmed`만 기억 후보로 보낸다.
 
@@ -94,6 +100,7 @@ docker compose -f compose.yaml -f compose.prod.yaml exec -T analytics \
 - 거래대금 상위 200종목에서 `avoid` 조건에 걸린 종목을 빼고 거래대금 순으로 `size`(기본 20)종목을 같은 비중으로 담는다. 매달 첫 일봉이 나오면 바꾼다.
 - `avoid`: 연구의 조건 이름 또는 `disclosure:<공시 종류>`. `avoid_days`(기본 1): 최근 며칠의 신호까지 피할지.
 - 한 자리의 돈으로 한 주도 못 사는 종목은 건너뛴다(결과의 `selection.unaffordable`).
+- `cash_in_downtrend: true`면 교체하는 날 시장 ETF가 하락 추세일 때 새로 담지 않고 판다(기본 꺼짐, 효과 검증 전).
 - 고른 종목과 피한 종목·이유는 계좌 조회의 `strategy_state`에 남는다. 화면과 Telegram이 이것을 보여 준다.
 - 과거로 돌려 비교: `python3 infra/scripts/replay_market_pick.py --start 2021-06-01 --end 2026-12-01`.
 - `ingest_market_bars`가 최신까지 받으면 자동으로 실행한다. `replay_start`를 주면 과거로도 돌려 볼 수 있다. 피할 조건은 2024-02-29 이후 자료까지 보고 정했으므로 과거 재생은 동작 확인용이며 성과의 증거가 아니다.

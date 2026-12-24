@@ -30,7 +30,7 @@ def put_schedule(
     try:
         schedule, created = schedules.upsert_schedule(
             session, schedule_id, body.kind, body.params, body.weekdays, body.local_time, body.timezone, body.enabled,
-            calendar=body.calendar,
+            calendar=body.calendar, repeat_minutes=body.repeat_minutes, until_time=body.until_time,
         )
     except ValidationError as exc:
         raise params_error(exc)

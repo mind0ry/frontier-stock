@@ -145,6 +145,11 @@ class PaperAccountOut(BaseModel):
     comparison_group: ComparisonGroup | None = None
     # 과거 재생 계좌의 가상 현재 시각. 평가액도 이 시각 기준이다 (일반 계좌는 null)
     replay_clock: datetime | None = None
+    # 출금 예정 금액(매수에 쓰지 않는 현금), 매수에 쓸 수 있는 현금, 출금 예정 금액에 모자란 현금
+    reserved_cash: DecimalStr = Decimal(0)
+    reserve_note: str | None = None
+    available_cash: DecimalStr = Decimal(0)
+    reserve_shortfall: DecimalStr = Decimal(0)
     # 전략의 마지막 실행 기록. 전 종목 규칙 계좌는 고른 종목(picked)과 피한 종목·이유(excluded)를 담는다
     strategy_state: dict[str, Any] | None = None
     market_value: DecimalStr
@@ -154,6 +159,19 @@ class PaperAccountOut(BaseModel):
     # 체결 기록 기준 성과: 청산 수·승률·거래당 기대수익·손익비·실현손익
     performance: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
+
+
+class ReservePut(BaseModel):
+    """출금 예정 금액. 0이면 해제한다."""
+
+    amount: Decimal = Field(ge=0, max_digits=18, decimal_places=2)
+    note: str | None = Field(default=None, max_length=200)
+
+
+class ReserveOut(BaseModel):
+    account: PaperAccountOut
+    # 모자란 현금을 마련하려고 낸 가상 매도 주문 (다음 장 시가 체결)
+    orders: list[dict[str, Any]]
 
 
 class PaperOrderCreate(BaseModel):
