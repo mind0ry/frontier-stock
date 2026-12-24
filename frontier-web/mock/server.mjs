@@ -56,6 +56,11 @@ const meeting = (id, topic, extra) => ({
   messages: [[1, 'market-analyst', '[가짜] 업황이 좋아지고 있어 비중을 늘릴 만하다.'], [1, 'risk-manager', '[가짜] 한 업종에 몰리면 손실이 커질 수 있다.'], [2, 'market-analyst', '추가 의견 없음'], [0, 'cio', '요약']].map(([round, employee_id, content], seq) => ({ round, seq, employee_id, content })), ...extra,
 })
 const routes = {
+  '/market/paper-accounts/a4/selections': [
+    { trade_date: '2026-12-01', start: '2026-12-03', end: '2026-12-23', ongoing: true, resting: false, picked: 6, picked_return: 0.0121, excluded: 2, excluded_return: -0.0312, difference: 0.0433 },
+    { trade_date: '2026-11-02', start: '2026-11-04', end: '2026-12-01', ongoing: false, resting: false, picked: 6, picked_return: 0.0204, excluded: 41, excluded_return: 0.0331, difference: -0.0127 },
+    { trade_date: '2026-10-01', start: '2026-10-06', end: '2026-11-02', ongoing: false, resting: true, picked: 0, picked_return: null, excluded: 38, excluded_return: -0.0412, difference: null },
+  ],
   '/market/data-status': [{ source: 'data_go_kr', currency: 'KRW', last_trade_date: '2026-12-23', expected_trade_date: '2026-12-23', instruments: 2831, missing_sessions: process.env.LATE ? 3 : 0 }],
   '/market/job-schedules': [
     { id: 'market-bars', kind: 'ingest_market_bars', params: { provider: 'data_go_kr' }, weekdays: [0, 1, 2, 3, 4], local_time: '14:00', timezone: 'Asia/Seoul', calendar: 'XKRX', enabled: true, next_run_at: ago(-20), last_run_at: ago(4) },

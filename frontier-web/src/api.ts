@@ -112,6 +112,8 @@ export interface Account {
   /** 출금 예정 금액(매수에 쓰지 않음)과 그 금액에 모자란 현금 */
   reserved_cash?: string
   reserve_shortfall?: string
+  /** 지금까지의 출금 - 입금 (더 넣었으면 음수). return은 입출금의 영향을 뺀 수익률이다 */
+  withdrawn?: string
 }
 
 /** 전 종목 규칙 계좌가 마지막으로 고른 종목과 피한 종목·이유 */
@@ -128,9 +130,26 @@ export interface Selection {
   resting?: boolean
 }
 
+/** 전 종목 규칙 계좌의 선정 한 번과 그 뒤 성적 (종목별 같은 비중 평균, 비용 제외) */
+export interface SelectionResult {
+  trade_date: string
+  start: string | null
+  end: string | null
+  ongoing: boolean
+  resting: boolean
+  picked: number
+  picked_return: number | null
+  excluded: number
+  excluded_return: number | null
+  difference: number | null
+}
+
 export interface EquityPoint {
   date: string
   equity: string
+  /** 그때까지의 출금 - 입금과, 돈을 넣거나 빼지 않았다면의 평가액 */
+  withdrawn?: string
+  adjusted_equity?: string | null
   benchmark_equity: string | null
   /** 첫 비교 가능 기록부터의 시장 ETF 누적 수익률 */
   market_return?: string | null

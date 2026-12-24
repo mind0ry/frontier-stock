@@ -80,6 +80,17 @@ test('대상 종목이 없는 계좌는 시장 ETF와 비교한다', () => {
   expect(profitSeries([{ date: '2026-01-01', equity: '100', benchmark_equity: '100', market_return: '0.1' }], null).kind).toBe('holding')
 })
 
+test('출금은 손실로 보이지 않는다', () => {
+  // 100에서 110이 된 뒤 55를 빼고, 남은 55가 다시 10% 오른다
+  const points = [{ ...point('2026-01-01', 100), withdrawn: '0', adjusted_equity: '100' }, { ...point('2026-01-02', 55), withdrawn: '55', adjusted_equity: '110' },
+    { ...point('2026-01-03', 60.5), withdrawn: '55', adjusted_equity: '121' }]
+  const { rate, amount } = profitSeries(points, 100)
+  expect(rate.account[1]).toBeCloseTo(0.1)
+  expect(rate.account[2]).toBeCloseTo(0.21)
+  expect(amount.account).toEqual([0, 10, 15.5])
+  expect(profits(points, 100, false).map((p) => p.value)).toEqual([0, 10, 5.5])
+})
+
 test('일별·월별 손익의 합은 기간 손익과 같다', () => {
   const points = [point('2026-01-30', 100), point('2026-01-31', 90), point('2026-02-01', 120), point('2026-02-02', 125)]
   expect(profits(points, null, false).map((p) => p.value)).toEqual([-10, 30, 5])

@@ -41,12 +41,18 @@ export interface Series {
 /** 비교 기준의 종류: 대상 종목을 그냥 들고 있었을 때, 또는 시장 ETF */
 export type BenchmarkKind = 'holding' | 'market'
 
+/** 번 돈을 셀 때의 평가액: 출금한 돈도 내 돈이므로 더한다 */
+const kept = (p: EquityPoint) => Number(p.equity) + Number(p.withdrawn ?? 0)
+/** 수익률을 셀 때의 평가액: 출금하지 않았다면의 값이라 출금해도 끊기지 않는다 */
+export const undisturbed = (p: EquityPoint) => Number(p.adjusted_equity ?? p.equity)
+
 /**
  * 기준 금액 대비 손익 금액과 수익률. initial(시작 자본)을 주면 그 값이, 없으면 첫 기록이 기준이다.
  * 기간 중간부터 볼 때 비교 기준은 처음 값이 있는 날에 계좌와 같은 위치에서 출발시킨다.
  */
 export function profitSeries(points: EquityPoint[], initial: number | null): { base: number; amount: Series; rate: Series; kind: BenchmarkKind } {
-  const equity = points.map((p) => Number(p.equity))
+  const equity = points.map(undisturbed)
+  const owned = points.map(kept)
   let raw = points.map((p) => (p.benchmark_equity === null ? null : Number(p.benchmark_equity)))
   let kind: BenchmarkKind = 'holding'
   // 대상 종목이 정해져 있지 않은 계좌(전 종목 규칙)는 시장 ETF와 비교한다. 처음 값이 있는 날의 계좌 평가액에서 출발시킨다
@@ -59,10 +65,12 @@ export function profitSeries(points: EquityPoint[], initial: number | null): { b
   const base = initial ?? equity[0]
   const first = raw.findIndex((v) => v !== null)
   const scale = initial !== null || first < 0 ? 1 : equity[first] / raw[first]!
-  const amount = { account: equity.map((v) => v - base), benchmark: raw.map((v) => (v === null ? null : v * scale - base)) }
+  const moneyBase = initial ?? owned[0]
+  const benchmark = raw.map((v) => (v === null ? null : v * scale - base))
+  const amount = { account: owned.map((v) => v - moneyBase), benchmark }
   return {
     base, amount, kind,
-    rate: { account: amount.account.map((v) => v / base), benchmark: amount.benchmark.map((v) => (v === null ? null : v / base)) },
+    rate: { account: equity.map((v) => v / base - 1), benchmark: benchmark.map((v) => (v === null ? null : v / base)) },
   }
 }
 
@@ -75,10 +83,10 @@ export interface Profit {
 export function profits(points: EquityPoint[], initial: number | null, monthly: boolean): Profit[] {
   const result: Profit[] = []
   points.forEach((point, i) => {
-    const before = i > 0 ? Number(points[i - 1].equity) : initial
+    const before = i > 0 ? kept(points[i - 1]) : initial
     if (before === null) return
     const label = monthly ? point.date.slice(0, 7) : point.date
-    const value = Number(point.equity) - before
+    const value = kept(point) - before
     const last = result[result.length - 1]
     if (last?.label === label) last.value += value
     else result.push({ label, value })

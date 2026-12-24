@@ -1,6 +1,6 @@
 // 계좌 화면: 모의투자(가상 자금)와 실계좌(실제 돈)를 분리하고, 각각 국내(원화)와 미국(달러)을 나란히 보여준다. 모두 조회 전용이다.
 import { type ReactNode, useState } from 'react'
-import type { Account, EquityPoint, ExecutionAccount, ExecutionOrder, ExecutionOverview, Order, Selection, System } from './api'
+import type { Account, EquityPoint, ExecutionAccount, ExecutionOrder, ExecutionOverview, Order, Selection, SelectionResult, System } from './api'
 import { label, money, percent, signedMoney, time } from './format'
 import { ProfitChart, Sparkline } from './ProfitChart'
 import { Card, Change, Load, Segmented, Status, Stock, Synthetic, useGet } from './ui'
@@ -99,13 +99,41 @@ function SelectionCard({ state }: { state: Selection }) {
   )
 }
 
+/** 달마다 고른 종목과 피한 종목이 그 뒤 얼마나 올랐는지 */
+function SelectionHistory({ id }: { id: string }) {
+  return (
+    <Card title="피한 것이 도움이 됐나" note="다음 선정까지 종목별 같은 비중 평균 수익률이며 비용은 빼지 않았습니다. 몇 달의 차이는 우연일 수 있습니다.">
+      <Load<SelectionResult[]> path={`/market/paper-accounts/${id}/selections`} empty="아직 선정 기록이 없습니다.">
+        {(rows) => (
+          <div className="scroll">
+            <table>
+              <thead><tr><th>선정일</th><th className="num">고른 종목</th><th className="num">피한 종목</th><th className="num">차이</th></tr></thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.trade_date}>
+                    <td>{r.trade_date}{r.ongoing && <span className="muted"> · 진행 중</span>}</td>
+                    <td className="num">{r.resting ? <span className="muted">쉼</span> : <><Change value={r.picked_return}>{percent(r.picked_return)}</Change> <span className="muted">{r.picked}개</span></>}</td>
+                    <td className="num"><Change value={r.excluded_return}>{percent(r.excluded_return)}</Change> <span className="muted">{r.excluded}개</span></td>
+                    <td className="num"><Change value={r.difference}>{r.difference === null ? '–' : `${percent(r.difference)}p`}</Change></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Load>
+    </Card>
+  )
+}
+
 function StrategyAccounts({ selected }: { selected: string }) {
   return (
     <Load<Account[]> path="/market/paper-accounts" empty="등록된 모의 계좌가 없습니다.">
       {(accounts) => {
         const account = accounts.find((a) => a.id === selected) ?? accounts[0]
         const { currency } = account
-        const profit = Number(account.equity) - Number(account.initial_cash)
+        const withdrawn = Number(account.withdrawn ?? 0)
+        const profit = Number(account.equity) + withdrawn - Number(account.initial_cash)
         return (
           <>
             <AccountBoard accounts={accounts} current={account.id} />
@@ -117,17 +145,19 @@ function StrategyAccounts({ selected }: { selected: string }) {
                   : <ProfitChart points={points} currency={currency} initial={Number(account.initial_cash)} />}
               </Load>
             </Card>
+            {account.strategy_state?.trade_date && <SelectionHistory key={`history-${account.id}`} id={account.id} />}
             </div>
             <div>
             <section className="card hero">
               <div>
                 <p className="muted">{MARKETS[currency as keyof typeof MARKETS]?.[0]} · {account.name}{account.strategy && label(account.strategy) !== account.name && ` · ${label(account.strategy)}`} {account.allow_synthetic && <Synthetic />}</p>
                 <p className="figure">{money(account.equity, currency)}</p>
-                <p><Change value={profit}>{signedMoney(profit, currency)} ({percent(account.return)})</Change> <span className="muted">시작 자본 대비, 현금배당 제외</span></p>
+                <p><Change value={profit}>{signedMoney(profit, currency)} ({percent(account.return)})</Change> <span className="muted">시작 자본 대비, 현금배당 제외{withdrawn !== 0 && ', 입출금 반영'}</span></p>
               </div>
               <dl>
                 <div><dt>시작 자본</dt><dd>{money(account.initial_cash, currency)}</dd></div>
                 <div><dt>현금</dt><dd>{money(account.cash, currency)}</dd></div>
+                {withdrawn !== 0 && <div><dt>{withdrawn > 0 ? '출금한 금액' : '더 넣은 금액'}</dt><dd>{money(String(Math.abs(withdrawn)), currency)}</dd></div>}
                 {Number(account.reserved_cash ?? 0) > 0 && (
                   <div><dt>출금 예정</dt><dd>{money(account.reserved_cash!, currency)} <span className="muted">{Number(account.reserve_shortfall ?? 0) > 0
                     ? `${money(account.reserve_shortfall!, currency)} 모자람, 매도 중` : '준비됨'}</span></dd></div>
@@ -136,7 +166,6 @@ function StrategyAccounts({ selected }: { selected: string }) {
                 <div><dt>이익 난 거래</dt><dd>{percent(account.performance.win_rate, false)}</dd></div>
               </dl>
             </section>
-            {account.strategy_state?.trade_date && <SelectionCard state={account.strategy_state} />}
             <Card title="보유 종목">
               {account.positions.length === 0 ? <p className="muted">보유한 종목이 없습니다.</p> : (
                 <div className="scroll">
@@ -156,6 +185,7 @@ function StrategyAccounts({ selected }: { selected: string }) {
                 </div>
               )}
             </Card>
+            {account.strategy_state?.trade_date && <SelectionCard state={account.strategy_state} />}
             <Card title="최근 모의 주문">
               <Load<Order[]> path={`/market/paper-accounts/${account.id}/orders?limit=50`} empty="주문이 없습니다.">
                 {(orders) => (

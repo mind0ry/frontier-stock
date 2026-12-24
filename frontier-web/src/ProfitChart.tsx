@@ -1,7 +1,7 @@
 // 수익 그래프: 기간·단위 선택, 누적 수익 선(비교 기준 포함), 일별·월별 손익 막대, 표. 마우스와 방향키로 날짜별 값을 본다. 목록용 작은 선(Sparkline)도 있다.
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
 import type { EquityPoint } from './api'
-import { inRange, linePath, profits, profitSeries, ticks } from './chart'
+import { inRange, linePath, profits, profitSeries, ticks, undisturbed } from './chart'
 import { money, percent, signedMoney } from './format'
 import { Change, Segmented } from './ui'
 
@@ -214,7 +214,7 @@ function BarChart({ bars, currency, name }: { bars: { label: string; value: numb
 
 /** 목록에 넣는 작은 추이 선. 값은 옆 칸의 숫자로 읽으므로 화면 낭독기에는 숨긴다. */
 export function Sparkline({ points }: { points: EquityPoint[] }) {
-  const values = points.map((p) => Number(p.equity))
+  const values = points.map(undisturbed)
   const [low, high] = [Math.min(...values), Math.max(...values)]
   return (
     <svg className="spark" width={120} height={32} aria-hidden="true">
