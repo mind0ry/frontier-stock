@@ -47,7 +47,32 @@ form.center input:not([hidden]) { display: block; width: 100%; margin-top: 4px; 
 .badge { font-size: 12px; font-weight: 400; padding: 1px 8px; border: 1px solid var(--axis); border-radius: 99px; color: var(--muted); white-space: nowrap; }
 .code { font-size: 12px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
-.chips .badge { color: var(--text); }
+.chips .badge { color: var(--ink); }
+a.badge { text-decoration: none; }
+a.badge[aria-current] { color: var(--ink); background: var(--raised); }
+dl.facts { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); margin-bottom: 12px; }
+.meter { height: 6px; margin: 4px 0 14px; background: var(--raised); border-radius: 99px; overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--warn); border-radius: 99px; }
+.share { display: inline-block; width: 90px; height: 6px; margin-right: 6px; vertical-align: middle; background: var(--raised); border-radius: 99px; overflow: hidden; }
+.share i { display: block; height: 100%; background: var(--ink); border-radius: 99px; }
+button.plain { border: 0; background: none; padding: 2px 0; text-align: left; text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; }
+button.plain[aria-pressed="true"] { font-weight: 700; text-decoration-color: var(--ink); }
+.path .share { width: 160px; }
+.market.by-method { grid-template-columns: minmax(430px, 1fr) minmax(0, 2fr); }
+.side { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; overflow-y: auto; }
+.weight { display: flex; align-items: center; gap: 6px; }
+.weight input { width: 76px; text-align: right; }
+.act[aria-pressed="true"] { border-color: var(--ink); }
+.switches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 24px; }
+.markets:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.switch { display: flex; align-items: center; gap: 10px; padding: 6px 0; cursor: pointer; }
+.switch input { width: 18px; height: 18px; accent-color: var(--ink); }
+.form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.form input, .form select { background: var(--raised); color: var(--ink); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font: inherit; }
+.form input[type="number"], .form input.amount { width: 150px; text-align: right; }
+button.act { background: var(--raised); color: var(--ink); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+button.act:hover:not(:disabled) { border-color: var(--ink); }
+button.act:disabled { opacity: 0.5; cursor: default; }
 .badge.live { border-color: var(--warn); color: var(--warn); }
 .gain { color: var(--gain); }
 .loss { color: var(--loss); }
@@ -130,10 +155,9 @@ details .scroll { max-height: 260px; overflow-y: auto; }
 .board a.plain { grid-template-columns: minmax(0, 1fr) auto; }
 .markets.top { align-items: start; }
 /* 상황판: 화면 높이에 맞추고 넘치는 목록만 칸 안에서 스크롤한다. 낮은 화면에서는 글자를 줄이지 않고 페이지가 스크롤된다. */
-.wall { display: grid; grid-template-rows: auto minmax(0, 3fr) minmax(0, 2fr); gap: 12px; height: calc(100vh - 40px); min-height: 680px; }
+.wall { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; height: calc(100vh - 40px); min-height: 680px; }
 .strip { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 10px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
-.wall-markets { grid-row: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-height: 0; }
-.wall-feeds { grid-row: 3; display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 3fr)); gap: 12px; min-height: 0; }
+.wall-markets { grid-row: 2; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; min-height: 0; }
 .panel { display: flex; flex-direction: column; min-height: 0; margin: 0; padding: 14px 16px; }
 .panel h2 { margin-bottom: 8px; }
 .panel-body { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-width: thin; }

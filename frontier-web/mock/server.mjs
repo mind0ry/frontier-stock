@@ -55,13 +55,91 @@ const meeting = (id, topic, extra) => ({
   context: { references: ['[시세] 삼성전자(XKRX:005930) 2026-12-23 종가 69,017 KRW, 수익률 1일 +0.4% (출처: fixture-synthetic, 합성 데이터)'] },
   messages: [[1, 'market-analyst', '[가짜] 업황이 좋아지고 있어 비중을 늘릴 만하다.'], [1, 'risk-manager', '[가짜] 한 업종에 몰리면 손실이 커질 수 있다.'], [2, 'market-analyst', '추가 의견 없음'], [0, 'cio', '요약']].map(([round, employee_id, content], seq) => ({ round, seq, employee_id, content })), ...extra,
 })
+const measured = (mean, events = 5400) => ({ mean, win_rate: 0.5 + mean * 4, events, blocks: 60, t: mean * 200 })
+const pattern = (signal, status, found, held, extra) => ({ signal, group: 'all', horizon: 20, status, direction: found > 0 ? 'up' : 'down', discovery: measured(found), holdout: held === null ? null : measured(held), net_return: found > 0 && held !== null ? held - 0.0031 : null, by_year: Object.fromEntries([2021, 2022, 2023, 2024, 2025, 2026].map((y, i) => [y, found * (i === 3 ? -0.4 : 1)])), ...extra })
+const study = { id: 's1', synthetic: true, created_at: ago(5), summary: { start: '2020-01-02', end: '2026-12-22', split_date: '2024-02-29', instruments: 2831, round_trip_cost: 0.0031, simulated_trades: 8123456 } }
+const span = (r, mdd = -0.21) => ({ start: '2021-01-06', end: '2026-12-22', return: r, yearly_rate: r / 5, max_drawdown: mdd })
+const variant = (name, found, held, extra) => ({ name, missing: [], turnover: 0.31, resting: 0, periods: 71, all: span(found + held), discovery: span(found), holdout: span(held), ...extra })
+const backtest = { start: '2021-01-06', end: '2026-12-22', instruments: 2831, synthetic: true, market: { all: span(0.41, -0.33), discovery: span(0.18), holdout: span(0.2) },
+  variants: [variant('기준 (피하지 않음)', 0.22, 0.17), variant('피할 조건', 0.31, 0.24), variant('피할 조건 + 하락장 쉬기', 0.27, 0.19, { resting: 14, all: span(0.46, -0.12) }), variant('피할 조건 + 먼저 담기: 60일 수익률 상위', 0.52, 0.11, { turnover: 0.62 }),
+    { name: '피할 조건 + 먼저 담기: 순자산 대비 쌈', missing: ['valuation:book_cheap'], all: null, discovery: null, holdout: null }] }
+const notifications = { muted: ['tasks'], daily_report: true, weekly_report: true, alerts: { services: '서비스가 멈추거나 다시 살아났을 때', safety: '긴급 정지와 매수 차단', stale: '시세가 2거래일 넘게 밀렸을 때', quality: '시세가 틀리게 들어온 것 같을 때', day_trade: '단타의 하루 결과와 손실 한도로 멈춤', jobs: '수집·분석 작업 실패', tasks: '직원 업무 실패', decisions: '투자 판단 (제안·체결·실패)', accounts: '전 종목 계좌의 종목 교체', news: '보유 종목의 중요 공시', reserve: '출금할 현금이 준비됐을 때', studies: '조건 연구 완료', backtests: '규칙 조합 비교 완료' } }
+// 단타 계좌의 오늘 상태와 검증 결과 (모두 가짜 값)
+const dayTrader = {
+  strategy: 'day_trade', initial_cash: '3000000', cash: '2442400', equity: '3004300', return: '0.0014', positions: [{ instrument_id: 'XKRX:035420', name: 'NAVER', quantity: 3, avg_price: '187300', last_price: '187300', market_value: '561900', unrealized_pnl: '0' }], performance: { closed_trades: 2, win_rate: 0.5 },
+  strategy_state: {
+    day: new Date().toISOString().slice(0, 10), last_bar: '11:42', final: false, halted: null, halted_label: null, watched: 30, pnl: '4300', wins: 1,
+    rules: { risk_per_trade: '0.3', daily_loss: '1', monthly_loss: '5', max_trades: 6, max_positions: 3 },
+    limits: { per_trade: '9000', per_day: '30000', per_position: '180000' },
+    open: [{ instrument_id: 'XKRX:035420', name: 'NAVER', quantity: 3, entry: '187300', at: '10:58', stop: '184500', target: '192900' }],
+    trades: [
+      { instrument_id: 'XKRX:000660', name: 'SK하이닉스', bought_at: '09:34', sold_at: '10:12', entry: '176500', exit: '180100', reason_label: '목표가', pnl: '13200' },
+      { instrument_id: 'XKRX:005380', name: '현대차', bought_at: '09:51', sold_at: '10:03', entry: '241000', exit: '238000', reason_label: '손절', pnl: '-8900' },
+    ],
+  },
+}
+const dayBacktest = {
+  synthetic: false, start: '2026-12-08', end: '2026-12-23', days: 12, trades: 31, win_rate: '0.42', average_win: '11800', average_loss: '-7600',
+  return: '0.0031', worst_day: '-0.0082', max_drawdown: '-0.014', enough: false,
+  exits: { close: { label: '마감 전 정리', count: 9 }, stop: { label: '손절', count: 15 }, target: { label: '목표가', count: 7 } },
+  halts: { loss_streak: { label: '연속으로 잃어 오늘은 새로 사지 않습니다', count: 3 } },
+}
+const controlLog = [{ id: 'c0', actor: 'service', action: 'reserve', detail: { account_id: 'a4', amount: '500000' }, created_at: ago(30) }]
+const singles = [account('a5', '단타', dayTrader), account('a1', '모멘텀 전략'), account('a3', '이동평균 전략', { strategy: 'sma_cross' }), account('a4', '전 종목 규칙', { strategy: 'market_pick', reserved_cash: '500000', reserve_shortfall: '0', withdrawn: '300000', positions: [{ instrument_id: 'XKRX:000660', name: 'SK하이닉스', quantity: 30, avg_price: '171000', last_price: '176500', market_value: '5295000', unrealized_pnl: '165000' }],
+    strategy_state: { trade_date: '2026-12-01', candidates: 200, unaffordable: 3, labels: { jump_up: '급등', volatile: '변동성 상위', week_losers: '5일 수익률 하위' },
+      picked: [['000660', 'SK하이닉스'], ['035420', 'NAVER'], ['005380', '현대차'], ['373220', 'LG에너지솔루션'], ['207940', '삼성바이오로직스'], ['068270', null]].map(([c, name]) => ({ instrument_id: `XKRX:${c}`, name })),
+      excluded: [{ instrument_id: 'XKRX:005930', name: '삼성전자', reasons: ['jump_up'] }, { instrument_id: 'XKOS:247540', name: '에코프로비엠', reasons: ['volatile', 'week_losers'] }] } }), account('a2', '새 계좌', { allow_synthetic: false }), usAccount('u1', '미국 모멘텀', 'momentum'), usAccount('u2', '미국 지수 보유', 'buy_and_hold')]
+// 한 계좌를 투자방식으로 나눈 계좌 (비율은 제어 요청으로 바뀐다)
+const weights = { issue: 50, day_trade: 15, market_pick: 25 }
+const plan = (name, label, grade, exit_label, bought_on) => ({ name, label, grade, exit_label, bought_on, ordered_at: ago(48) })
+const issueState = {
+  market: 'up', usable: 4, note: null, paused: [{ signal: 'p', label: '[가짜] 영업이익 급증 발표' }],
+  positions: { 'XKRX:000660': plan('SK하이닉스', '[가짜] 공급계약 공시가 나온 종목', 'confirmed', '20거래일 보유 뒤 매도', '2026-12-21'), 'XKOS:247540': plan('에코프로비엠', '[가짜] 거래량이 20일 평균의 3배 이상이고 오른 종목', 'trial', '20일 이동평균 아래로 내려가면 매도') },
+  closed: [{ instrument_id: 'XKRX:035720', name: '카카오', label: '[가짜] 자기주식 소각 공시가 나온 종목', bought_on: '2026-12-10', sold_on: '2026-12-17', return: 0.041 }, { instrument_id: 'XKRX:051910', name: 'LG화학', label: '[가짜] 영업이익 급증 발표', bought_on: '2026-12-08', sold_on: '2026-12-15', return: -0.023 }],
+}
+const research = (m) => ({
+  events_by_year: { 2020: 120, 2021: 164, 2022: 131, 2023: 158, 2024: 170, 2025: 157 }, path: { 0: m * 0.5, 2: m * 0.7, 5: m, 10: m * 1.2, 20: m * 1.4 },
+  methods: Object.fromEntries([['day', 0.4], ['hold_5', 0.9], ['hold_20', 1.3], ['stop', 1.2], ['sma', 0.8], ['momentum', 0.6]].map(([how, k], n) => [how, { discovery: m * k, holdout: m * k * 0.9, net: m * k, win_rate: 0.47 + n * 0.01, average_gain: 0.02 + n * 0.012, average_loss: -0.018 - n * 0.007, worst: how === 'stop' ? -0.098 : -0.04 - n * 0.022 }])),
+  contexts: { big_calm: { exit: 'hold_20', discovery: m, holdout: m * 0.8, fits: m > 0, use: m > 0.01 }, big_wild: { exit: 'stop', discovery: m * 1.1, holdout: m * 0.6, fits: m > 0, use: false }, small_calm: { exit: 'hold_5', discovery: m * 0.6, holdout: m * 0.2, fits: m > 0, use: false }, small_wild: { exit: 'day', discovery: m * 1.6, holdout: m * 1.3, fits: m > 0, use: m > 0 },
+    up: { exit: 'hold_20', discovery: m * 1.2, holdout: m, fits: m > 0, use: m > 0 }, down: { exit: 'day', discovery: m * 0.3, holdout: m * 0.1, fits: m > 0, use: false } },
+  examples: [{ instrument_id: 'XKRX:000660', name: '[가짜] SK하이닉스', bought_on: '2024-05-13', sold_on: '2024-06-11', return: 0.312 }, { instrument_id: 'XKRX:005380', name: '[가짜] 현대차', bought_on: '2023-02-03', sold_on: '2023-03-06', return: -0.171 }],
+})
+const issue = (label, grade, exit_label, past, mean, change, size, down = true) => ({ signal: label, label: `[가짜] ${label}`, grade, exit: 'hold_20', exit_label, events: 900, holdout: { mean: past, win_rate: 0.5 }, works_in: { up: true, down },
+  grade_now: change === 'promoted' ? 'trial' : grade, exit_now: 'hold_20', exit_now_label: exit_label, size, change, ...research(mean), live: { hold_20: { events: 40 + Math.round(Math.abs(mean) * 9000), mean, win_rate: 0.5 } } })
+const playbook = {
+  id: 'pb1', synthetic: true, created_at: ago(2), summary: { start: '2020-01-02', end: '2026-12-22', split_date: '2024-03-04', live_start: '2026-10-12', live_days: 51, conditions: [{ signal: 'volatile', label: '[가짜] 최근 20거래일 가격 변동이 상위 10%로 큰 종목', role: 'avoid', origin: 'avoid', past: -0.021, live: { mean: -0.018, events: 900 }, expected: -0.02 }, { signal: 'jump_up', label: '[가짜] 하루에 8% 이상 오른 종목', role: null, origin: 'avoid', past: -0.009, live: { mean: 0.031, events: 210 }, expected: 0.002 }, { signal: 'half_year_winners', label: '[가짜] 최근 120거래일 수익률이 상위 10%인 종목', role: 'prefer', origin: null, past: 0.004, live: { mean: 0.022, events: 880 }, expected: 0.012 }], exits: { day: '당일 매도', hold_5: '5거래일 보유 뒤 매도', hold_20: '20거래일 보유 뒤 매도', stop: '20거래일 보유, 8% 내리면 손절', sma: '20일 이동평균 아래로 내려가면 매도', momentum: '20일 전보다 싸지면 매도' }, contexts: { big_calm: '대형, 출렁임 작음', big_wild: '대형, 출렁임 큼', small_calm: '소형, 출렁임 작음', small_wild: '소형, 출렁임 큼', up: '상승장', down: '하락장' }, rehearsal: { trades: 412, return: 0.127, max_drawdown: -0.164 } },
+  entries: [issue('공급계약 공시', 'confirmed', '20거래일 보유 뒤 매도', 0.009, 0.014, 'grown', 1.3), issue('자기주식 소각 공시', 'confirmed', '당일 매도', 0.012, 0.008, 'exit', 1), issue('영업이익 급증 발표', 'confirmed', '5거래일 보유 뒤 매도', 0.007, -0.011, 'paused', 0),
+    issue('거래량 3배, 상승', 'trial', '20일 이동평균 아래로 내려가면 매도', 0.004, 0.001, 'shrunk', 0.6, false), issue('조회공시·풍문', 'rejected', '당일 매도', -0.002, 0.013, 'promoted', 1, false),
+    issue('유상증자 공시', 'avoid', '당일 매도', -0.015, -0.018, null, 0), issue('하루 8% 이상 하락', 'rejected', '5거래일 보유 뒤 매도', -0.002, -0.004, null, 0), { signal: 'x', label: 'x', grade: 'insufficient', grade_now: 'insufficient', exit: null, exit_now: null, events: 3, live: {}, size: 0, change: null }],
+}
+function mixAccount() {
+  const pick = singles.find((a) => a.id === 'a4'), equity = Number(histories.a4.at(-1).equity)
+  const row = (key, label, weight, share, profit) => ({ key, label, weight, value: String(Math.round(equity * share)), actual: String(share * 100), profit })
+  const index = Math.round(equity * 0.412), stock = Math.round(equity * 0.389)
+  return {
+    ...pick, id: 'a6', name: '내 계좌', strategy: 'mix', reserved_cash: '0', withdrawn: '0', cash: String(equity - index - stock),
+    positions: [{ instrument_id: 'XKRX:035720', name: '카카오', quantity: 98, avg_price: '45100', last_price: String(Math.round(index / 98)), market_value: String(index), unrealized_pnl: '530000' }, ...pick.positions],
+    strategy_state: { ...pick.strategy_state, day_trade: { ...dayTrader.strategy_state, plan: { variant: 'more_volume', label: '거래량 3배일 때만', size: 1, reason: 'switched', days: 51 }, ranking: [{ variant: 'more_volume', label: '거래량 3배일 때만', mean: 0.0009, total: 0.046, worst: -0.008 }, { variant: 'base', label: '기본 (30분 최고가 돌파)', mean: 0.0001, total: 0.004, worst: -0.0098 }, { variant: 'early', label: '15분 최고가 돌파', mean: -0.0006, total: -0.031, worst: -0.0099 }], market_change: '0.34', weak_market: 0, market_trend: 'bull' }, issue: issueState },
+    allocation: [row('issue', '이슈 매매', weights.issue, 0.471, '1320000'), row('day_trade', '단타', weights.day_trade, 0.047, '18600'), row('market_pick', '전 종목 규칙', weights.market_pick, 0.244, '674000'),
+      row('cash', '현금', 100 - Object.values(weights).reduce((a, b) => a + b, 0), 0.238, null)],
+  }
+}
 const routes = {
+  '/market/paper-accounts/a4/cash-flows': [{ id: 'f2', kind: 'withdrawal', amount: '800000', note: 'Telegram 기록', recorded_at: ago(30) }, { id: 'f1', kind: 'deposit', amount: '500000', note: null, recorded_at: ago(200) }],
   '/market/paper-accounts/a4/selections': [
     { trade_date: '2026-12-01', start: '2026-12-03', end: '2026-12-23', ongoing: true, resting: false, picked: 6, picked_return: 0.0121, excluded: 2, excluded_return: -0.0312, difference: 0.0433 },
     { trade_date: '2026-11-02', start: '2026-11-04', end: '2026-12-01', ongoing: false, resting: false, picked: 6, picked_return: 0.0204, excluded: 41, excluded_return: 0.0331, difference: -0.0127 },
     { trade_date: '2026-10-01', start: '2026-10-06', end: '2026-11-02', ongoing: false, resting: true, picked: 0, picked_return: null, excluded: 38, excluded_return: -0.0412, difference: null },
   ],
+  '/market/pattern-studies': [study, { ...study, id: 's0', created_at: ago(80) }],
+  '/market/pattern-studies/s0': { ...study, id: 's0', results: [], labels: {} },
+  '/market/pattern-studies/s1': { ...study, labels: { 'valuation:book_cheap': '시가총액이 순자산에 비해 가장 싼 10%인 종목', jump_up: '하루에 8% 이상 오른 종목', volatile: '최근 20거래일 가격 변동이 상위 10%로 큰 종목', calm: '최근 20거래일 가격 변동이 하위 10%로 작은 종목', year_high: '종가가 직전 250거래일 최고 종가를 넘은 종목' },
+    results: [pattern('valuation:book_cheap', 'confirmed', 0.0112, 0.0087), pattern('jump_up', 'confirmed', -0.0141, -0.0123), pattern('jump_up', 'confirmed', -0.0052, -0.0061, { horizon: 5, group: 'small' }), pattern('volatile', 'confirmed', -0.0204, -0.0188, { group: 'large' }),
+      pattern('calm', 'confirmed', 0.0031, 0.0022), pattern('year_high', 'inconclusive', 0.0044, 0.0011), pattern('year_high', 'insufficient', 0.0044, null, { discovery: null, direction: null })] },
+  '/control/notifications': () => notifications, '/control/log': () => controlLog,
+  '/control/options': { jobs: { market_bars: '국내 전 종목 시세 받기 (마지막 날 다음부터)', disclosures: '오늘 공시 받기', listed_shares: '상장주식수 과거분 채우기', pattern_study: '조건 연구 실행', pick_backtest: '규칙 조합 비교 실행', issue_playbook: '이슈별 대응 다시 배우기', minute_bars: '오늘 1분 시세 받기 (단타 계좌도 함께 돈다)', day_trade_backtest: '단타 규칙 검증 실행' }, presets: ['rules', 'baseline', 'rest_in_downtrend', 'day_trade'] },
   '/market/data-status': [{ source: 'data_go_kr', currency: 'KRW', last_trade_date: '2026-12-23', expected_trade_date: '2026-12-23', instruments: 2831, missing_sessions: process.env.LATE ? 3 : 0 }],
+  '/market/data-quality': { source: 'data_go_kr', last_trade_date: '2026-12-23', days_checked: 5, issues: process.env.LATE ? [{ code: 'big_moves', trade_date: '2026-12-23', count: 2, examples: ['XKRX:000020', 'XKOS:247540'] }] : [] },
   '/market/job-schedules': [
     { id: 'market-bars', kind: 'ingest_market_bars', params: { provider: 'data_go_kr' }, weekdays: [0, 1, 2, 3, 4], local_time: '14:00', timezone: 'Asia/Seoul', calendar: 'XKRX', enabled: true, next_run_at: ago(-20), last_run_at: ago(4) },
     { id: 'disclosures-intraday', kind: 'ingest_news', params: { provider: 'opendart' }, weekdays: [0, 1, 2, 3, 4], local_time: '08:00', repeat_minutes: 15, until_time: '18:30', timezone: 'Asia/Seoul', calendar: 'XKRX', enabled: true, next_run_at: ago(-0.2), last_run_at: ago(0.05) },
@@ -77,10 +155,11 @@ const routes = {
     decision('d4', 'ADD', 'submitted', { mode: 'execution' }), decision('d5', 'BUY', 'shadowed', { mode: 'execution' })],
   '/evaluations': [{ decision_id: 'd1', horizon_days: 7, status: 'evaluated', price_return: '0.031', market_return: '0.012', hit: true }],
   '/evaluations/summary': { employees: [{ employee_id: 'cio', horizon_days: 7, evaluated: 12, directional: 9, hit_rate: 0.5556, avg_directional_return: 0.0121, market_compared: 8, avg_directional_excess_return: -0.0034 }], reviewers: [] },
-  '/market/paper-accounts': [account('a1', '모멘텀 전략'), account('a3', '이동평균 전략', { strategy: 'sma_cross' }), account('a4', '전 종목 규칙', { strategy: 'market_pick', reserved_cash: '500000', reserve_shortfall: '0', positions: [{ instrument_id: 'XKRX:000660', name: 'SK하이닉스', quantity: 30, avg_price: '171000', last_price: '176500', market_value: '5295000', unrealized_pnl: '165000' }],
-    strategy_state: { trade_date: '2026-12-01', candidates: 200, unaffordable: 3, labels: { jump_up: '급등', volatile: '변동성 상위', week_losers: '5일 수익률 하위' },
-      picked: [['000660', 'SK하이닉스'], ['035420', 'NAVER'], ['005380', '현대차'], ['373220', 'LG에너지솔루션'], ['207940', '삼성바이오로직스'], ['068270', null]].map(([c, name]) => ({ instrument_id: `XKRX:${c}`, name })),
-      excluded: [{ instrument_id: 'XKRX:005930', name: '삼성전자', reasons: ['jump_up'] }, { instrument_id: 'XKOS:247540', name: '에코프로비엠', reasons: ['volatile', 'week_losers'] }] } }), account('a2', '새 계좌', { allow_synthetic: false }), usAccount('u1', '미국 모멘텀', 'momentum'), usAccount('u2', '미국 지수 보유', 'buy_and_hold')],
+  '/market/issue-playbooks': [playbook],
+  '/market/minute-bars': [{ source: 'kis', days: 12, first_bar_at: ago(60 * 24 * 16), last_bar_at: ago(3), instruments: 30 }],
+  '/market/paper-accounts/a5/equity': { points: histories.a4.map((p, i) => ({ ...p, equity: String(3000000 + i * 180 + Math.round(Math.sin(i / 5) * 9000)), benchmark_equity: null, market_return: String(i * 0.0004) })) }, '/market/paper-accounts/a5/orders': [],
+  '/market/paper-accounts': () => (process.env.MOCK_ACCOUNTS === 'all' ? [mixAccount(), ...singles] : [mixAccount()]),
+  '/market/paper-accounts/a6/equity': { points: histories.a4.map((p, i) => ({ ...p, benchmark_equity: null, market_return: String(i * 0.0004) })) }, '/market/paper-accounts/a6/orders': [], '/market/paper-accounts/a6/cash-flows': [], '/market/paper-accounts/a6/selections': () => routes['/market/paper-accounts/a4/selections'],
   '/market/paper-accounts/a1/equity': { points: histories.a1 }, '/market/paper-accounts/a2/equity': { points: [] }, '/market/paper-accounts/a3/equity': { points: histories.a3 },
   '/market/paper-accounts/a1/orders': [{ id: 'o1', instrument_id: 'XKRX:005930', side: 'buy', quantity: 120, filled_quantity: 120, status: 'filled', fill_price: '66500', reject_reason: null, created_at: ago(30) }, { id: 'o2', instrument_id: 'XKRX:000660', side: 'buy', quantity: 900, filled_quantity: 0, status: 'rejected', fill_price: null, reject_reason: 'insufficient cash', created_at: ago(31) }],
   '/market/paper-accounts/u1/equity': { points: histories.u1 }, '/market/paper-accounts/u2/equity': { points: histories.u2 }, '/market/paper-accounts/u1/orders': [], '/market/paper-accounts/u2/orders': [],
@@ -109,7 +188,7 @@ const routes = {
     { id: 'l1', employee_id: 'cio', rule: '[가짜] 단기간에 크게 오른 종목은 이후 시장보다 덜 오른다', applies_when: '최근 20일 수익률이 높을 때', horizon_days: 30, provider: 'mock', status: 'testing', applied: 8, hits: 5 },
     { id: 'l2', employee_id: 'cio', rule: '[가짜] 거래량이 줄며 오르면 약하다', applies_when: '거래량 감소', horizon_days: 30, provider: 'mock', status: 'refuted', applied: 20, hits: 9 },
   ],
-  '/market/jobs': [{ id: 'j1', kind: 'daily_pipeline', status: 'succeeded', error: null, created_at: ago(1), finished_at: ago(1) }, { id: 'j2', kind: 'ingest_news', status: 'failed', error: 'opendart: HTTP 500', created_at: ago(6), finished_at: ago(6) }],
+  '/market/jobs': (url) => (url.searchParams.get('kind') === 'day_trade_backtest' ? [{ id: 'j8', kind: 'day_trade_backtest', status: 'succeeded', error: null, created_at: ago(2), finished_at: ago(2), result: dayBacktest }] : url.searchParams.get('kind') === 'pick_backtest' ? [{ id: 'j9', kind: 'pick_backtest', status: 'succeeded', error: null, created_at: ago(3), finished_at: ago(3), result: backtest }] : [{ id: 'j1', kind: 'daily_pipeline', status: 'succeeded', error: null, created_at: ago(1), finished_at: ago(1) }, { id: 'j2', kind: 'ingest_news', status: 'failed', error: 'opendart: HTTP 500', created_at: ago(6), finished_at: ago(6) }]),
 }
 
 createServer(async (req, res) => {
@@ -125,6 +204,17 @@ createServer(async (req, res) => {
   if (!req.headers.cookie?.includes('mock=1')) return send(401, { detail: { code: 'unauthorized' } })
   if (path === '/session') return send(200, { role: 'viewer' })
   if (process.env.BROKEN && path.startsWith('/market')) return send(502, { detail: { code: 'upstream_error' } })
+  if (path.startsWith('/control/') && req.method !== 'GET') {
+    // 제어 요청: 헤더를 확인하고, 받은 내용을 기록에 남긴 뒤 알림 설정만 실제로 바꾼다
+    if (req.headers['x-frontier-control'] !== '1') return send(403, { detail: { code: 'read_only_session' } })
+    let text = ''
+    for await (const chunk of req) text += chunk
+    const body = JSON.parse(text || '{}')
+    if (path === '/control/notifications') Object.assign(notifications, body)
+    if (path.endsWith('/allocation')) Object.assign(weights, body.weights)
+    controlLog.unshift({ id: `c${controlLog.length}`, actor: 'web', action: path.split('/').at(-1) === 'notifications' ? 'notifications' : path.split('/')[2] === 'accounts' ? (path.split('/')[4] ?? 'account') : path.split('/')[2].replace(/s$/, ''), detail: body, created_at: new Date().toISOString() })
+    return send(200, path === '/control/notifications' ? notifications : { id: 'x', ...body })
+  }
   if (typeof routes[path] === 'function') return send(200, routes[path](url))
   return routes[path] ? send(200, routes[path]) : send(404, { detail: { code: 'not_found' } })
 }).listen(port, '127.0.0.1', () => console.log(`mock core: http://127.0.0.1:${port} (password: mock)`))

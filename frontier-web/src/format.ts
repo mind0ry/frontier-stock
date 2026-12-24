@@ -1,4 +1,5 @@
 // 표시 형식: 금액·비율·시각을 한국어 화면용 문자열로 바꾸고, 코드 값을 한국어 이름으로 바꾼다.
+import type { JobSchedule } from './api'
 
 export function money(value: string | null, currency: string): string {
   if (value === null) return '–'
@@ -45,10 +46,20 @@ const LABELS: Record<string, string> = {
   ceo: 'CEO 지시', schedule: '정기', event: '시장 이벤트', employee: '직원 요청',
   disclosure: '공시', news: '뉴스',
   earnings: '실적', risk: '위험', capital: '자본', contract: '계약', structure: '지배구조', management: '경영진',
-  daily_pipeline: '일일 수집·전략 실행', ingest_daily_bars: '일봉 수집', ingest_instruments: '종목 수집', ingest_news: '뉴스·공시 수집', ingest_market_bars: '전 종목 시세 수집', ingest_financials: '재무 수집', ingest_macro: '경제지표 수집', pattern_study: '모의 매매 연구',
+  daily_pipeline: '일일 수집·전략 실행', ingest_daily_bars: '일봉 수집', ingest_instruments: '종목 수집', ingest_news: '뉴스·공시 수집', ingest_market_bars: '전 종목 시세 수집', ingest_financials: '재무 수집', ingest_macro: '경제지표 수집', pattern_study: '모의 매매 연구', ingest_listed_shares: '상장주식수 수집', pick_backtest: '규칙 조합 비교', issue_playbook: '이슈별 대응 학습', ingest_minute_bars: '1분 시세 수집', day_trade_backtest: '단타 규칙 검증', day_trade: '단타', mix: '투자방식 나눔',
   backtest: '백테스트', walk_forward: '워크포워드', portfolio_backtest: '다종목 백테스트', replay: '과거 재현', run_strategy: '전략 실행',
+  count_drop: '종목 수가 평소보다 크게 줄었음', bad_prices: '시가·종가가 고가·저가 범위를 벗어남', big_moves: '분할을 반영하고도 하루 31% 넘게 움직임',
   data_go_kr: '국내 시세', kis: 'KIS 시세', 'fixture-synthetic': '합성 시세',
   momentum: '모멘텀', buy_and_hold: '단순 보유', sma_cross: '이동평균 교차', capital_raise_pause: '유상증자 회피', market_pick: '전 종목 규칙',
 }
 
 export const label = (code: string): string => LABELS[code] ?? code
+
+const DAYS = ['월', '화', '수', '목', '금', '토', '일']
+
+/** 일정이 도는 때를 한 줄로: 평일 08:00~18:30 15분마다 (거래일만) */
+export function scheduleText(s: Pick<JobSchedule, 'weekdays' | 'local_time' | 'repeat_minutes' | 'until_time' | 'calendar'>): string {
+  const days = s.weekdays.join() === '0,1,2,3,4' ? '평일' : s.weekdays.length === 7 ? '매일' : s.weekdays.map((d) => DAYS[d]).join('·')
+  const hours = s.repeat_minutes && s.until_time ? `${s.local_time}~${s.until_time} ${s.repeat_minutes}분마다` : s.local_time
+  return `${days} ${hours}${s.calendar ? ' (거래일만)' : ''}`
+}

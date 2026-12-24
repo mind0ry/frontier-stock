@@ -1,8 +1,12 @@
 // 표시 형식과 그래프 계산 테스트.
 import { expect, test } from 'vitest'
 import { inRange, linePath, profits, profitSeries, ticks } from '../src/chart'
-import { label, money, percent, safeUrl, signedMoney, time } from '../src/format'
-import { scheduleText } from '../src/insights'
+import { label, money, percent, safeUrl, scheduleText, signedMoney, time } from '../src/format'
+import { describe as describeLog } from '../src/control'
+import { checkWeights, STYLES } from '../src/allocation'
+import { learned, whenToBuy } from '../src/issues'
+import { lossUsed, planText } from '../src/daytrade'
+import { steady, verdict } from '../src/research'
 
 test('금액과 비율', () => {
   expect(money('1234567.89', 'KRW')).toBe('1,234,568원')
@@ -61,6 +65,55 @@ test('전체는 시작 자본, 일부 기간은 첫 기록이 기준', () => {
   expect(part.rate.account[1]).toBeCloseTo(0.1)
   expect(part.rate.benchmark[0]).toBeCloseTo(0)
   expect(part.rate.benchmark[1]).toBeCloseTo(0.2)
+})
+
+test('비용을 빼고 남아야 사는 조건이다', () => {
+  expect(verdict({ status: 'confirmed', direction: 'up', net_return: 0.004 })).toBe('buy')
+  expect(verdict({ status: 'confirmed', direction: 'up', net_return: -0.001 })).toBe('cost')
+  expect(verdict({ status: 'confirmed', direction: 'down', net_return: null })).toBe('avoid')
+  expect(verdict({ status: 'refuted', direction: 'up', net_return: null })).toBe('unclear')
+  expect(verdict({ status: 'insufficient', direction: null, net_return: null })).toBe('none')
+  expect(steady({ direction: 'down', by_year: { 2021: -0.01, 2022: 0.002, 2023: -0.03 } })).toEqual([2, 3])
+})
+
+test('이슈를 어떤 장에서 사는지', () => {
+  expect(whenToBuy({ grade_now: 'confirmed', size: 1, works_in: { up: true, down: true } })).toBe('언제나')
+  expect(whenToBuy({ grade_now: 'trial', size: 1, works_in: { up: true, down: false } })).toBe('상승장만')
+  expect(whenToBuy({ grade_now: 'avoid', size: 0, works_in: { up: true, down: true } })).toBe('–')
+  expect(whenToBuy({ grade_now: 'confirmed', size: 0, works_in: { up: true, down: true } })).toBe('쉬는 중')
+  expect(learned({ change: 'shrunk', size: 0.42 })).toBe('더 적게 (0.4배)')
+  expect(learned({ change: null, size: 1 })).toBe('그대로')
+})
+
+test('단타가 왜 이 규칙과 금액을 쓰는지 말한다', () => {
+  expect(planText({ reason: 'learning', size: 0.5, days: 3 })).toContain('절반만')
+  expect(planText({ reason: 'switched', size: 1, days: 30 })).toBe('모의매매 30일 학습, 더 나은 규칙으로 바꿈')
+  expect(planText({ reason: 'kept', size: 0.25, days: 30 })).toContain('25%로 줄임')
+  expect(planText({ reason: 'stopped', size: 0, days: 30 })).toContain('쉽니다')
+})
+
+test('투자 비율의 남는 현금과 저장할 수 없는 이유', () => {
+  for (const w of Object.values(STYLES)) expect(checkWeights(w).problem).toBeNull()
+  expect(checkWeights({ issue: 50, market_pick: 25, day_trade: 15 }).cash).toBe(10)
+  expect(checkWeights({ issue: 50, market_pick: 48, day_trade: 0 }).problem).toContain('현금')
+  expect(checkWeights({ issue: 0, market_pick: 0, day_trade: 31 }).problem).toContain('단타')
+  expect(checkWeights({ issue: 0, market_pick: 0, day_trade: 0 }).problem).toContain('한 가지')
+  expect(checkWeights({ issue: NaN, market_pick: 40, day_trade: 10 }).problem).toContain('정수')
+})
+
+test('하루 손실 한도를 얼마나 썼는지 0~1로 낸다', () => {
+  expect(lossUsed('-15000', '30000')).toBe(0.5)
+  expect(lossUsed('4300', '30000')).toBe(0)
+  expect(lossUsed('-45000', '30000')).toBe(1)
+  expect(lossUsed('0', '0')).toBe(0)
+})
+
+test('바꾼 기록을 읽기 쉬운 말로 적는다', () => {
+  expect(describeLog({ action: 'reserve', detail: { account_id: 'a', amount: '500000' } })).toBe('500,000')
+  expect(describeLog({ action: 'reserve', detail: { amount: '0' } })).toBe('해제')
+  expect(describeLog({ action: 'withdrawals', detail: { amount: null } })).toBe('잡아 둔 금액 전부')
+  expect(describeLog({ action: 'notifications', detail: { muted: ['news', 'jobs'] } })).toBe('끈 알림 2종류')
+  expect(describeLog({ action: 'schedule', detail: { id: 'market-bars', enabled: false } })).toBe('market-bars 끔')
 })
 
 test('일정이 도는 때를 한 줄로 적는다', () => {

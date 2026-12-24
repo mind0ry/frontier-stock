@@ -1,9 +1,12 @@
 // 계좌 화면: 모의투자(가상 자금)와 실계좌(실제 돈)를 분리하고, 각각 국내(원화)와 미국(달러)을 나란히 보여준다. 모두 조회 전용이다.
-import { type ReactNode, useState } from 'react'
-import type { Account, EquityPoint, ExecutionAccount, ExecutionOrder, ExecutionOverview, Order, Selection, SelectionResult, System } from './api'
+import type { ReactNode } from 'react'
+import type { Account, CashFlow, EquityPoint, ExecutionAccount, ExecutionOrder, ExecutionOverview, Order, Selection, SelectionResult } from './api'
 import { label, money, percent, signedMoney, time } from './format'
 import { ProfitChart, Sparkline } from './ProfitChart'
-import { Card, Change, Load, Segmented, Status, Stock, Synthetic, useGet } from './ui'
+import { Allocation } from './allocation'
+import { DayTradeCard } from './daytrade'
+import { IssueCard } from './issues'
+import { Card, Change, Load, Status, Stock, Synthetic, useGet } from './ui'
 
 const count = (n: number) => n.toLocaleString('ko-KR')
 export const isLive = (a: ExecutionAccount) => a.mode === 'live'
@@ -14,15 +17,14 @@ export const MARKETS = { KRW: ['국내', '원화'], USD: ['미국', '달러'] } 
 function ByMarket<T extends { currency: string }>({ items, empty, children }: { items: T[]; empty: string; children: (items: T[]) => ReactNode }) {
   return (
     <div className="markets">
-      {Object.entries(MARKETS).map(([currency, [name, unit]]) => {
-        const own = items.filter((item) => item.currency === currency)
-        return (
-          <section className="card" key={currency}>
-            <h2>{name}<span className="muted">{unit}</span></h2>
-            {own.length === 0 ? <p className="muted">{name} {empty}</p> : children(own)}
-          </section>
-        )
-      })}
+      {items.length === 0 && <section className="card"><p className="muted">{empty}</p></section>}
+      {/* 계좌가 있는 시장만 보여 준다 */}
+      {Object.entries(MARKETS).filter(([currency]) => items.some((item) => item.currency === currency)).map(([currency, [name, unit]]) => (
+        <section className="card" key={currency}>
+          <h2>{name}<span className="muted">{unit}</span></h2>
+          {children(items.filter((item) => item.currency === currency))}
+        </section>
+      ))}
     </div>
   )
 }
@@ -60,26 +62,19 @@ export const equityPath = (id: string) => `/market/paper-accounts/${id}/equity`
 
 /* ---------- 모의투자 ---------- */
 
-const PAPER_TABS = { strategy: '전략 계좌', orders: '주문 시험 계좌' }
-
 export function PaperPage({ detail }: { detail: string }) {
-  const [tab, setTab] = useState<keyof typeof PAPER_TABS>('strategy')
-  return (
-    <>
-      <div className="controls"><Segmented label="모의투자 종류" options={PAPER_TABS} value={tab} onChange={setTab} /></div>
-      {tab === 'strategy' ? <StrategyAccounts selected={detail} /> : <OrderTestAccounts />}
-    </>
-  )
+  return <StrategyAccounts selected={detail} />
 }
 
 /** 전 종목 규칙 계좌: 이번에 고른 종목과 피한 종목·이유 */
 function SelectionCard({ state }: { state: Selection }) {
   const picked = state.picked ?? [], excluded = state.excluded ?? []
   return (
-    <Card title="이번에 고른 종목" note={`${state.trade_date} 시세 기준 · 거래대금 상위 ${state.candidates ?? 0}종목에서 고름 · 순서는 거래대금이며 수익 근거가 확인된 것은 아닙니다`}>
-      <div className="chips">{picked.map((p) => <span className="badge" key={p.instrument_id}><Stock item={p} /></span>)}</div>
+    <Card title="이번에 고른 종목" note={`${state.trade_date} 시세 기준`}>
+      <div className="chips">{picked.map((p) => <span className="badge" key={p.instrument_id} title={p.reasons?.map((r) => state.labels?.[r] ?? r).join(', ')}><Stock item={p} />{p.reasons && ' ★'}</span>)}</div>
       {state.resting ? <p>시장이 하락 추세라 이번 달은 새로 담지 않고 현금으로 쉽니다.</p>
         : picked.length === 0 && <p className="muted">담을 종목이 없었습니다.</p>}
+      {picked.some((p) => p.reasons) && <p className="muted">★ 먼저 담을 조건에 걸린 종목</p>}
       {!!state.unaffordable && <p className="muted">한 주 값이 배정 금액보다 커서 건너뛴 종목 {state.unaffordable}개</p>}
       {!!state.kept_unsold?.length && <p className="muted">거래가 없어 팔지 못하고 남긴 종목 {state.kept_unsold.length}개</p>}
       <details open={excluded.length > 0 && excluded.length <= 8}>
@@ -102,7 +97,7 @@ function SelectionCard({ state }: { state: Selection }) {
 /** 달마다 고른 종목과 피한 종목이 그 뒤 얼마나 올랐는지 */
 function SelectionHistory({ id }: { id: string }) {
   return (
-    <Card title="피한 것이 도움이 됐나" note="다음 선정까지 종목별 같은 비중 평균 수익률이며 비용은 빼지 않았습니다. 몇 달의 차이는 우연일 수 있습니다.">
+    <Card title="피한 것이 도움이 됐나" note="달마다 고른 종목과 피한 종목의 수익률. 몇 달의 차이는 우연일 수 있습니다.">
       <Load<SelectionResult[]> path={`/market/paper-accounts/${id}/selections`} empty="아직 선정 기록이 없습니다.">
         {(rows) => (
           <div className="scroll">
@@ -133,10 +128,14 @@ function StrategyAccounts({ selected }: { selected: string }) {
         const account = accounts.find((a) => a.id === selected) ?? accounts[0]
         const { currency } = account
         const withdrawn = Number(account.withdrawn ?? 0)
+        // 전략에 따라 상태의 모양이 다르다
+        const state = account.strategy_state
+        const selection = state && !('day' in state) ? state : null
+        const dayTrade = state && 'day' in state ? state : selection?.day_trade ?? null
         const profit = Number(account.equity) + withdrawn - Number(account.initial_cash)
         return (
           <>
-            <AccountBoard accounts={accounts} current={account.id} />
+            {accounts.length > 1 && <AccountBoard accounts={accounts} current={account.id} />}
             <div className="detail">
             <div>
             <Card title="수익 그래프">
@@ -145,7 +144,7 @@ function StrategyAccounts({ selected }: { selected: string }) {
                   : <ProfitChart points={points} currency={currency} initial={Number(account.initial_cash)} />}
               </Load>
             </Card>
-            {account.strategy_state?.trade_date && <SelectionHistory key={`history-${account.id}`} id={account.id} />}
+            {selection?.trade_date && <SelectionHistory key={`history-${account.id}`} id={account.id} />}
             </div>
             <div>
             <section className="card hero">
@@ -166,6 +165,7 @@ function StrategyAccounts({ selected }: { selected: string }) {
                 <div><dt>이익 난 거래</dt><dd>{percent(account.performance.win_rate, false)}</dd></div>
               </dl>
             </section>
+            {account.allocation && <Card title="투자방식별 비율"><Allocation parts={account.allocation} currency={currency} /><a href="#control">목표 비율 바꾸기</a></Card>}
             <Card title="보유 종목">
               {account.positions.length === 0 ? <p className="muted">보유한 종목이 없습니다.</p> : (
                 <div className="scroll">
@@ -185,7 +185,22 @@ function StrategyAccounts({ selected }: { selected: string }) {
                 </div>
               )}
             </Card>
-            {account.strategy_state?.trade_date && <SelectionCard state={account.strategy_state} />}
+            {selection?.issue && <IssueCard state={selection.issue} />}
+            {dayTrade && <DayTradeCard account={{ ...account, strategy_state: dayTrade }} />}
+            {selection?.trade_date && <SelectionCard state={selection} />}
+            {withdrawn !== 0 && (
+              <Card title="입출금 내역">
+                <Load<CashFlow[]> key={`flows-${account.id}`} path={`/market/paper-accounts/${account.id}/cash-flows?limit=20`} empty="기록이 없습니다.">
+                  {(flows) => (
+                    <ul className="list">
+                      {flows.map((f) => (
+                        <li key={f.id}><div className="row"><span>{time(f.recorded_at)}</span><b>{f.kind === 'deposit' ? '입금' : '출금'} {money(f.amount, currency)}</b>{f.note && <span className="muted">{f.note}</span>}</div></li>
+                      ))}
+                    </ul>
+                  )}
+                </Load>
+              </Card>
+            )}
             <Card title="최근 모의 주문">
               <Load<Order[]> path={`/market/paper-accounts/${account.id}/orders?limit=50`} empty="주문이 없습니다.">
                 {(orders) => (
@@ -208,25 +223,6 @@ function StrategyAccounts({ selected }: { selected: string }) {
             </Card>
             </div>
             </div>
-          </>
-        )
-      }}
-    </Load>
-  )
-}
-
-function OrderTestAccounts() {
-  return (
-    <Load<ExecutionOverview> path="/market/execution">
-      {(overview) => {
-        if (!overview.available) return <Card title="주문 시험 계좌"><p className="muted">모의 주문 서비스가 꺼져 있거나 응답하지 않습니다.</p></Card>
-        const accounts = overview.accounts.filter((a) => !isLive(a))
-        return (
-          <>
-            <KillSwitch overview={overview} />
-            <p className="muted intro">위험 한도와 주문 처리를 시험하는 계좌입니다. 증권사로 주문을 보내지 않습니다.</p>
-            <ExecutionAccounts accounts={accounts} />
-            <Card title="최근 주문"><ExecutionOrders orders={overview.orders} accounts={accounts} /></Card>
           </>
         )
       }}
@@ -266,13 +262,6 @@ export function LivePage() {
           )
         }}
       </Load>
-      <Card title="안전 상태">
-        <Load<System> path="/system">
-          {(s) => (
-            <p>실제 주문 기능 <b>{s.live_trading ? '켜짐' : '꺼짐'}</b> <span className="muted">· 이 화면에서는 주문하거나 설정을 바꿀 수 없습니다.</span></p>
-          )}
-        </Load>
-      </Card>
     </>
   )
 }

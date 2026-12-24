@@ -1,17 +1,21 @@
 // 앱 틀: 로그인 여부 확인, 로그인 화면, 메뉴(주소의 # 뒤 값으로 화면 전환), 어두운·밝은 모드 전환, 로그아웃.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useState } from 'react'
-import { ApiError, get, login, logout } from './api'
+import { type Account, ApiError, type ExecutionOverview, get, login, logout, type System } from './api'
 import { LivePage, PaperPage } from './accounts'
 import { CollectionPage, ComparePage, LearningPage, MeetingsPage } from './insights'
+import { ControlPage } from './control'
 import { Overview } from './overview'
 import { DecisionsPage, NewsPage, TasksPage } from './pages'
+import { useGet } from './ui'
+import { ResearchPage } from './research'
 
 // [메뉴 이름, 화면, 제목 옆 표시]
 const PAGES = {
-  overview: ['개요', Overview, ''], paper: ['모의투자', PaperPage, '가상 자금'], live: ['실계좌', LivePage, '실제 돈'], compare: ['전략 비교', ComparePage, '가상 자금'],
+  overview: ['개요', Overview, ''], paper: ['모의투자', PaperPage, '가상 자금'], live: ['실계좌', LivePage, '실제 돈'], compare: ['계좌 비교', ComparePage, '가상 자금'],
+  research: ['조건 연구', ResearchPage, '가상 거래'],
   decisions: ['투자 판단', DecisionsPage, ''], tasks: ['직원 업무', TasksPage, ''], meetings: ['회의록', MeetingsPage, ''],
-  learning: ['학습', LearningPage, ''], news: ['뉴스·공시', NewsPage, ''], collection: ['수집 현황', CollectionPage, ''],
+  learning: ['학습', LearningPage, ''], news: ['뉴스·공시', NewsPage, ''], collection: ['수집', CollectionPage, ''], control: ['설정', ControlPage, ''],
 } as const
 type PageId = keyof typeof PAGES
 
@@ -51,9 +55,7 @@ export function App() {
       <header>
         <strong>Frontier Stock</strong>
         <nav aria-label="화면">
-          {Object.entries(PAGES).map(([id, [name]]) => (
-            <a key={id} href={`#${id}`} aria-current={id === page ? 'page' : undefined}>{name}</a>
-          ))}
+          <Menu page={page} />
         </nav>
         <div className="tools">
           <ThemeToggle />
@@ -65,6 +67,30 @@ export function App() {
         <Page key={page} detail={detail} />
       </main>
     </div>
+  )
+}
+
+// 늘 보이는 메뉴. 나머지는 볼 것이 생겼을 때만 나온다
+const ALWAYS: PageId[] = ['overview', 'paper', 'research', 'news', 'collection', 'control']
+// 실제 AI가 연결돼야 내용이 생기는 화면
+const NEEDS_AI: PageId[] = ['decisions', 'tasks', 'meetings', 'learning']
+
+/** 메뉴: 계좌 비교는 계좌가 둘 이상일 때, 실계좌는 연결된 계좌가 있을 때, AI 화면들은 실제 AI가 연결됐을 때만 보여 준다. 주소로는 언제나 열 수 있다. */
+function Menu({ page }: { page: PageId }) {
+  const { data: system } = useGet<System>('/system')
+  const { data: execution } = useGet<ExecutionOverview>('/market/execution')
+  const { data: accounts } = useGet<Account[]>('/market/paper-accounts')
+  const shown = new Set<PageId>([...ALWAYS, page])
+  // 계좌가 하나면 비교할 것이 없다
+  if (accounts && accounts.length > 1) shown.add('compare')
+  if (execution?.accounts.some((a) => a.mode === 'live')) shown.add('live')
+  if (system && system.ai_provider !== 'mock') NEEDS_AI.forEach((id) => shown.add(id))
+  return (
+    <>
+      {(Object.keys(PAGES) as PageId[]).filter((id) => shown.has(id)).map((id) => (
+        <a key={id} href={`#${id}`} aria-current={id === page ? 'page' : undefined}>{PAGES[id][0]}</a>
+      ))}
+    </>
   )
 }
 
