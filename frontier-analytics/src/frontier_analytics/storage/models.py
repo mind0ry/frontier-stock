@@ -15,11 +15,14 @@ from frontier_analytics.paper_trading.dividends import PaperDividendPayment
 from frontier_analytics.paper_trading.models import PaperAccount, PaperOrder, PaperPosition, PaperCashFlow
 from frontier_analytics.paper_trading.selections import PaperSelection
 from frontier_analytics.paper_trading.snapshots import PaperEquitySnapshot
+from frontier_analytics.pattern_research.issues import IssuePlaybook
 from frontier_analytics.pattern_research.models import PatternStudy
 from frontier_analytics.replay.models import ReplayRun
 from frontier_analytics.storage.adjustments import PriceAdjustment
 from frontier_analytics.storage.base import Base
+from frontier_analytics.storage.listed_shares import ListedShares
 from frontier_analytics.storage.market_data import DailyBarRecord
+from frontier_analytics.storage.minute_bars import MinuteBarRecord
 
 __all__ = [
     "AnalyticsJob",
@@ -30,9 +33,12 @@ __all__ = [
     "FinancialReportRecord",
     "IngestionRun",
     "Instrument",
+    "IssuePlaybook",
     "JobSchedule",
+    "ListedShares",
     "MacroObservation",
     "MarketEvent",
+    "MinuteBarRecord",
     "NewsItem",
     "NewsItemInstrument",
     "OutboxMessage",

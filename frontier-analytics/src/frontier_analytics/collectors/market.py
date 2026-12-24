@@ -23,6 +23,7 @@ from frontier_analytics.providers.base import ProviderError
 from frontier_analytics.providers.data_go_kr import FIRST_DAY, SOURCE, DataGoKrProvider, MarketRow
 from frontier_analytics.storage.adjustments import Adjustment, snap
 from frontier_analytics.storage.adjustments import store as store_adjustments
+from frontier_analytics.storage.listed_shares import known_shares, store_changes
 from frontier_analytics.storage.market_data import DailyBarRecord, upsert_bars
 
 logger = logging.getLogger(__name__)
@@ -64,10 +65,15 @@ def _store_instruments(session: Session, rows: list[MarketRow]) -> None:
         where=Instrument.name != stmt.excluded.name))
 
 
-def _store_day(session: Session, day: date, rows: list[MarketRow], last_close: dict[str, Decimal], now: datetime,
+def _shares(rows: list[MarketRow]) -> dict[str, int]:
+    return {r.instrument_id: r.listed_shares for r in rows if r.listed_shares}
+
+
+def _store_day(session: Session, day: date, rows: list[MarketRow], last_close: dict[str, Decimal], shares: dict[str, int], now: datetime,
                run: IngestionRun) -> list[dict]:
     _store_instruments(session, rows)
     available = min(published_at(day), now)
+    store_changes(session, SOURCE, day, _shares(rows), shares, available)
     bars, issues = [], []
     for row in rows:
         if not row.traded:
@@ -111,13 +117,14 @@ def ingest_market_bars(session: Session, provider: DataGoKrProvider, max_days: i
         latest = select(DailyBarRecord.instrument_id, DailyBarRecord.close).where(DailyBarRecord.source == SOURCE).distinct(
             DailyBarRecord.instrument_id).order_by(DailyBarRecord.instrument_id, DailyBarRecord.trade_date.desc())
         last_close = dict(session.execute(latest).tuples().all())
+        shares = known_shares(session, SOURCE)
         rows: list[MarketRow] = []
         stored_days, waiting = 0, False
         while day < today and stored_days < max_days:
             if is_session("XKRX", day):
                 if received := provider.fetch_market_day(day):
                     rows = received
-                    issues += _store_day(session, day, rows, last_close, now, run)
+                    issues += _store_day(session, day, rows, last_close, shares, now, run)
                     stored_days += 1
                     run.params = {**run.params, "end": day.isoformat(), "days": stored_days}
                     run.issues = issues[:MAX_RECORDED_ISSUES]
@@ -141,4 +148,48 @@ def ingest_market_bars(session: Session, provider: DataGoKrProvider, max_days: i
     except Exception as exc:
         session.rollback()
         logger.exception("market bar ingestion failed")
+        return finish_run(session, run, "failed", type(exc).__name__)
+
+
+def ingest_listed_shares(session: Session, provider: DataGoKrProvider, max_months: int, now: datetime | None = None) -> IngestionRun:
+    """이미 받은 일봉 기간의 상장주식수를 달마다 첫 거래일 하루씩 채운다. 일봉을 다시 받지 않고 과거 시가총액을 계산하기 위한 것이다.
+
+    끝낸 달을 실행 기록에 남겨 다음 실행이 이어 간다. 달 중간의 변화는 다음 달 첫 거래일부터 알 수 있었던 것으로 본다.
+    """
+    now = now or datetime.now(timezone.utc)
+    first, last = session.execute(select(func.min(DailyBarRecord.trade_date), func.max(DailyBarRecord.trade_date)).where(
+        DailyBarRecord.source == SOURCE)).one()
+    done = session.scalar(select(IngestionRun.params["end"].astext).where(
+        IngestionRun.dataset == "listed_shares", IngestionRun.provider == provider.info.name, IngestionRun.status == "succeeded",
+        IngestionRun.params["end"].astext.is_not(None)).order_by(IngestionRun.params["end"].astext.desc()).limit(1))
+    run = start_run(session, provider, "listed_shares", {"max_months": max_months, "caught_up": first is None})
+    try:
+        month = None
+        if first is not None:
+            month = date.fromisoformat(done).replace(day=1) + timedelta(days=32) if done else first
+        months = 0
+        while month is not None and months < max_months:
+            day = max(month.replace(day=1), first)
+            while day <= last and not session.scalar(select(DailyBarRecord.id).where(
+                    DailyBarRecord.source == SOURCE, DailyBarRecord.trade_date == day).limit(1)):
+                day += timedelta(days=1)
+            if day > last:
+                run.params = {**run.params, "caught_up": True}
+                break
+            if rows := provider.fetch_market_day(day):
+                _store_instruments(session, rows)
+                found = _shares(rows)
+                run.rows_received += len(found)
+                run.rows_stored += store_changes(session, SOURCE, day, found, known_shares(session, SOURCE, day),
+                                                 min(published_at(day), now))
+            run.params = {**run.params, "end": day.isoformat()}
+            session.commit()
+            months, month = months + 1, day.replace(day=1) + timedelta(days=32)
+        return finish_run(session, run, "succeeded")
+    except ProviderError as exc:
+        session.rollback()
+        return finish_run(session, run, "failed", str(exc))
+    except Exception as exc:
+        session.rollback()
+        logger.exception("listed shares ingestion failed")
         return finish_run(session, run, "failed", type(exc).__name__)

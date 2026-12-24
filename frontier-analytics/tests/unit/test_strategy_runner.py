@@ -18,7 +18,7 @@ def _row(source="s", day=1):
 def test_rerun_with_opposite_direction_reuses_key_and_is_skipped(monkeypatch):
     account = SimpleNamespace(id=uuid.uuid4(), strategy="buy_and_hold", strategy_params={}, reserved_cash=D(0), instrument_ids=["A"],
                               data_source=None, allow_synthetic=True, replay_clock=None)
-    held = SimpleNamespace(quantity=0)
+    held = SimpleNamespace(quantity=0, exchange="TEST", asset_type="stock")
     session = SimpleNamespace(get=lambda model, key: account if model is runner.PaperAccount else held)
     equity, used = [D(1010)], {}
 

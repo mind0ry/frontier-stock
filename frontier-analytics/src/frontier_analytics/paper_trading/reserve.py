@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.errors import Conflict, DomainError, NotFound
 from frontier_analytics.instruments.calendar import next_open_day
+from frontier_analytics.paper_trading.allocation import open_day_trades
 from frontier_analytics.paper_trading.models import PaperAccount, PaperCashFlow
 from frontier_analytics.paper_trading.service import (
     STALE_DAYS,
@@ -47,10 +48,14 @@ def raise_cash(session: Session, account: PaperAccount, costs: CostModel, synthe
     waiting = pending_orders(session, account.id)
     expected = sum((o.quantity * o.reference_price * (1 - SELL_BUFFER) for o in waiting if o.side == "sell" and o.reference_price),
                    Decimal(0))
+    # 단타로 산 종목은 오늘 안에 팔린다: 따로 팔지 않고 들어올 돈으로 센다
+    trading = open_day_trades(session, account.id)
+    current = valuation(session, account, synthetic_sources, now)["positions"]
+    expected += sum((p["market_value"] * (1 - SELL_BUFFER) for p in current if p["instrument_id"] in trading), Decimal(0))
     shortfall = account.reserved_cash - account.cash - expected
     if shortfall <= 0:
         return []
-    busy = {o.instrument_id for o in waiting}
+    busy = {o.instrument_id for o in waiting} | trading.keys()
 
     def sellable(position: dict[str, Any]) -> bool:
         if position["instrument_id"] in busy or position["last_price"] <= 0:
@@ -58,7 +63,7 @@ def raise_cash(session: Session, account: PaperAccount, costs: CostModel, synthe
         bar = latest_price(session, position["instrument_id"], now, synthetic_sources, account.allow_synthetic, account.data_source)
         return bar is not None and now - bar.available_at <= timedelta(days=STALE_DAYS)
 
-    held = [p for p in valuation(session, account, synthetic_sources, now)["positions"] if sellable(p)]
+    held = [p for p in current if sellable(p)]
     total = sum((p["market_value"] for p in held), Decimal(0))
     if total <= 0:
         return []
@@ -136,6 +141,14 @@ def _record(session: Session, account: PaperAccount, kind: str, amount: Decimal,
     session.commit()
     session.refresh(account)
     return account, flow
+
+
+def list_cash_flows(session: Session, account_id: uuid.UUID, limit: int = 100) -> list[PaperCashFlow]:
+    """계좌의 입출금 기록 (최근부터)."""
+    if session.get(PaperAccount, account_id) is None:
+        raise NotFound(f"paper account {account_id} not found")
+    return list(session.scalars(select(PaperCashFlow).where(PaperCashFlow.account_id == account_id)
+                                .order_by(PaperCashFlow.recorded_at.desc()).limit(limit)))
 
 
 def withdraw(session: Session, account_id: uuid.UUID, amount: Decimal | None, note: str | None, synthetic_sources: tuple[str, ...],

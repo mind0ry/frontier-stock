@@ -87,6 +87,16 @@ class DataStatusOut(BaseModel):
     missing_sessions: int
 
 
+class DataQualityOut(BaseModel):
+    """최근 거래일 일봉의 점검 결과. issues가 비어 있으면 이상이 없다."""
+
+    source: str
+    last_trade_date: date | None
+    days_checked: int
+    # code: count_drop(종목 수 급감) | bad_prices(말이 안 되는 가격) | big_moves(설명되지 않는 31% 초과 변동)
+    issues: list[dict[str, Any]]
+
+
 class ProviderOut(BaseModel):
     name: str
     description: str
@@ -301,6 +311,28 @@ class MarketBarsIngestRequest(BaseModel):
 
     provider: Literal["data_go_kr"] = "data_go_kr"
     max_days: int = Field(default=2500, ge=1, le=5000, description="이번 작업에서 받을 최대 거래일 수")
+
+
+class MinuteBarsIngestRequest(BaseModel):
+    """오늘의 1분봉 수집 입력. instrument_ids를 비우면 단타 계좌들이 오늘 보는 종목(계좌가 없으면 거래대금 상위 30종목)을 받는다."""
+
+    provider: Literal["kis", "fixture"] = "kis"
+    instrument_ids: list[str] = Field(default_factory=list, max_length=100)
+
+
+class MinuteBarsOut(BaseModel):
+    source: str
+    days: int
+    first_bar_at: datetime
+    last_bar_at: datetime
+    instruments: int
+
+
+class ListedSharesIngestRequest(BaseModel):
+    """이미 받은 일봉 기간의 상장주식수를 달마다 하루씩 채운다. 끝낸 달 다음부터 이어 받는다."""
+
+    provider: Literal["data_go_kr"] = "data_go_kr"
+    max_months: int = Field(default=120, ge=1, le=240, description="이번 작업에서 받을 최대 달 수")
 
 
 class NewsIngestRequest(BaseModel):

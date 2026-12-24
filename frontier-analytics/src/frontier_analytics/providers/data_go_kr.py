@@ -58,6 +58,8 @@ class MarketRow:
     volume: int
     # 거래소 기준가격 (전일 대비의 기준)
     base_price: Decimal
+    # 상장주식수 (lstgStCnt). ETF의 상장좌수는 쓰지 않는다
+    listed_shares: int | None = None
 
     @property
     def instrument_id(self) -> str:
@@ -133,6 +135,7 @@ class DataGoKrProvider:
             symbol = symbol[1:] if len(symbol) == 7 and symbol[0] == "A" else symbol
             close, change = Decimal(str(item["clpr"])), Decimal(str(item["vs"]))
             return MarketRow(exchange, symbol, str(item["itmsNm"]).strip(), kind, Decimal(str(item["mkp"])),
-                             Decimal(str(item["hipr"])), Decimal(str(item["lopr"])), close, int(item["trqu"]), close - change)
+                             Decimal(str(item["hipr"])), Decimal(str(item["lopr"])), close, int(item["trqu"]), close - change,
+                             int(item["lstgStCnt"]) if kind == "stock" and item.get("lstgStCnt") else None)
         except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
             raise ProviderError(f"data_go_kr: unexpected {kind} row ({type(exc).__name__})") from None

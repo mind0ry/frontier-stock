@@ -18,6 +18,7 @@ from frontier_analytics.macro.models import MacroPoint
 from frontier_analytics.normalization.bars import DailyBar, normalize_daily_bar
 from frontier_analytics.normalization.news import NewsRecord
 from frontier_analytics.providers.base import ProviderError, ProviderInfo
+from frontier_analytics.storage.minute_bars import MinuteBar
 
 SOURCE = "fixture-synthetic"
 
@@ -25,7 +26,7 @@ INFO = ProviderInfo(
     name="fixture",
     description="결정론적 합성 일봉 (가짜 가격). 파이프라인 개발·테스트 전용",
     markets=("KR", "US"),
-    datasets=("instruments", "daily_bars", "news", "financials", "macro"),
+    datasets=("instruments", "daily_bars", "news", "financials", "macro", "minute_bars"),
     synthetic=True,
     requires_api_key=False,
     delay="없음 (합성)",
@@ -121,6 +122,38 @@ class FixtureProvider:
                 if available_at <= now:
                     points.append(MacroPoint(series_id, day, value, SOURCE, available_at))
         return points
+
+    def fetch_minute_bars(self, instrument_id: str, day: date, since: datetime | None = None) -> Sequence[MinuteBar]:
+        """가짜 1분봉(09:00~15:19). 같은 종목·날짜에는 같은 값이 나온다. 끝난 분만 준다."""
+        spec = next((i for i in _INSTRUMENTS if f"{i[0]}:{i[1]}" == instrument_id), None)
+        if spec is None or EXCHANGE_CURRENCY[spec[0]] != "KRW":
+            raise ProviderError(f"fixture has no minute bars for {instrument_id}")
+        if day.weekday() >= 5:
+            return []
+        tz = _CLOSE_TIME["KRW"][0]
+        now = self._observed_at or datetime.now(timezone.utc)
+        rng = random.Random(int.from_bytes(hashlib.sha256(f"{instrument_id}:{day}".encode()).digest()[:8], "big"))
+        price = float(spec[3]) * rng.uniform(0.8, 1.2)
+        # 날마다 흐름이 다르다: 오르는 날, 내리는 날, 오락가락하는 날
+        drift = rng.choice((0.00012, -0.00012, 0.0, 0.0))
+        tick = Decimal(1)
+        bars = []
+        for n in range(380):
+            at = datetime.combine(day, time(9, 0), tz) + timedelta(minutes=n)
+            burst = rng.random() < 0.03
+            # 갑자기 튀는 분은 위아래 어느 쪽으로도 난다 (한쪽으로만 튀면 돌파 매매가 늘 이기는 가짜 자료가 된다)
+            change = rng.gauss(drift, 0.0012) + (rng.choice((0.004, -0.004)) if burst else 0)
+            open_ = price
+            price = max(1.0, price * (1 + change))
+            high, low = max(open_, price) * (1 + abs(rng.gauss(0, 0.0005))), min(open_, price) * (1 - abs(rng.gauss(0, 0.0005)))
+            # 장 시작과 끝에 거래가 몰린다
+            volume = int(rng.uniform(2_000, 12_000) * (2.5 if n < 30 or n > 350 else 1) * (4 if burst else 1))
+            if at + timedelta(minutes=1) > now or (since is not None and at <= since):
+                continue
+            o, c = Decimal(open_).quantize(tick, ROUND_HALF_UP), Decimal(price).quantize(tick, ROUND_HALF_UP)
+            bars.append(MinuteBar(instrument_id, at, o, max(o, c, Decimal(high).quantize(tick, ROUND_HALF_UP)),
+                                  min(o, c, Decimal(low).quantize(tick, ROUND_HALF_UP)), c, volume, SOURCE))
+        return bars
 
     def fetch_daily_bars(self, instrument_id: str, start: date, end: date) -> Sequence[DailyBar]:
         spec = next((i for i in _INSTRUMENTS if f"{i[0]}:{i[1]}" == instrument_id), None)

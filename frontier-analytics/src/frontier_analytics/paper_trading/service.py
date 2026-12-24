@@ -20,9 +20,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from frontier_analytics.backtest.engine import CostModel
+from frontier_analytics.backtest.ticks import slippage
 from frontier_analytics.errors import Conflict, DomainError, NotFound
 from frontier_analytics.evaluation.performance import Fill, trade_metrics
 from frontier_analytics.instruments.calendar import next_open_day
+from frontier_analytics.instruments.models import Instrument
 from frontier_analytics.instruments.service import get_instrument, instrument_names
 from frontier_analytics.paper_trading.corporate_actions import PaperCorporateAction, apply_to_position
 from frontier_analytics.paper_trading.dividends import PaperDividendPayment, apply_paper_dividends
@@ -84,6 +86,33 @@ def create_account(
             raise DomainError("market_pick requires a KRW account")
         if instrument_ids:
             raise DomainError("market_pick chooses instruments itself: leave instrument_ids empty")
+        data_source = data_source or MARKET_SOURCE
+    elif strategy == "mix":
+        from frontier_analytics.paper_trading.allocation import Mix
+        from frontier_analytics.providers.data_go_kr import SOURCE as MARKET_SOURCE
+
+        try:
+            strategy_params = Mix(**(strategy_params or {})).params
+        except (ValueError, TypeError, ArithmeticError) as exc:
+            raise DomainError(f"invalid strategy: {exc}") from exc
+        if currency != "KRW":
+            raise DomainError("mix requires a KRW account")
+        if instrument_ids:
+            raise DomainError("mix chooses instruments itself: leave instrument_ids empty")
+        data_source = data_source or MARKET_SOURCE
+    elif strategy == "day_trade":
+        from frontier_analytics.paper_trading.day_trade import DayTrade
+        from frontier_analytics.providers.data_go_kr import SOURCE as MARKET_SOURCE
+
+        try:
+            strategy_params = DayTrade(**(strategy_params or {})).params
+        except (ValueError, TypeError, ArithmeticError) as exc:
+            raise DomainError(f"invalid strategy: {exc}") from exc
+        if currency != "KRW":
+            raise DomainError("day_trade requires a KRW account")
+        if instrument_ids:
+            raise DomainError("day_trade chooses instruments itself: leave instrument_ids empty")
+        # 일봉 출처는 그날 볼 종목을 고르는 데 쓴다. 매매는 strategy_params.minute_source의 1분봉으로 한다
         data_source = data_source or MARKET_SOURCE
     elif strategy:
         from frontier_analytics.news_intelligence.strategy_data import require_disclosure_market
@@ -214,6 +243,13 @@ def _fingerprint(req: OrderRequest) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
+def order_slippage(session: Session, instrument_id: str, price: Decimal, costs: CostModel) -> Decimal:
+    """체결 손실 비율. 국내 주식은 호가 한 칸보다 작게 보지 않는다."""
+    instrument = session.get(Instrument, instrument_id)
+    korean = instrument is not None and instrument.exchange in ("XKRX", "XKOS") and instrument.asset_type == "stock"
+    return slippage(price, CostModel.rate(costs.slippage_bps), korean)
+
+
 def _execute(session: Session, account: PaperAccount, order: PaperOrder, bar: DailyBarRecord, base: Decimal,
              costs: CostModel) -> None:
     """bar의 거래량 한도 안에서 base 가격에 비용을 더해 체결하고 현금·보유를 바꾼다. 안 되면 거절로 끝낸다. 커밋은 호출자."""
@@ -228,7 +264,8 @@ def _execute(session: Session, account: PaperAccount, order: PaperOrder, bar: Da
     quantity = max(0, min(order.quantity, costs.fillable(order.quantity + int(done), bar.volume) - int(done)))
     if quantity == 0 or base <= 0:
         return reject(f"no liquidity: volume {bar.volume} on {bar.trade_date}, already filled {done}")
-    slip, fee_rate = CostModel.rate(costs.slippage_bps), CostModel.rate(costs.commission_bps)
+    slip = order_slippage(session, order.instrument_id, base, costs)
+    fee_rate = CostModel.rate(costs.commission_bps)
     price = base * (1 + slip) if order.side == "buy" else base * (1 - slip)
     position = session.get(PaperPosition, (account.id, order.instrument_id), with_for_update=True)
 

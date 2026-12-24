@@ -1,4 +1,4 @@
-"""한국투자증권 Open API 공급자: 국내·미국 종목 마스터(공개 파일)와 일봉(원주가). 시세 조회만 하며 주문 기능은 없다.
+"""한국투자증권 Open API 공급자: 국내·미국 종목 마스터(공개 파일)와 일봉(원주가), 국내 당일 1분봉. 시세 조회만 하며 주문 기능은 없다.
 
 공식 예제 저장소(koreainvestment/open-trading-api)의 규격을 따른다. 접근 토큰은 약 24시간 유효하고 발급 횟수 제한이 있어
 프로세스 메모리에 보관해 재사용한다(디스크·DB·로그에는 남기지 않는다).
@@ -21,6 +21,7 @@ from frontier_analytics.instruments.schemas import InstrumentUpsert
 from frontier_analytics.normalization.bars import DailyBar, NormalizationError, normalize_daily_bar, to_decimal
 from frontier_analytics.providers.base import ProviderError, ProviderInfo
 from frontier_analytics.providers.http import RateLimiter, json_object, request
+from frontier_analytics.storage.minute_bars import MinuteBar
 
 SOURCE = "kis"
 KST = ZoneInfo("Asia/Seoul")
@@ -46,6 +47,9 @@ ASSET_TYPES = {"ST": "stock", "DR": "stock", "FS": "stock", "EF": "etf", "EN": "
 WINDOW_DAYS = 130
 # 장 마감 후 이 시각이 지나야 그날 일봉을 확정된 것으로 본다 (시간외 단일가 종료 18:00 이후)
 BAR_READY = clock(18, 10)
+# 당일 분봉은 한 번에 30개씩, 정규장(09:00~15:30) 것만 받는다
+MINUTE_PAGE = 30
+SESSION_OPEN, SESSION_CLOSE = clock(9, 0), clock(15, 30)
 _TOKEN_EXPIRED = {"EGW00121", "EGW00123"}
 _RATE_LIMITED = "EGW00201"
 
@@ -53,7 +57,7 @@ INFO = ProviderInfo(
     name="kis",
     description="한국투자증권 Open API (국내·미국 종목, 일봉)",
     markets=("KR", "US"),
-    datasets=("instruments", "daily_bars"),
+    datasets=("instruments", "daily_bars", "minute_bars"),
     synthetic=False,
     requires_api_key=True,
     delay="당일 일봉은 국내 18:10(한국 시간), 미국 17:00(동부 시간) 이후 수집",
@@ -250,6 +254,46 @@ class KisProvider:
             except (KeyError, NormalizationError) as exc:
                 raise ProviderError(f"kis: unexpected daily bar row ({type(exc).__name__})") from None
         return [bars[day] for day in sorted(bars)]
+
+    def fetch_minute_bars(self, instrument_id: str, day: date, since: datetime | None = None) -> Sequence[MinuteBar]:
+        """국내 종목의 오늘 1분봉(끝난 분만). since보다 뒤의 것만 받는다.
+
+        KIS는 지난 날의 분봉을 주지 않으므로 day가 오늘이 아니면 빈 목록이다.
+
+        응답의 체결 시각을 그 1분의 시작으로 본다. 실제 계좌로 확인하기 전의 가정이다(docs/PROGRESS.md 테스트 대기 목록).
+        """
+        exchange, _, symbol = instrument_id.partition(":")
+        if exchange not in ("XKRX", "XKOS"):
+            raise ProviderError(f"kis: minute bars are not supported for {exchange}")
+        now = self._now().astimezone(KST)
+        if day != now.date() or now.time() < SESSION_OPEN:
+            return []
+        opened = datetime.combine(day, SESSION_OPEN, KST)
+        cursor = min(now, datetime.combine(day, SESSION_CLOSE, KST))
+        bars: dict[datetime, MinuteBar] = {}
+        while cursor >= opened and (since is None or cursor > since):
+            data = self._get("/uapi/domestic-stock/v1/quotations/inquire-time-itemchartprice", "FHKST03010200", {
+                "FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": symbol, "FID_INPUT_HOUR_1": f"{cursor:%H%M%S}",
+                "FID_PW_DATA_INCU_YN": "N", "FID_ETC_CLS_CODE": ""})
+            rows = [row for row in data.get("output2") or [] if row and row.get("stck_cntg_hour")]
+            oldest = cursor
+            for row in rows:
+                try:
+                    at = datetime.combine(day, datetime.strptime(row["stck_cntg_hour"], "%H%M%S").time(), KST).replace(second=0)
+                    oldest = min(oldest, at)
+                    # 아직 끝나지 않은 1분과 이미 받은 것은 버린다
+                    if at < opened or at + timedelta(minutes=1) > now or (since is not None and at <= since):
+                        continue
+                    bars[at] = MinuteBar(instrument_id, at, to_decimal(row["stck_oprc"], "open"), to_decimal(row["stck_hgpr"], "high"),
+                                         to_decimal(row["stck_lwpr"], "low"), to_decimal(row["stck_prpr"], "close"),
+                                         int(row["cntg_vol"]), SOURCE)
+                except (KeyError, ValueError, NormalizationError) as exc:
+                    raise ProviderError(f"kis: unexpected minute bar row ({type(exc).__name__})") from None
+            if len(rows) < MINUTE_PAGE or oldest >= cursor or oldest <= opened:
+                break
+            # 한 분을 겹쳐 받아 쪽 사이에 빠지는 분이 없게 한다
+            cursor = oldest
+        return [bars[at] for at in sorted(bars)]
 
     def fetch_adjusted_closes(self, instrument_id: str, start: date, end: date) -> dict[date, Decimal]:
         """수정주가 종가. 저장하지 않고 원주가와 비교해 분할 등 조정 비율을 찾는 데만 쓴다."""

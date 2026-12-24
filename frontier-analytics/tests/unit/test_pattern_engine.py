@@ -90,3 +90,29 @@ def test_financial_kinds_compare_with_the_same_period_last_year():
     assert kinds("100", "100", "120") == ["sales_up"] and kinds("100", "100", "80") == ["sales_down"]
     # 전년 값이 없거나 숫자가 아니면 판단하지 않는다
     assert financial_kinds({"operating_income": "100"}, {}) == [] and kinds("abc", "100") == [] and kinds("100", "NaN") == []
+
+
+def test_net_return_charges_cheap_stocks_more():
+    panel = _market(1, 0.01)
+    flat = _run(panel)["jump_up", "all", 5]
+    panel.slippage = np.full(panel.open.shape, 0.002)
+    eligible, large = universe(panel)
+    signals = {"jump_up": lag(price_signals(panel, eligible)["jump_up"], SIGNAL_LAG)}
+    years = np.repeat([2021, 2022, 2023, 2024], DAYS // 4)
+    result = study(panel, signals, lag(eligible, SIGNAL_LAG), lag(large, SIGNAL_LAG), [5], SPLIT, 0.0021, years)[0]
+    assert flat["net_return"] == pytest.approx(flat["holdout"]["mean"] - 0.0031)
+    assert result["net_return"] == pytest.approx(result["holdout"]["mean"] - 0.0021 - 2 * 0.002)
+    # 심어 둔 효과는 해마다 나타난다
+    assert set(result["by_year"]) == {"2021", "2022", "2023", "2024"} and min(result["by_year"].values()) > 0.02
+
+
+def test_slippage_is_at_least_one_tick():
+    from decimal import Decimal
+
+    from frontier_analytics.backtest.ticks import slippage, slippage_rates
+
+    base, prices = Decimal("0.0005"), [1000, 1999, 2000, 3000, 10_000, 60_000, 300_000, 1_500_000]
+    expected = [0.001, 1 / 1999, 0.0025, 5 / 3000, 0.001, 100 / 60_000, 500 / 300_000, 1000 / 1_500_000]
+    assert [float(slippage(Decimal(p), base, True)) for p in prices] == pytest.approx([max(e, 0.0005) for e in expected])
+    assert slippage_rates(np.array([*prices, np.nan], float), 0.0005) == pytest.approx([max(e, 0.0005) for e in expected] + [0.0005])
+    assert slippage(Decimal(3000), base, False) == base and slippage(Decimal(3000), Decimal(0), True) == 0

@@ -1083,6 +1083,78 @@
         }
       }
     },
+    "/api/v1/data-quality": {
+      "get": {
+        "tags": [
+          "ingestion"
+        ],
+        "summary": "Get Data Quality",
+        "description": "최근 거래일 일봉이 틀리게 들어왔는지 점검한다: 종목 수 급감, 말이 안 되는 가격, 설명되지 않는 큰 변동.",
+        "operationId": "get_data_quality_api_v1_data_quality_get",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50,
+              "default": "data_go_kr",
+              "title": "Source"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataQualityOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/minute-bars": {
+      "get": {
+        "tags": [
+          "ingestion"
+        ],
+        "summary": "Get Minute Bars",
+        "description": "1분봉이 출처별로 며칠 치, 언제까지 쌓였는지. 단타 규칙의 과거 검증은 이 날 수만큼만 할 수 있다.",
+        "operationId": "get_minute_bars_api_v1_minute_bars_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MinuteBarsOut"
+                  },
+                  "type": "array",
+                  "title": "Response Get Minute Bars Api V1 Minute Bars Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ingestion/instruments": {
       "post": {
         "tags": [
@@ -1835,6 +1907,60 @@
         }
       }
     },
+    "/api/v1/paper/accounts/{account_id}/allocation": {
+      "put": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Put Allocation",
+        "description": "mix 계좌의 투자방식별 비율을 바꾼다. 보유는 다음에 전 종목 시세가 들어올 때, 단타 몫은 다음 거래일부터 맞춘다.",
+        "operationId": "put_allocation_api_v1_paper_accounts__account_id__allocation_put",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllocationPut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperAccountOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/paper/accounts/{account_id}/withdrawals": {
       "post": {
         "tags": [
@@ -1889,6 +2015,66 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CashFlowOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/paper/accounts/{account_id}/cash-flows": {
+      "get": {
+        "tags": [
+          "research"
+        ],
+        "summary": "List Cash Flows",
+        "description": "계좌에 넣고 뺀 돈의 기록 (최근부터).",
+        "operationId": "list_cash_flows_api_v1_paper_accounts__account_id__cash_flows_get",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CashFlowRecord"
+                  },
+                  "title": "Response List Cash Flows Api V1 Paper Accounts  Account Id  Cash Flows Get"
                 }
               }
             }
@@ -2576,6 +2762,56 @@
         }
       }
     },
+    "/api/v1/issue-playbooks": {
+      "get": {
+        "tags": [
+          "pattern-studies"
+        ],
+        "summary": "List Playbooks",
+        "description": "이슈별 대응표 (최근부터). 이슈 매매는 가장 최근 것을 쓴다.",
+        "operationId": "list_playbooks_api_v1_issue_playbooks_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20,
+              "minimum": 1,
+              "default": 1,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IssuePlaybookOut"
+                  },
+                  "title": "Response List Playbooks Api V1 Issue Playbooks Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/replay/runs": {
       "post": {
         "tags": [
@@ -2884,7 +3120,12 @@
                     "ingest_macro",
                     "replay_strategy_comparison",
                     "ingest_market_bars",
-                    "pattern_study"
+                    "ingest_listed_shares",
+                    "pattern_study",
+                    "pick_backtest",
+                    "issue_playbook",
+                    "ingest_minute_bars",
+                    "day_trade_backtest"
                   ],
                   "type": "string"
                 },
@@ -3152,6 +3393,77 @@
   },
   "components": {
     "schemas": {
+      "AllocationPart": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "weight": {
+            "type": "integer",
+            "title": "Weight"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "actual": {
+            "type": "string",
+            "title": "Actual"
+          },
+          "profit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "weight",
+          "value",
+          "actual",
+          "profit"
+        ],
+        "title": "AllocationPart",
+        "description": "한 계좌 안의 투자방식 하나. weight는 목표 비율(%), actual은 지금 비율(%), profit은 지금까지의 손익(현금은 None)."
+      },
+      "AllocationPut": {
+        "properties": {
+          "weights": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "index",
+                "market_pick",
+                "day_trade",
+                "issue"
+              ]
+            },
+            "type": "object",
+            "title": "Weights"
+          }
+        },
+        "type": "object",
+        "required": [
+          "weights"
+        ],
+        "title": "AllocationPut",
+        "description": "투자방식별 비율(%). 빠진 방식은 0, 나머지는 현금."
+      },
       "BacktestOut": {
         "properties": {
           "id": {
@@ -3532,6 +3844,58 @@
           "account"
         ],
         "title": "CashFlowOut"
+      },
+      "CashFlowRecord": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "withdrawal",
+              "deposit"
+            ],
+            "title": "Kind"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "equity_before": {
+            "type": "string",
+            "title": "Equity Before"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "amount",
+          "equity_before",
+          "note",
+          "recorded_at"
+        ],
+        "title": "CashFlowRecord",
+        "description": "입출금 기록 한 건."
       },
       "ComparedAccountOut": {
         "properties": {
@@ -3920,6 +4284,47 @@
           "bars"
         ],
         "title": "DailyBarsResponse"
+      },
+      "DataQualityOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "last_trade_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Trade Date"
+          },
+          "days_checked": {
+            "type": "integer",
+            "title": "Days Checked"
+          },
+          "issues": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "last_trade_date",
+          "days_checked",
+          "issues"
+        ],
+        "title": "DataQualityOut",
+        "description": "최근 거래일 일봉의 점검 결과. issues가 비어 있으면 이상이 없다."
       },
       "DataStatusOut": {
         "properties": {
@@ -4678,6 +5083,51 @@
         ],
         "title": "InstrumentUpsert"
       },
+      "IssuePlaybookOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "data_source": {
+            "type": "string",
+            "title": "Data Source"
+          },
+          "synthetic": {
+            "type": "boolean",
+            "title": "Synthetic"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Summary"
+          },
+          "entries": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "data_source",
+          "synthetic",
+          "summary",
+          "entries",
+          "created_at"
+        ],
+        "title": "IssuePlaybookOut"
+      },
       "JobCreate": {
         "properties": {
           "kind": {
@@ -4696,7 +5146,12 @@
               "ingest_macro",
               "replay_strategy_comparison",
               "ingest_market_bars",
-              "pattern_study"
+              "ingest_listed_shares",
+              "pattern_study",
+              "pick_backtest",
+              "issue_playbook",
+              "ingest_minute_bars",
+              "day_trade_backtest"
             ],
             "title": "Kind"
           },
@@ -4737,7 +5192,12 @@
               "ingest_macro",
               "replay_strategy_comparison",
               "ingest_market_bars",
-              "pattern_study"
+              "ingest_listed_shares",
+              "pattern_study",
+              "pick_backtest",
+              "issue_playbook",
+              "ingest_minute_bars",
+              "day_trade_backtest"
             ],
             "title": "Kind"
           },
@@ -5531,6 +5991,41 @@
         ],
         "title": "MentionsRequest"
       },
+      "MinuteBarsOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "first_bar_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Bar At"
+          },
+          "last_bar_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Bar At"
+          },
+          "instruments": {
+            "type": "integer",
+            "title": "Instruments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "days",
+          "first_bar_at",
+          "last_bar_at",
+          "instruments"
+        ],
+        "title": "MinuteBarsOut"
+      },
       "NewsItemOut": {
         "properties": {
           "id": {
@@ -5690,7 +6185,9 @@
                   "momentum",
                   "mean_reversion",
                   "capital_raise_pause",
-                  "market_pick"
+                  "market_pick",
+                  "day_trade",
+                  "mix"
                 ]
               },
               {
@@ -5908,6 +6405,20 @@
             ],
             "title": "Strategy State"
           },
+          "allocation": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AllocationPart"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation"
+          },
           "market_value": {
             "type": "string",
             "title": "Market Value"
@@ -6078,7 +6589,8 @@
             "type": "string",
             "enum": [
               "last_close",
-              "next_open"
+              "next_open",
+              "intraday"
             ],
             "title": "Fill Timing"
           },
@@ -6297,6 +6809,13 @@
             },
             "type": "array",
             "title": "Results"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Labels"
           }
         },
         "type": "object",

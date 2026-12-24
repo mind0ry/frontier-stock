@@ -17,6 +17,7 @@ from frontier_analytics.api.schemas import (
     BacktestRequest,
     ComparisonOut,
     EquityHistoryOut,
+    AllocationPut,
     PaperAccountCreate,
     PaperAccountOut,
     PaperOrderCreate,
@@ -31,6 +32,7 @@ from frontier_analytics.api.schemas import (
     WalkForwardRequest,
     WithdrawalCreate,
     CashFlowOut,
+    CashFlowRecord,
     DepositCreate,
 )
 from frontier_analytics.backtest import service as backtests
@@ -38,7 +40,7 @@ from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.db import get_session
 from frontier_analytics.errors import DomainError, to_http
 from frontier_analytics.instruments.service import instrument_names
-from frontier_analytics.paper_trading import comparison, replay, reserve, selections
+from frontier_analytics.paper_trading import allocation, comparison, replay, reserve, selections
 from frontier_analytics.paper_trading import service as paper
 from frontier_analytics.paper_trading import snapshots
 from frontier_analytics.paper_trading.models import PaperAccount, PaperCashFlow
@@ -105,6 +107,7 @@ def _account_out(session: Session, account: PaperAccount) -> PaperAccountOut:
         strategy=account.strategy, strategy_params=account.strategy_params or {},
         instrument_ids=account.instrument_ids or [], data_source=account.data_source,
         comparison_group=account.comparison_group, replay_clock=account.replay_clock, strategy_state=account.strategy_state,
+        allocation=allocation.breakdown(session, account, value),
         withdrawn=account.withdrawn, reserved_cash=account.reserved_cash, reserve_note=account.reserve_note,
         available_cash=max(account.cash - account.reserved_cash, Decimal(0)),
         reserve_shortfall=max(account.reserved_cash - account.cash, Decimal(0)),
@@ -145,6 +148,16 @@ def put_reserve(account_id: uuid.UUID, body: ReservePut, session: SessionDep):
     return ReserveOut(account=_account_out(session, account), orders=orders)
 
 
+@router.put("/paper/accounts/{account_id}/allocation", response_model=PaperAccountOut, response_model_by_alias=True)
+def put_allocation(account_id: uuid.UUID, body: AllocationPut, session: SessionDep):
+    """mix 계좌의 투자방식별 비율을 바꾼다. 보유는 다음에 전 종목 시세가 들어올 때, 단타 몫은 다음 거래일부터 맞춘다."""
+    try:
+        account = allocation.set_weights(session, account_id, dict(body.weights))
+    except DomainError as exc:
+        raise to_http(exc)
+    return _account_out(session, account)
+
+
 @router.post("/paper/accounts/{account_id}/withdrawals", response_model=CashFlowOut, status_code=status.HTTP_201_CREATED,
              response_model_by_alias=True)
 def post_withdrawal(account_id: uuid.UUID, body: WithdrawalCreate, session: SessionDep,
@@ -159,6 +172,15 @@ def post_withdrawal(account_id: uuid.UUID, body: WithdrawalCreate, session: Sess
 
 def _cash_flow_out(session: Session, account: PaperAccount, flow: PaperCashFlow) -> CashFlowOut:
     return CashFlowOut(id=flow.id, kind=flow.kind, amount=flow.amount, recorded_at=flow.recorded_at, account=_account_out(session, account))
+
+
+@router.get("/paper/accounts/{account_id}/cash-flows", response_model=list[CashFlowRecord])
+def list_cash_flows(account_id: uuid.UUID, session: SessionDep, limit: Annotated[int, Query(ge=1, le=500)] = 100):
+    """계좌에 넣고 뺀 돈의 기록 (최근부터)."""
+    try:
+        return reserve.list_cash_flows(session, account_id, limit)
+    except DomainError as exc:
+        raise to_http(exc)
 
 
 @router.post("/paper/accounts/{account_id}/deposits", response_model=CashFlowOut, status_code=status.HTTP_201_CREATED,

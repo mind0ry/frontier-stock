@@ -54,7 +54,7 @@ def test_fills_at_first_open_after_the_order(s):
     assert _order(s, account, "buy", 100, _at(15, 8), "k").status == "pending"
     done = _order(s, account, "buy", 100, _at(15), "k")
     assert (done.id, done.status, done.price_date) == (order.id, "filled", date(2026, 12, 15))
-    assert done.fill_price == D(1100) * D("1.0005")  # 종가 1200이 아니라 시가
+    assert done.fill_price == D(1101)  # 종가 1200이 아니라 시가 + 호가 한 칸
     # 장중에 낸 주문은 그날 시가로 되돌아가지 않는다
     late = _order(s, account, "sell", 100, _at(15, 1), "late")
     paper.apply_corporate_actions(s, account, (), _at(15))
@@ -117,8 +117,8 @@ def test_comparison_uses_common_days(client, s):
     assert body["market"] == {"instrument_id": ETF, "return": "0.1"}
     first, second = body["accounts"]
     assert (first["comparison_group"], first["orders"], second["comparison_group"], second["orders"]) == ("quant", 1, "ai", 0)
-    # 1000원에 낸 주문이 1100원 시가 + 슬리피지 5bp에 체결됐다
-    assert D(first["avg_delay_cost"]) == D("0.10055") and D(first["return"]) == D("0.019928")
+    # 1000원에 낸 주문이 1100원 시가 + 호가 한 칸(1원)에 체결됐다
+    assert D(first["avg_delay_cost"]) == D("0.101") and D(first["return"]) == D("0.019883")
     assert D(first["market_excess_return"]) == D(first["return"]) - D("0.1") and second["return"] == "0"
     assert body["excluded"] == [{"account_id": str(empty.id), "name": "fake", "reason": "synthetic data"}]
     only = client.get(url, params={"account_id": str(ai.id)}).json()

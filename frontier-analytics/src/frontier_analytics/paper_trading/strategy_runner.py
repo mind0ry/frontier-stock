@@ -19,12 +19,15 @@ from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.errors import Conflict, DomainError, NotFound
 from frontier_analytics.instruments.service import get_instrument
 from frontier_analytics.news_intelligence.strategy_data import load_strategy_disclosures
-from frontier_analytics.paper_trading import market_pick
+from frontier_analytics.paper_trading import allocation, day_trade, market_pick
+from frontier_analytics.paper_trading.day_runner import run_day_trade
+from frontier_analytics.paper_trading.issue_trade import run_issue_trade
 from frontier_analytics.paper_trading.models import PaperAccount, PaperPosition
 from frontier_analytics.paper_trading.reserve import raise_cash
 from frontier_analytics.paper_trading.service import (
     OrderRequest,
     apply_corporate_actions,
+    order_slippage,
     pending_orders,
     place_order,
     valuation,
@@ -35,7 +38,10 @@ from frontier_analytics.strategy_engine.base import Bar, CapitalRaisePause, buil
 
 LOOKBACK_BARS = 250
 # 종목별 신호가 아니라 시장 전체에서 스스로 고르는 전략: 이름 → 실행 함수
-PORTFOLIO_STRATEGIES = {market_pick.NAME: market_pick.run_market_pick}
+PORTFOLIO_STRATEGIES = {market_pick.NAME: market_pick.run_market_pick, day_trade.NAME: run_day_trade,
+                        allocation.ISSUE: run_issue_trade}
+# 여러 방식으로 나눈 계좌(mix)는 이 순서로 실행한다. 보유와 주문이 정해진 뒤 단타가 남은 현금과 종목을 본다
+MIX_PARTS = (market_pick.NAME, allocation.ISSUE, day_trade.NAME)
 
 
 def _recent_bars(session: Session, account: PaperAccount, instrument_id: str, now: datetime,
@@ -100,8 +106,10 @@ def run_strategy(
     synthetic_sources: tuple[str, ...],
     now: datetime | None = None,
     *,
+    part: str | tuple[str, ...] | None = None,
     commit: bool = True,
 ) -> dict[str, Any]:
+    """part: mix 계좌에서 이 방식만 실행한다(비우면 모두)."""
     account = session.get(PaperAccount, account_id)
     if account is None:
         raise NotFound(f"paper account {account_id} not found")
@@ -116,6 +124,14 @@ def run_strategy(
             session.commit()
         return outcome | ({"reserve_orders": reserve_orders} if reserve_orders else {})
 
+    if account.strategy == allocation.NAME:
+        parts = {name: PORTFOLIO_STRATEGIES[name](session, account, costs, synthetic_sources, now, commit=commit)
+                 for name in ([part] if isinstance(part, str) else part or MIX_PARTS)}
+        return finish({"account_id": str(account.id), "strategy": account.strategy, "parts": parts, "run_at": now.isoformat(),
+                       "plans": [p for done in parts.values() for p in done["plans"]],
+                       "orders": [o for done in parts.values() for o in done["orders"]],
+                       "days": [d for done in parts.values() for d in done.get("days", [])],
+                       "skipped": next(iter(parts.values())).get("skipped") if isinstance(part, str) else None})
     if account.strategy in PORTFOLIO_STRATEGIES:
         return finish(PORTFOLIO_STRATEGIES[account.strategy](session, account, costs, synthetic_sources, now, commit=commit))
     if not account.strategy or not account.instrument_ids:
@@ -140,7 +156,8 @@ def run_strategy(
                           "skipped": "capital raise pause"})
             continue
         # 슬리피지·수수료를 포함한 예상 매수가로 수량을 잡아 현금 부족 거절을 피한다.
-        est_price = last.close * (1 + CostModel.rate(costs.slippage_bps)) * (1 + CostModel.rate(costs.commission_bps))
+        slip = order_slippage(session, instrument_id, last.close, costs)
+        est_price = last.close * (1 + slip) * (1 + CostModel.rate(costs.commission_bps))
         target = int((equity * signal / n / est_price).to_integral_value(ROUND_DOWN)) if last.close > 0 else 0
         position = session.get(PaperPosition, (account.id, instrument_id))
         current = position.quantity if position else 0

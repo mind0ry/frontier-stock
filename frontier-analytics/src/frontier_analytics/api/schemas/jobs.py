@@ -13,7 +13,8 @@ from frontier_analytics.instruments.calendar import CALENDAR_TIMEZONE
 JobKindName = Literal[
     "ingest_instruments", "ingest_daily_bars", "backtest", "walk_forward", "portfolio_backtest", "replay", "run_strategy",
     "daily_pipeline", "ingest_news", "ingest_financials", "ingest_macro", "replay_strategy_comparison",
-    "ingest_market_bars", "pattern_study",
+    "ingest_market_bars", "ingest_listed_shares", "pattern_study", "pick_backtest", "issue_playbook",
+    "ingest_minute_bars", "day_trade_backtest",
 ]
 
 

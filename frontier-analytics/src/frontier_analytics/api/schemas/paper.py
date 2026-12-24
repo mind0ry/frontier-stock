@@ -130,6 +130,23 @@ class PaperPositionOut(BaseModel):
     unrealized_pnl: DecimalStr
 
 
+class AllocationPart(BaseModel):
+    """한 계좌 안의 투자방식 하나. weight는 목표 비율(%), actual은 지금 비율(%), profit은 지금까지의 손익(현금은 None)."""
+
+    key: str
+    label: str
+    weight: int
+    value: Decimal
+    actual: Decimal
+    profit: Decimal | None
+
+
+class AllocationPut(BaseModel):
+    """투자방식별 비율(%). 빠진 방식은 0, 나머지는 현금."""
+
+    weights: dict[Literal["index", "market_pick", "day_trade", "issue"], int]
+
+
 class PaperAccountOut(BaseModel):
     id: uuid.UUID
     name: str
@@ -154,6 +171,8 @@ class PaperAccountOut(BaseModel):
     reserve_shortfall: DecimalStr = Decimal(0)
     # 전략의 마지막 실행 기록. 전 종목 규칙 계좌는 고른 종목(picked)과 피한 종목·이유(excluded)를 담는다
     strategy_state: dict[str, Any] | None = None
+    # mix 계좌의 투자방식별 몫 (다른 계좌는 None)
+    allocation: list[AllocationPart] | None = None
     market_value: DecimalStr
     equity: DecimalStr
     return_: DecimalStr = Field(serialization_alias="return")
@@ -207,6 +226,20 @@ class DepositCreate(BaseModel):
     note: str | None = Field(default=None, max_length=200)
 
 
+class CashFlowRecord(BaseModel):
+    """입출금 기록 한 건."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    kind: Literal["withdrawal", "deposit"]
+    amount: DecimalStr
+    # 기록 직전의 평가액
+    equity_before: DecimalStr
+    note: str | None
+    recorded_at: datetime
+
+
 class CashFlowOut(BaseModel):
     id: uuid.UUID
     kind: Literal["withdrawal", "deposit"]
@@ -258,7 +291,8 @@ class PaperOrderOut(BaseModel):
     # 거래량 한도로 일부만 체결되면 status는 partially_filled이고 나머지는 취소된다
     filled_quantity: int
     status: Literal["pending", "filled", "partially_filled", "rejected"]
-    fill_timing: Literal["last_close", "next_open"]
+    # intraday: 단타 계좌가 1분봉으로 체결한 주문
+    fill_timing: Literal["last_close", "next_open", "intraday"]
     # 주문할 때 알 수 있었던 마지막 종가
     reference_price: DecimalStr | None
     reference_date: date | None

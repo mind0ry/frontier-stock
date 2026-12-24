@@ -141,6 +141,18 @@ def test_selection_history_compares_picked_and_avoided_stocks(client, market, mi
     assert client.get("/api/v1/paper/accounts/00000000-0000-0000-0000-000000000001/selections").status_code == 404
 
 
+def test_preferred_condition_comes_first_then_turnover(client, market):
+    days, march = market
+    # 급등한 1번만 '먼저 담을 조건'에 걸린다. 비어 있으면 거래대금 순이라 1번이 어차피 첫 번째이므로 순위를 뒤집어 확인한다
+    account = client.post("/api/v1/paper/accounts", json={**ACCOUNT, "strategy_params": {"size": 5, "avoid": [], "prefer": ["calm"]}}).json()
+    assert account["strategy_params"]["prefer"] == ["calm"]
+    outcome = _run(account["id"], _at(days[march]))
+    state = client.get(f"/api/v1/paper/accounts/{account['id']}").json()["strategy_state"]
+    liked = [p["instrument_id"] for p in state["picked"] if p.get("reasons") == ["calm"]]
+    # 값이 움직이지 않은 종목은 모두 calm이라 먼저 오고, 급등해 calm이 아닌 1번은 거래대금 1위여도 밀린다
+    assert outcome["selection"]["picked"] == liked and _id(0) not in liked and state["labels"]["calm"] == "변동성 하위"
+
+
 def test_failure_saves_no_order_and_retry_places_all(client, market, monkeypatch):
     days, march = market
     account = client.post("/api/v1/paper/accounts", json=ACCOUNT).json()
@@ -239,7 +251,8 @@ def test_replay_uses_the_same_rules(client, market):
 @pytest.mark.parametrize("change", [
     {"currency": "USD"}, {"instrument_ids": ["XKRX:005930"]}, {"strategy_params": {"size": 1}},
     {"strategy_params": {"avoid": ["없는 조건"]}}, {"strategy_params": {"avoid": "jump_up"}}, {"strategy_params": {"avoid": [["x"]]}},
-    {"strategy_params": {"unknown": 1}}, {"strategy_params": {"cash_in_downtrend": "yes"}},
+    {"strategy_params": {"unknown": 1}}, {"strategy_params": {"prefer": ["없는 조건"]}},
+    {"strategy_params": {"avoid": ["calm"], "prefer": ["calm"]}}, {"strategy_params": {"cash_in_downtrend": "yes"}},
 ])
 def test_wrong_settings_are_rejected(client, change):
     assert client.post("/api/v1/paper/accounts", json={**ACCOUNT, **change}).status_code == 400

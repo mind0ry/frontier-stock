@@ -13,6 +13,7 @@ from frontier_analytics.api.macro import router as macro_router
 from frontier_analytics.api.market import router as market_router
 from frontier_analytics.api.market_calendar import router as market_calendar_router
 from frontier_analytics.api.news import router as news_router
+from frontier_analytics.api.pattern_studies import issue_router
 from frontier_analytics.api.pattern_studies import router as pattern_studies_router
 from frontier_analytics.api.replay import router as replay_router
 from frontier_analytics.api.research import router as research_router
@@ -34,6 +35,7 @@ app.include_router(news_router)
 app.include_router(macro_router)
 app.include_router(research_router)
 app.include_router(pattern_studies_router)
+app.include_router(issue_router)
 app.include_router(replay_router)
 app.include_router(jobs_router)
 app.include_router(job_schedules_router)

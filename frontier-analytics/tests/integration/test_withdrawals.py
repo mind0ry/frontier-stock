@@ -81,6 +81,10 @@ def test_deposit_does_not_look_like_a_gain(client, account):
     # 같은 키를 출금에 쓰면 거절한다
     assert client.post(f"{url}/withdrawals", json={"amount": "500000"}, headers={"Idempotency-Key": "z"}).status_code == 409
     assert client.post(f"{url}/deposits", json={"amount": "-1"}).status_code == 422
+    flows = client.get(f"{url}/cash-flows").json()
+    assert [(f["kind"], f["amount"]) for f in flows] == [("deposit", "500000"), ("deposit", "10000000")]
+    assert float(flows[1]["equity_before"]) == 10_000_000
+    assert client.get("/api/v1/paper/accounts/00000000-0000-0000-0000-000000000001/cash-flows").status_code == 404
 
 
 def test_withdrawal_api_and_refusals(client, account):

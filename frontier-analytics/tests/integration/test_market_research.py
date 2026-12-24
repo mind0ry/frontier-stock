@@ -6,13 +6,17 @@ from decimal import Decimal
 
 import httpx
 import numpy as np
+import pytest
 from sqlalchemy import text
 
-from frontier_analytics.collectors.market import ingest_market_bars, published_at
+from frontier_analytics.collectors.market import ingest_listed_shares, ingest_market_bars, published_at
 from frontier_analytics.db import session_factory
+from frontier_analytics.errors import DomainError
 from frontier_analytics.instruments.calendar import is_session
 from frontier_analytics.jobs.handlers import JOB_KINDS
 from frontier_analytics.config import get_settings
+from frontier_analytics.pattern_research import valuation
+from frontier_analytics.pattern_research.engine import Panel
 from frontier_analytics.providers.data_go_kr import SOURCE, DataGoKrProvider
 from frontier_analytics.providers.http import RateLimiter
 
@@ -117,8 +121,111 @@ def test_study_runs_on_stored_prices_once(client, migrated_db):
     assert outcome["id"] == str(job)
     result = client.get(f"/api/v1/pattern-studies/{job}").json()
     assert result["summary"]["instruments"] == 40 and result["summary"]["days"] == 620 and result["summary"]["simulated_trades"] > 1000
+    assert result["summary"]["buy"] + result["summary"]["avoid"] <= result["summary"]["counts"]["confirmed"]
+    assert any(set(r["by_year"]) >= {"2022"} for r in result["results"]) and 0.003 < result["summary"]["round_trip_cost"] < 0.006
     signals = {r["signal"] for r in result["results"]}
+    assert result["labels"]["disclosure:paid_capital_increase"] == "유상증자 공시가 나온 종목" and set(result["labels"]) == signals
     assert "disclosure:paid_capital_increase" in signals
     assert "financial:profit_up" in signals and "financial:turn_loss" not in signals
     assert "results" not in client.get("/api/v1/pattern-studies").json()[0]
     assert client.get(f"/api/v1/pattern-studies/{uuid.uuid4()}").status_code == 404
+
+
+def test_listed_shares_keep_changes_and_backfill_resumes(client, migrated_db):
+    def market(day):
+        # 2월 중순에 5:1 분할로 주식 수가 늘어난다
+        shares = 500 if day >= date(2024, 2, 15) else 100
+        return [_item(day, "005930", "삼성전자", 70000, lstgStCnt=str(shares)), _item(day, "000660", "SK하이닉스", 100000, lstgStCnt="300")]
+
+    def stored():
+        with migrated_db.connect() as conn:
+            return [tuple(r) for r in conn.execute(text(
+                "SELECT instrument_id, trade_date, shares FROM listed_shares ORDER BY 1, 2")).all()]
+    now = datetime(2024, 4, 5, 6, tzinfo=timezone.utc)
+    with session_factory()() as session:
+        # 일봉과 함께 받으면 바뀐 날만 저장한다
+        ingest_market_bars(session, _provider(market), 200, now, FIRST)
+        assert stored() == [("XKRX:000660", FIRST, 300), ("XKRX:005930", FIRST, 100), ("XKRX:005930", date(2024, 2, 15), 500)]
+        # 이미 일봉만 받아 둔 DB: 달마다 하루씩 채우고, 멈춘 곳부터 잇는다
+        session.execute(text("DELETE FROM listed_shares"))
+        session.commit()
+        calls: list[date] = []
+        first = ingest_listed_shares(session, _provider(market, calls), 2, now)
+        assert (first.status, first.params["end"], first.params["caught_up"]) == ("succeeded", "2024-02-01", False)
+        second = ingest_listed_shares(session, _provider(market, calls), 100, now)
+        assert second.params["caught_up"] and sorted(set(calls)) == [FIRST, date(2024, 2, 1), date(2024, 3, 4), date(2024, 4, 1)]
+        assert stored() == [("XKRX:000660", FIRST, 300), ("XKRX:005930", FIRST, 100), ("XKRX:005930", date(2024, 3, 4), 500)]
+        available = session.execute(text("SELECT max(available_at) FROM listed_shares")).scalar()
+        assert available == published_at(date(2024, 3, 4))
+
+
+def test_valuation_uses_only_what_was_known_and_survives_splits(client, migrated_db, monkeypatch):
+    days = [d for n in range(420) if is_session("XKRX", d := date(2023, 1, 2) + timedelta(days=n))]
+    stocks, split = 30, 200
+    ids = [f"XKRX:{(n + 1) * 10:06}" for n in range(stocks)]
+    # n번째 종목의 시가총액은 (n+1)억 원. 0번은 split일에 10:1로 나뉜다
+    close = np.tile(np.full(stocks, 1000.0), (len(days), 1))
+    close[:split, 0] = 10000 / 10  # 마지막 날 기준으로 분할을 반영한 종가라 값이 그대로다
+    with migrated_db.begin() as conn:
+        conn.execute(text("INSERT INTO instruments (instrument_id, exchange, symbol, name, currency, asset_type, is_active, external_ids, source) "
+                          "VALUES (:i, 'XKRX', :c, :i, 'KRW', 'stock', true, '{}', :s)"), [{"i": i, "c": i[5:], "s": SOURCE} for i in ids])
+        conn.execute(text("INSERT INTO listed_shares VALUES (:i, :s, :d, :n, :a)"),
+                     [{"i": i, "s": SOURCE, "d": days[0], "n": 100_000 * (n + 1) // (10 if n == 0 else 1), "a": published_at(days[0])}
+                      for n, i in enumerate(ids)])
+        conn.execute(text("INSERT INTO price_adjustments (instrument_id, source, ex_date, ratio, uncertainty) VALUES (:i, :s, :d, 0.1, 0)"),
+                     {"i": ids[0], "s": SOURCE, "d": days[split]})
+        # 모두 순자산 10억·순이익 1억. 1번은 적자. 결산 4개월 뒤 공개
+        conn.execute(text("INSERT INTO financial_reports (id, instrument_id, source, report_id, period_end, months, basis, currency, \"values\", prior, "
+                          "available_at, observed_at) VALUES (gen_random_uuid(), :i, 'opendart', 'a', '2022-12-31', 12, 'consolidated', 'KRW', "
+                          "cast(:v as jsonb), '{}', :a, now())"),
+                     [{"i": i, "v": '{"equity": "1000000000", "net_income": "%d"}' % (-1 if n == 1 else 100_000_000),
+                       "a": datetime(2023, 4, 30, 23, tzinfo=timezone.utc)} for n, i in enumerate(ids)])
+    monkeypatch.setattr(valuation, "MIN_COVERAGE", 20)
+    panel, everyone = Panel(*[close] * 4, np.ones(close.shape)), np.ones(close.shape, bool)
+    with session_factory()() as session:
+        cap = valuation.market_caps(session, SOURCE, days, ids, close, None)
+        # 분할 전에 본 주식 수라도 분할 뒤 시가총액이 1/10로 줄지 않는다
+        assert np.allclose(cap[0], cap[-1]) and np.allclose(cap[-1], 1e8 * np.arange(1, stocks + 1))
+        signals = valuation.valuation_signals(session, SOURCE, days, ids, panel, everyone, (), False)
+        opened = days.index(date(2023, 5, 2))  # 4-30은 일요일, 5-1은 휴장
+        cheap = signals["valuation:book_cheap"]
+        assert not cheap[:opened].any() and set(np.flatnonzero(cheap[opened])) == {0, 1, 2}
+        assert set(np.flatnonzero(signals["valuation:earnings_cheap"][opened])) == {0, 2, 3}  # 적자인 1번은 뺀다
+        assert set(np.flatnonzero(signals["valuation:loss"][opened])) == {1}
+        assert set(np.flatnonzero(signals["valuation:big_cap"][-1])) == {27, 28, 29}
+        # 결산일에서 400일이 지난 보고서는 쓰지 않는다
+        stale = next(n for n, d in enumerate(days) if d >= date(2022, 12, 31) + valuation.STALE_REPORT)
+        assert cheap[stale - 1].any() and not cheap[stale:].any()
+        # as_of 전에 공개되지 않은 것은 보이지 않는다
+        early = valuation.valuation_signals(session, SOURCE, days, ids, panel, everyone, (), False, datetime(2023, 4, 1, tzinfo=timezone.utc))
+        assert "valuation:book_cheap" not in early
+        monkeypatch.setattr(valuation, "MIN_COVERAGE", 200)
+        assert valuation.valuation_signals(session, SOURCE, days, ids, panel, everyone, (), False) == {}
+
+
+def test_pick_backtest_job_compares_variants_on_stored_prices(client, migrated_db):
+    with migrated_db.begin() as conn:
+        conn.execute(text("INSERT INTO instruments (instrument_id, exchange, symbol, name, currency, asset_type, is_active, external_ids, source) "
+                          "SELECT 'XKRX:' || lpad((n * 10)::text, 6, '0'), 'XKRX', lpad((n * 10)::text, 6, '0'), 's' || n, 'KRW', "
+                          "'stock', true, '{}'::jsonb, :s FROM generate_series(1, 30) n "
+                          "UNION ALL SELECT 'XKRX:069500', 'XKRX', '069500', 'KODEX 200', 'KRW', 'etf', true, '{}'::jsonb, :s"), {"s": SOURCE})
+        # 종목마다 오르는 속도가 다르다. 평일만 있는 가짜 달력 440일
+        conn.execute(text("INSERT INTO daily_bars (instrument_id, trade_date, open, high, low, close, volume, currency, adjusted, source, available_at, "
+                          "observed_at, revision) SELECT i.instrument_id, d, p, p * 1.01, p * 0.99, p, 200000, 'KRW', false, :s, d + 1, now(), 1 "
+                          "FROM instruments i, LATERAL (SELECT d::date AS d, round((10000 * power(1 + 0.0002 * (ascii(right(i.symbol, 2)) % 7), "
+                          "row_number() OVER (ORDER BY d)))::numeric, 2) AS p FROM generate_series('2023-01-02'::date, '2024-09-06', '1 day') d "
+                          "WHERE extract(isodow FROM d) < 6) q"), {"s": SOURCE})
+    kind = JOB_KINDS["pick_backtest"]
+    variants = [{"name": "기준", "avoid": [], "size": 5}, {"name": "쉬기", "avoid": [], "size": 5, "cash_in_downtrend": True},
+                {"name": "싼 종목 먼저", "size": 5, "prefer": ["valuation:book_cheap"]}]
+    with session_factory()() as session:
+        result = kind.run(session, kind.schema(variants=variants), get_settings(), uuid.uuid4())
+    base, rest, cheap = result["variants"]
+    assert result["market"]["instrument_id"] == "XKRX:069500" and result["instruments"] == 30
+    assert base["all"]["return"] > 0 and base["periods"] >= 6 and base["discovery"]["end"] == base["holdout"]["start"]
+    assert set(base["by_year"]) <= {"2023", "2024"} and rest["resting"] == 0  # 꾸준히 오르는 시장이라 쉬지 않는다
+    # 재무 자료가 없어 먼저 담을 조건을 만들 수 없는 조합은 계산하지 않고 표시한다
+    assert cheap["all"] is None and cheap["missing"] == ["valuation:book_cheap"]
+    assert client.post("/api/v1/jobs", json={"kind": "pick_backtest", "params": {"variants": [{"size": 1}]}}).status_code == 202
+    with session_factory()() as session, pytest.raises(DomainError):
+        kind.run(session, kind.schema(variants=[{"size": 1}]), get_settings(), uuid.uuid4())

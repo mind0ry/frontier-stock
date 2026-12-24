@@ -10,6 +10,7 @@ from sqlalchemy import Float, cast, select
 from sqlalchemy.orm import Session
 
 from frontier_analytics.backtest.engine import CostModel
+from frontier_analytics.backtest.ticks import slippage_rates
 from decimal import Decimal, InvalidOperation
 
 from frontier_analytics.errors import DomainError, NotFound
@@ -19,12 +20,14 @@ from frontier_analytics.news_intelligence.models import NewsItem, NewsItemInstru
 from frontier_analytics.news_intelligence.rules import capital_detail
 from frontier_analytics.pattern_research.engine import SIGNAL_LAG, SIGNALS, WARMUP, Panel, lag, price_signals, study, universe
 from frontier_analytics.pattern_research.models import PatternStudy
+from frontier_analytics.pattern_research.valuation import VALUATIONS, valuation_signals
 from frontier_analytics.storage.adjustments import PriceAdjustment
 from frontier_analytics.storage.market_data import DailyBarRecord
 
 KST = ZoneInfo("Asia/Seoul")
 OPEN = time(9, 0)
 MIN_DAYS = 2 * WARMUP
+PAPER_SLIPPAGE_BPS = CostModel().slippage_bps
 GROUPS = {"all": "전체", "large": "거래대금 상위 200종목", "small": "거래대금 상위 200종목을 뺀 나머지"}
 DISCLOSURES = {
     "paid_capital_increase": "유상증자", "bonus_issue": "무상증자", "capital_reduction": "감자",
@@ -83,13 +86,15 @@ def load_panel(session: Session, source: str, *, start: date | None = None, as_o
         for n, target in enumerate(prices):
             target[at] = [r[2 + n] for r in kept]
         volume[at] = [r[6] for r in kept]
+    # 호가 단위는 그날 실제로 거래된 가격에 적용되므로 분할을 반영하기 전에 계산한다
+    slippage = slippage_rates(prices[0], float(CostModel.rate(PAPER_SLIPPAGE_BPS)))
     for item in session.scalars(select(PriceAdjustment).where(PriceAdjustment.source == source, PriceAdjustment.ex_date <= days[-1])):
         if item.instrument_id in column:
             before, n = np.searchsorted(np.array(days, "datetime64[D]"), np.datetime64(item.ex_date)), column[item.instrument_id]
             for target in prices:
                 target[:before, n] *= float(item.ratio)
             volume[:before, n] /= float(item.ratio)
-    return days, ids, Panel(*prices, volume)
+    return days, ids, Panel(*prices, volume, slippage)
 
 
 def disclosure_signals(session: Session, days: list[date], ids: list[str], synthetic: bool,
@@ -161,11 +166,16 @@ def financial_signals(session: Session, days: list[date], ids: list[str], synthe
     return found
 
 
+def signal_label(signal: str) -> str:
+    """조건 이름을 사람이 읽는 말로. 모르는 조건은 이름 그대로 둔다."""
+    kind, _, name = signal.partition(":")
+    named = {"financial": FINANCIALS, "valuation": VALUATIONS}.get(kind, {}).get(name)
+    return SIGNALS.get(signal) or named or (f"{DISCLOSURES[name]} 공시가 나온 종목" if name in DISCLOSURES else signal)
+
+
 def describe(result: dict[str, Any]) -> str:
     """확인된 규칙을 사람이 읽는 문장으로."""
-    signal = result["signal"]
-    kind, _, name = signal.partition(":")
-    subject = SIGNALS.get(signal) or (FINANCIALS[name] if kind == "financial" else f"{DISCLOSURES[name]} 공시가 나온 종목")
+    subject = signal_label(result["signal"])
     after = result["holdout"]
     text = (f"국내 주식({GROUPS[result['group']]})에서 {subject}은 이후 {result['horizon']}거래일 동안 같은 날 살 수 있었던 종목 평균보다 "
             f"평균 {abs(after['mean']) * 100:.2f}%p {'더 올랐다' if after['mean'] > 0 else '덜 올랐다'}.")
@@ -185,19 +195,28 @@ def run_study(session: Session, study_id: uuid.UUID, source: str, horizons: list
     eligible, large = universe(panel)
     # 장 마감 자료로 만든 신호를 실제로 살 수 있는 날로 옮긴다
     signals = {key: lag(value, SIGNAL_LAG) for key, value in price_signals(panel, eligible).items()}
+    signals |= {key: lag(value, SIGNAL_LAG) for key, value in valuation_signals(
+        session, source, days, ids, panel, eligible, synthetic_sources, synthetic).items()}
     signals |= disclosure_signals(session, days, ids, synthetic)
     signals |= financial_signals(session, days, ids, synthetic_sources, synthetic)
-    cost = float(costs.rate(2 * costs.commission_bps + 2 * costs.slippage_bps + costs.sell_tax_bps))
-    results = study(panel, signals, lag(eligible, SIGNAL_LAG), lag(large, SIGNAL_LAG), sorted(set(horizons)), split, cost)
+    # 체결 손실은 종목마다 다르므로(panel.slippage) 수수료와 세금만 넘긴다
+    cost = float(costs.rate(2 * costs.commission_bps + costs.sell_tax_bps))
+    results = study(panel, signals, lag(eligible, SIGNAL_LAG), lag(large, SIGNAL_LAG), sorted(set(horizons)), split, cost,
+                    np.array([d.year for d in days]))
     for item in results:
         if item["status"] == "confirmed":
             item["statement"] = describe(item)
+    # 화면에 보여 줄 대표 비용: 가운데 종목의 왕복 비용
+    typical = cost + 2 * float(np.nanmedian(np.where(eligible, panel.slippage, np.nan)))
     count = {s: sum(r["status"] == s for r in results) for s in ("confirmed", "inconclusive", "refuted", "no_effect", "insufficient")}
     record = PatternStudy(
         id=study_id, data_source=source, synthetic=synthetic,
         params={"horizons": sorted(set(horizons)), "split_date": split_date.isoformat() if split_date else None},
         summary={"start": days[0].isoformat(), "end": days[-1].isoformat(), "split_date": days[split].isoformat(),
-                 "days": len(days), "instruments": len(ids), "round_trip_cost": cost, "counts": count,
+                 "days": len(days), "instruments": len(ids), "round_trip_cost": typical, "counts": count,
+                 # 비용을 빼고도 남는 사는 조건과, 피할 조건의 수
+                 "buy": sum(r["status"] == "confirmed" and (r["net_return"] or 0) > 0 for r in results),
+                 "avoid": sum(r["status"] == "confirmed" and r["direction"] == "down" for r in results),
                  "simulated_trades": sum((r["discovery"] or {}).get("events", 0) + (r["holdout"] or {}).get("events", 0) for r in results)},
         results=results, created_at=datetime.now(timezone.utc))
     session.add(record)

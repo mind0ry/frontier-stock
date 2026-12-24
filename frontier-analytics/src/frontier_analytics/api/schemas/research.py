@@ -13,8 +13,8 @@ from frontier_analytics.api.schemas.common import DecimalStr
 StrategyName = Literal["sma_cross", "buy_and_hold", "momentum", "mean_reversion", "capital_raise_pause"]
 
 
-# market_pick은 전 종목에서 스스로 고르므로 모의 계좌에서만 쓴다
-AccountStrategyName = Literal[StrategyName, "market_pick"]
+# market_pick(전 종목 규칙), day_trade(단타), 이 둘과 시장 ETF를 비율로 나눈 mix는 종목을 스스로 고르므로 모의 계좌에서만 쓴다
+AccountStrategyName = Literal[StrategyName, "market_pick", "day_trade", "mix"]
 
 
 class CostsIn(BaseModel):
@@ -111,6 +111,45 @@ class PatternStudyRequest(BaseModel):
     split_date: date | None = Field(default=None, description="이 날부터를 확인 기간으로 쓴다. 비우면 앞 60%에서 찾고 뒤 40%에서 확인")
 
 
+class PickBacktestRequest(BaseModel):
+    """전 종목 규칙 계좌의 규칙 조합을 과거 자료로 한 번에 비교한다. variants를 비우면 기본 조합을 쓴다."""
+
+    data_source: str = Field(default="data_go_kr", min_length=1, max_length=50)
+    # 조합마다 name과 market_pick의 설정(size, avoid, prefer, avoid_days, cash_in_downtrend)
+    variants: list[dict[str, Any]] | None = Field(default=None, min_length=1, max_length=40)
+    start: date | None = Field(default=None, description="이 날부터 계산한다. 비우면 자료의 처음 250거래일 뒤부터")
+    split_date: date | None = Field(default=None, description="이 날부터를 확인 기간으로 본다. 비우면 앞 60%에서 고르고 뒤 40%에서 확인")
+
+
+class IssuePlaybookRequest(BaseModel):
+    """이슈별 대응표를 다시 만든다. 매주 돌리면 새로 쌓인 자료까지 배운다."""
+
+    data_source: str = Field(default="data_go_kr", min_length=1, max_length=50)
+    split_date: date | None = Field(default=None, description="이 날부터를 확인 기간으로 쓴다. 비우면 앞 60%에서 고르고 뒤 40%에서 확인")
+
+
+class IssuePlaybookOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    data_source: str
+    synthetic: bool
+    summary: dict[str, Any]
+    entries: list[dict[str, Any]]
+    created_at: datetime
+
+
+class DayTradeBacktestRequest(BaseModel):
+    """저장된 1분봉으로 단타 규칙을 돌려 본다. rules는 day_trade 계좌의 설정과 같다(비우면 기본값)."""
+
+    minute_source: str = Field(default="kis", min_length=1, max_length=50)
+    daily_source: str = Field(default="data_go_kr", min_length=1, max_length=50, description="관심 종목을 고를 때 쓰는 일봉 출처")
+    rules: dict[str, Any] = Field(default_factory=dict)
+    initial_cash: Decimal = Field(default=Decimal("10000000"), gt=0, le=Decimal("1e13"))
+    start: date | None = None
+    end: date | None = None
+
+
 class PatternStudySummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -124,3 +163,5 @@ class PatternStudySummary(BaseModel):
 
 class PatternStudyOut(PatternStudySummary):
     results: list[dict[str, Any]]
+    # 조건 이름 → 사람이 읽는 말
+    labels: dict[str, str] = Field(default_factory=dict)
