@@ -2,9 +2,9 @@
 
 from datetime import date
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -63,6 +63,13 @@ class Settings(BaseSettings):
     ai_model_cutoffs: dict[str, date] = {}
     # 판단을 며칠 뒤 결과로 복기할지. 평가 기간(7·30) 중 하나, 0이면 복기하지 않는다
     retrospective_horizon_days: int = 30
+    # Telegram 봇(별도 프로세스 전용): 토큰, 허용할 사용자 숫자 ID 한 명, 조회할 core 주소
+    telegram_bot_token: SecretStr = SecretStr("")
+    telegram_allowed_user_id: str = ""
+    core_url: str = "http://core:8000"
+    # 새 알림 확인 주기(초)와 매일 보고를 보낼 한국 시각(HH:MM). 시각이 비어 있으면 보고를 보내지 않는다
+    telegram_poll_seconds: Annotated[float, Field(gt=0)] = 60.0
+    telegram_report_time: Annotated[str, Field(pattern=r"^(([01]\d|2[0-3]):[0-5]\d)?$")] = ""
     live_trading_enabled: bool = False
 
     @field_validator("retrospective_horizon_days")

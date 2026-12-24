@@ -8,10 +8,11 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 from sqlalchemy import text
 
+from frontier_core.context.gather import Limits
 from frontier_core.academy import lesson_checks
 from frontier_core.academy.retrospective import plan_retrospectives
 from frontier_core.clients.analytics import AnalyticsClient
-from frontier_core.db import _session_factory, get_engine
+from frontier_core.db import session_factory, get_engine
 from frontier_core.decisions.routes import plan_decisions
 from frontier_core.main import app
 from frontier_core.providers.base import AIResponse
@@ -27,12 +28,12 @@ BUY = {"action": "BUY", "size_percent": 10, "confidence": 0.7, "rationale": "실
 
 def _run(factory):
     get_engine.cache_clear()
-    _session_factory.cache_clear()
+    session_factory.cache_clear()
     try:
         return asyncio.run(factory())
     finally:
         get_engine.cache_clear()
-        _session_factory.cache_clear()
+        session_factory.cache_clear()
 
 
 class Provider:
@@ -83,15 +84,15 @@ class Analytics:
 def _work(provider, analytics):
     """업무 하나를 임대해 실행한다."""
     async def run():
-        async with _session_factory()() as session:
+        async with session_factory()() as session:
             task = await service.claim_next(session, "test")
-            return task and await execute_task(session, provider, task, analytics_client=analytics.client(), market_limit=1, cutoffs=CUTOFFS)
+            return task and await execute_task(session, provider, task, analytics_client=analytics.client(), limits=Limits(instruments=1), cutoffs=CUTOFFS)
     return _run(run)
 
 
 def _plan(function, *args):
     async def run():
-        async with _session_factory()() as session:
+        async with session_factory()() as session:
             return await function(session, *args)
     return _run(run)
 

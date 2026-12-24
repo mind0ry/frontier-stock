@@ -107,7 +107,8 @@ async def plan_decisions(session: AsyncSession) -> int:
         for analysis, event in (await session.execute(query)).all():
             if analysis.as_of is not None and await session.scalar(select(func.count()).select_from(Task).join(
                     InboundEvent, InboundEvent.task_id == Task.id).where(
-                    _in_scope(route), Task.origin == "event", Task.run_mode == "replay", Task.status.in_(ACTIVE), Task.as_of <= analysis.as_of)):
+                    _in_scope(route), Task.origin == "event", Task.run_mode == "replay", Task.status.in_(ACTIVE),
+                    Task.as_of <= analysis.as_of)):
                 break
             target = DecisionTarget(instrument_id=event.instrument_id, paper_account_id=route.paper_account_id)
             params = target.model_dump(mode="json")

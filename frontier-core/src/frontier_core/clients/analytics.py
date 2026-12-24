@@ -1,4 +1,5 @@
-"""frontier-analytics HTTP 클라이언트: 시점 기준 Market Context 조회, 모의(paper) 주문, 화면용 목록 조회. 연결 오류만 제한 재시도, 요청 ID 전파.
+"""frontier-analytics HTTP 클라이언트: 시점 기준 Market Context 조회, 모의(paper) 주문, 화면용 목록 조회.
+연결 오류만 제한 재시도, 요청 ID 전파.
 
 계약 기준: frontier-analytics/contracts/openapi-v1.json (소스 import 금지). 실제 주문 API는 존재하지 않으며 호출하지 않는다.
 모의 주문은 Idempotency-Key를 반드시 보내 재시도해도 한 번만 체결되게 한다.
@@ -80,6 +81,11 @@ class AnalyticsClient:
             params["data_source"] = data_source
         return await self._call("GET", f"/api/v1/instruments/{instrument_id}/context", request_id, params=params)
 
+    async def mentions(self, text: str, limit: int, request_id: str | None = None) -> list[str]:
+        """문장에 이름·코드·별칭으로 나온 종목의 ID."""
+        rows = await self._call("POST", "/api/v1/instruments/mentions", request_id, json={"text": text[:20000], "limit": limit})
+        return [r["instrument_id"] for r in rows]
+
     async def is_session(self, calendar: str, day: date) -> bool:
         """거래소 현지 날짜가 거래일인지."""
         return (await self.get(f"/api/v1/market-calendar/{calendar}/{day.isoformat()}"))["is_session"]
@@ -124,10 +130,11 @@ class AnalyticsClient:
         return await self._call("GET", f"/api/v1/paper/accounts/{account_id}/signals/{instrument_id}", request_id, params={"as_of": as_of})
 
     async def news(
-        self, instrument_id: str, as_of: str | None = None, include_synthetic: bool = False, limit: int = 50,
+        self, instrument_id: str | None, as_of: str | None = None, include_synthetic: bool = False, limit: int = 50,
         request_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        params = {"instrument_id": instrument_id, "limit": limit, "include_synthetic": str(include_synthetic).lower(),
+        params = {**({"instrument_id": instrument_id} if instrument_id else {}), "limit": limit,
+                  "include_synthetic": str(include_synthetic).lower(),
                   **({"as_of": as_of} if as_of else {})}
         return await self._call("GET", "/api/v1/news", request_id, params=params)
 

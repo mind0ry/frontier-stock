@@ -43,7 +43,8 @@ async def _market(
     if benchmark is None or base.synthetic:
         return {}
     try:
-        start = await analytics.market_context(benchmark, as_of=(decision.as_of or decision.created_at).isoformat(), include_synthetic=False)
+        start = await analytics.market_context(benchmark, as_of=(decision.as_of or decision.created_at).isoformat(),
+                                               include_synthetic=False)
         end = await analytics.market_context(benchmark, as_of=target.isoformat(), include_synthetic=False)
     except AnalyticsClientError as exc:
         if exc.status_code != 404:

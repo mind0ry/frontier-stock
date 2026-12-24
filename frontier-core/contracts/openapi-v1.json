@@ -485,6 +485,28 @@
             }
           },
           {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ceo",
+                    "schedule",
+                    "event",
+                    "employee"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -1466,6 +1488,16 @@
               }
             }
           },
+          "202": {
+            "description": "업무 큐에 넣음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingOut"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1857,7 +1889,7 @@
           "evaluations"
         ],
         "summary": "Summary",
-        "description": "합성 데이터 평가는 기본으로 제외한다. 과거 재생 판단은 replay=true로 따로 본다.\n모델 학습 종료일 이전이거나 종료일을 모르는 재생 판단은 참고용이라 reference=true로만 볼 수 있다. 표본이 적으면 능력이 아니라 우연일 수 있다.",
+        "description": "합성 데이터 평가는 기본으로 제외한다. 과거 재생 판단은 replay=true로 따로 본다.\n모델 학습 종료일 이전이거나 종료일을 모르는 재생 판단은 참고용이라 reference=true로만 볼 수 있다.\n표본이 적으면 능력이 아니라 우연일 수 있다.",
         "operationId": "summary_api_v1_evaluations_summary_get",
         "parameters": [
           {
@@ -3980,7 +4012,12 @@
             "maximum": 500000.0,
             "minimum": 500.0,
             "title": "Token Limit",
-            "default": 30000
+            "default": 60000
+          },
+          "background": {
+            "type": "boolean",
+            "title": "Background",
+            "default": false
           }
         },
         "type": "object",
@@ -4089,6 +4126,23 @@
               }
             ],
             "title": "Error"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "context": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Context"
           },
           "created_at": {
             "type": "string",
@@ -5277,7 +5331,8 @@
               "directive",
               "decision",
               "retrospective",
-              "lesson_check"
+              "lesson_check",
+              "meeting"
             ],
             "title": "Kind"
           },

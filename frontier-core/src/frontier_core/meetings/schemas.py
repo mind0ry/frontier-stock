@@ -11,7 +11,9 @@ class MeetingCreate(BaseModel):
     topic: str = Field(min_length=1, max_length=5000)
     participants: list[str] = Field(min_length=2, max_length=5)
     max_rounds: int = Field(default=2, ge=1, le=3)
-    token_limit: int = Field(default=30000, ge=500, le=500_000)
+    token_limit: int = Field(default=60000, ge=500, le=500_000)
+    # True면 업무 큐에 넣고 바로 응답한다(202). 진행 상태는 단건 조회로 확인한다
+    background: bool = False
 
 
 class MeetingMessageOut(BaseModel):
@@ -38,6 +40,9 @@ class MeetingOut(BaseModel):
     status: str
     summary: str | None
     error: str | None
+    task_id: uuid.UUID | None = None
+    # 회의 시작 때 모아 모두에게 준 참고 자료. 외부 글이 섞여 있다
+    context: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
     finished_at: datetime | None
     messages: list[MeetingMessageOut] = Field(default_factory=list)

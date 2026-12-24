@@ -146,7 +146,8 @@ def candidate(lesson: Lesson) -> dict[str, Any]:
         "namespace": f"employee:{lesson.employee_id}",
         "kind": "procedural",
         "content": (f"[교훈] {lesson.rule}\n조건: {lesson.applies_when}\n"
-                    f"재확인: 배운 기간 뒤의 다른 사례 {lesson.applied}건에 적용해 {lesson.hits}건에서 {lesson.horizon_days}일 뒤 방향이 맞음"),
+                    f"재확인: 배운 기간 뒤의 다른 사례 {lesson.applied}건에 적용해 {lesson.hits}건에서 "
+                    f"{lesson.horizon_days}일 뒤 방향이 맞음"),
         "mode": "dev" if dev else ("replay" if lesson.run_mode == "replay" else "paper"),
         "source": SOURCE,
         "source_ref": f"lesson:{lesson.id}",

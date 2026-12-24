@@ -5,8 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Response, status
 
-from frontier_core.api.deps import MemoryClientDep, ProviderDep, RequestIdDep, SessionDep, SettingsDep
-from frontier_core.context.memory_context import fetch_memory_context
+from frontier_core.api.deps import ContextDep, ProviderDep, RequestIdDep, SessionDep, SettingsDep
 from frontier_core.conversations import service
 from frontier_core.conversations.schemas import (
     ConversationCreate,
@@ -66,15 +65,11 @@ async def post_message(
     session: SessionDep,
     settings: SettingsDep,
     provider: ProviderDep,
-    memory_client: MemoryClientDep,
+    source: ContextDep,
     request_id: RequestIdDep,
     idempotency_key: Annotated[str | None, Header(max_length=200)] = None,
 ):
     try:
-        conversation = await service.get_conversation(session, conversation_id)
-        memories, context_info = await fetch_memory_context(
-            memory_client, conversation.employee_id, body.content, settings.memory_context_limit, request_id
-        )
         ceo_message, reply, created = await service.post_message(
             session,
             provider,
@@ -83,8 +78,7 @@ async def post_message(
             settings.context_recent_messages,
             idempotency_key=idempotency_key,
             trace_id=request_id,
-            memories=memories,
-            context_info=context_info,
+            gather=source,
         )
     except DomainError as exc:
         raise to_http(exc)

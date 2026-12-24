@@ -58,3 +58,59 @@ def test_decision_blocked_by_risk_policy(client):
     executed = client.post(f"/api/v1/decisions/{decision['id']}/execute").json()
     assert executed["status"] == "execution_failed" and "exceeds" in executed["execution"]["error"]
     assert orders == []
+
+
+def _analytics(prompts=None):
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/mentions"):
+            return httpx.Response(200, json=[{"instrument_id": "XKRX:005930"}])
+        if path.endswith("/context"):
+            return httpx.Response(200, json={"instrument_id": "XKRX:005930", "name": "삼성전자", "currency": "KRW", "last_trade_date": "2026-12-23",
+                                             "data_source": "kis", "indicators": {"close": "70000"}})
+        return httpx.Response(200, json=[])
+    return AnalyticsClient("http://analytics", transport=httpx.MockTransport(handler))
+
+
+def _work(client, provider=None):
+    """worker가 업무 하나를 처리한 것과 같다."""
+    from frontier_core.db import session_factory
+    from frontier_core.context.gather import Limits
+    from frontier_core.meetings.service import settle_abandoned
+    from frontier_core.providers.mock import MockProvider
+    from frontier_core.tasks import service
+    from frontier_core.tasks.executor import execute_task
+
+    async def scenario():
+        async with session_factory()() as session:
+            task = await service.claim_next(session, "w")
+            if task is not None:
+                await execute_task(session, provider or MockProvider(), task, analytics_client=_analytics(), limits=Limits(instruments=3))
+            return await settle_abandoned(session)
+    return client.portal.call(scenario)
+
+
+def test_background_meeting_shares_references(client):
+    body = {"topic": "삼성전자 비중", "participants": ["market-analyst", "risk-manager"], "max_rounds": 1, "background": True}
+    created = client.post("/api/v1/meetings", json=body)
+    assert created.status_code == 202 and created.json()["status"] == "queued" and created.json()["messages"] == []
+    assert _work(client) == 0
+    meeting = client.get(f"/api/v1/meetings/{created.json()['id']}").json()
+    assert meeting["status"] == "completed" and len(meeting["messages"]) == 3
+    assert "종가 70,000 KRW" in meeting["context"]["references"][0]
+    task = client.get(f"/api/v1/tasks/{meeting['task_id']}").json()
+    assert task["kind"] == "meeting" and task["status"] == "succeeded" and task["result"] == meeting["summary"]
+
+
+def test_background_meeting_failure_and_cancel(client):
+    from frontier_core.providers.mock import MockProvider
+
+    body = {"topic": "t", "participants": ["market-analyst", "risk-manager"], "background": True}
+    failed = client.post("/api/v1/meetings", json=body).json()
+    _work(client, MockProvider(fail=True))
+    assert client.get(f"/api/v1/meetings/{failed['id']}").json()["status"] == "failed"
+    assert client.get(f"/api/v1/tasks/{failed['task_id']}").json()["status"] == "failed"
+    cancelled = client.post("/api/v1/meetings", json=body).json()
+    client.post(f"/api/v1/tasks/{cancelled['task_id']}/cancel")
+    assert _work(client) == 1
+    assert client.get(f"/api/v1/meetings/{cancelled['id']}").json()["status"] == "failed"

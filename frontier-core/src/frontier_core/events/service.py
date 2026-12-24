@@ -3,7 +3,8 @@
 execution 이벤트(주문 결과·계좌 차단)는 execution.py가 처리한다.
 replay 이벤트(mode=replay)는 업무를 run_mode=replay, as_of=가상 시각으로 만든다(설정으로 끌 수 있음).
 
-규칙(초기): price_jump·volume_spike → 시장 분석가 분석 업무(우선순위 7), disclosure → 기업 분석가, news → 시장 분석가. 합성 데이터 이벤트는 설정에 따라 무시한다.
+규칙(초기): price_jump·volume_spike → 시장 분석가 분석 업무(우선순위 7), disclosure → 기업 분석가, news → 시장 분석가.
+합성 데이터 이벤트는 설정에 따라 무시한다.
 같은 이벤트로 업무가 두 번 생기지 않도록 업무 dedupe_key = "event:<event_id>".
 """
 

@@ -37,7 +37,8 @@ AUTO_NOTE = "과거 재생 연습 계좌의 자동 실행 규칙으로 승인 (�
 FORMAT_GUIDE = """\
 
 답변은 아래 형식의 JSON 객체 하나만 쓴다. 다른 글은 쓰지 마라.
-{"action": "BUY|ADD|HOLD|SELL|WAIT", "size_percent": 숫자 또는 null, "confidence": 0~1, "rationale": "판단 이유와 무엇이 틀리면 판단을 바꿀지", \
+{"action": "BUY|ADD|HOLD|SELL|WAIT", "size_percent": 숫자 또는 null, "confidence": 0~1, \
+"rationale": "판단 이유와 무엇이 틀리면 판단을 바꿀지", \
 "evidence": [{"ref": "R1", "note": "이 자료가 뜻하는 것"}]}
 - size_percent: BUY·ADD는 계좌 평가액 중 이번에 살 비율(%), SELL은 보유 수량 중 팔 비율(%). HOLD·WAIT는 null.
 - evidence의 ref에는 위에 [R1], [M1]처럼 번호가 붙은 자료만 쓴다. BUY·ADD·SELL은 1개 이상 필요하다.
@@ -162,7 +163,8 @@ async def prepare(
             raise InvalidAnswer(f"evidence refers to missing sources: {', '.join(unknown)}")
         return answer, order_quantity(answer, price, equity, cash, held), sources
 
-    async def save(session: AsyncSession, task: Task, parsed: tuple[DecisionAnswer, int | None, dict[str, str]], meta: dict[str, Any]) -> None:
+    async def save(session: AsyncSession, task: Task, parsed: tuple[DecisionAnswer, int | None, dict[str, str]],
+                   meta: dict[str, Any]) -> None:
         answer, quantity, sources = parsed
         action = answer.action
         if action in ("BUY", "ADD"):

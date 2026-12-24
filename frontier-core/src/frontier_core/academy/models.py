@@ -1,4 +1,5 @@
-"""memory_outbox·lessons(복기 교훈)·lesson_checks(교훈 재확인) 테이블 모델. memory_outbox: memory로 보낼 기억 후보(업무 결과 등). 업무 완료와 같은 트랜잭션에 저장하고 worker가 전달한다(memory 장애 대비)."""
+"""memory_outbox·lessons(복기 교훈)·lesson_checks(교훈 재확인) 테이블 모델. memory_outbox: memory로 보낼 기억 후보(업무 결과 등).
+업무 완료와 같은 트랜잭션에 저장하고 worker가 전달한다(memory 장애 대비)."""
 
 import uuid
 from datetime import datetime

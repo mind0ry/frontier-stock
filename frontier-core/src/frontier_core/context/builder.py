@@ -23,13 +23,17 @@ def build_request(
     memories: Sequence[str] = (),
     metadata: dict[str, str] | None = None,
     response_format: ResponseFormat = "text",
+    references: Sequence[str] = (),
 ) -> AIRequest:
+    """references는 마지막 메시지에만 붙인다. 이전 질문에 붙였던 자료는 대화 기록에 남기지 않는다."""
     system = system_prompt(employee_role)
     if memories:
         joined = "\n".join(f"- {m}" for m in memories)
         system += f"\n\n관련 기억(검증된 항목, 출처 확인 필요):\n{joined}"
     messages = [ChatMessage("system", system)]
     messages += [ChatMessage(_ROLE_MAP[h.role], h.content) for h in history[-recent_limit:]]
+    if references:
+        messages[-1] = ChatMessage(messages[-1].role, messages[-1].content + reference_block(references))
     return AIRequest(
         employee_role=employee_role,
         messages=tuple(messages),

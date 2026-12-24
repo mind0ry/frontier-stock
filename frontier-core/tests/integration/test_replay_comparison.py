@@ -8,8 +8,9 @@ import httpx
 import pytest
 from sqlalchemy import text
 
+from frontier_core.context.gather import Limits
 from frontier_core.clients.analytics import AnalyticsClient
-from frontier_core.db import _session_factory
+from frontier_core.db import session_factory
 from frontier_core.decisions.routes import plan_decisions
 from frontier_core.main import app
 from frontier_core.replay.service import advance_comparisons
@@ -76,11 +77,11 @@ class Fake:
 def _cycle(fake: Fake, provider: Provider) -> str | None:
     """worker 한 바퀴. 반환: 처리한 업무 종류."""
     async def run():
-        async with _session_factory()() as session:
+        async with session_factory()() as session:
             await plan_decisions(session)
             await advance_comparisons(session, fake.client())
             task = await service.claim_next(session, "test")
-            return task and (await execute_task(session, provider, task, analytics_client=fake.client(), market_limit=1)).kind
+            return task and (await execute_task(session, provider, task, analytics_client=fake.client(), limits=Limits(instruments=1))).kind
     return _run(run)
 
 
@@ -191,7 +192,7 @@ def test_cancel_stops_remaining_work(client):
     _cycle(fake, Provider())
 
     async def feed():
-        async with _session_factory()() as session:
+        async with session_factory()() as session:
             return await advance_comparisons(session, fake.client())
 
     assert _run(feed)

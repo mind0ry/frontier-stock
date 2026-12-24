@@ -12,4 +12,5 @@ from frontier_core.replay.models import ReplayComparison
 from frontier_core.storage.base import Base
 from frontier_core.tasks.models import Schedule, Task
 
-__all__ = ["Base", "Conversation", "Decision", "DecisionEvaluation", "DecisionRoute", "Employee", "InboundEvent", "Lesson", "LessonCheck", "Meeting", "MeetingMessage", "MemoryOutbox", "Message", "Policy", "ReplayComparison", "Schedule", "Task"]
+__all__ = ["Base", "Conversation", "Decision", "DecisionEvaluation", "DecisionRoute", "Employee", "InboundEvent", "Lesson",
+           "LessonCheck", "Meeting", "MeetingMessage", "MemoryOutbox", "Message", "Policy", "ReplayComparison", "Schedule", "Task"]

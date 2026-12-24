@@ -6,7 +6,7 @@ import uuid
 import httpx
 
 from frontier_core.clients.memory import MemoryClient
-from frontier_core.db import _session_factory, get_engine
+from frontier_core.db import session_factory, get_engine
 from frontier_core.main import app
 
 STORE: dict[str, dict] = {}
@@ -71,16 +71,16 @@ def test_publish_creates_review_task_for_non_dev(client, migrated_db):
         )
 
     async def run():
-        async with _session_factory()() as session:
+        async with session_factory()() as session:
             return await publish_batch(session, _fake_memory())
 
     get_engine.cache_clear()
-    _session_factory.cache_clear()
+    session_factory.cache_clear()
     try:
         assert asyncio.run(run())["sent"] == 1
     finally:
         get_engine.cache_clear()
-        _session_factory.cache_clear()
+        session_factory.cache_clear()
     reviews = client.get("/api/v1/tasks", params={"employee_id": "risk-manager"}).json()
     assert len(reviews) == 1 and reviews[0]["kind"] == "review"
 
@@ -109,14 +109,14 @@ def test_confirmed_patterns_become_candidates_once(client, migrated_db):
     assert "규칙 문장" in payload["content"] and "900건" in payload["content"]
 
     async def run():
-        async with _session_factory()() as session:
+        async with session_factory()() as session:
             return await publish_batch(session, _fake_memory())
 
     get_engine.cache_clear()
-    _session_factory.cache_clear()
+    session_factory.cache_clear()
     try:
         assert asyncio.run(run())["sent"] == 1
     finally:
         get_engine.cache_clear()
-        _session_factory.cache_clear()
+        session_factory.cache_clear()
     assert client.get("/api/v1/tasks", params={"employee_id": "risk-manager"}).json() == []  # AI 검증 업무는 만들지 않는다

@@ -7,6 +7,7 @@
 import os
 import pathlib
 
+import httpx
 import pytest
 
 TEST_DB_URL = os.environ.get("CORE_TEST_DATABASE_URL")
@@ -27,11 +28,11 @@ def migrated_db():
     from alembic.config import Config
 
     from frontier_core.config import get_settings
-    from frontier_core.db import _session_factory, get_engine
+    from frontier_core.db import session_factory, get_engine
 
     os.environ["DATABASE_URL"] = TEST_DB_URL
     os.environ["MEMORY_CONTEXT_ENABLED"] = "false"
-    for cached in (get_settings, get_engine, _session_factory):
+    for cached in (get_settings, get_engine, session_factory):
         cached.cache_clear()
     command.upgrade(Config(toml_file=str(APP_ROOT / "pyproject.toml")), "head")
     # 테스트마다 정리할 때 쓰는 동기 엔진 (같은 URL, psycopg 동기 드라이버)
@@ -45,13 +46,16 @@ def client(migrated_db):
     from fastapi.testclient import TestClient
     from sqlalchemy import text
 
-    from frontier_core.db import _session_factory, get_engine
+    from frontier_core.clients.analytics import AnalyticsClient
+    from frontier_core.db import session_factory, get_engine
     from frontier_core.main import app
 
     with migrated_db.begin() as conn:
         conn.execute(text("TRUNCATE replay_comparisons, lesson_checks, lessons, decision_routes, decision_evaluations, policies, meeting_messages, meetings, memory_outbox, decisions, inbound_events, tasks, messages, conversations"))
     # 테스트마다 새 이벤트 루프를 쓰므로 비동기 엔진 캐시를 비운다.
     get_engine.cache_clear()
-    _session_factory.cache_clear()
+    session_factory.cache_clear()
     with TestClient(app) as test_client:
+        # 없는 서버의 주소를 찾느라 기다리지 않게 한다. 필요한 테스트는 자기 응답으로 바꾼다
+        app.state.analytics_client = AnalyticsClient("http://analytics", transport=httpx.MockTransport(lambda _: httpx.Response(503)))
         yield test_client

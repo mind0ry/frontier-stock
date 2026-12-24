@@ -25,7 +25,8 @@ def _structured(kind: str, prompt: str, digest: bytes) -> str | None:
                 "rationale": "[모의 응답] 형식 확인용 판단이다.", "evidence": [{"ref": "R1", "note": "[모의 응답] 계좌 상태"}]}
     elif kind == "retrospective":
         body = {"verdict": "unclear", "why": "[모의 응답] 형식 확인용 복기다.", "missed": [],
-                "lesson": {"rule": "[모의 응답] 단기간에 크게 오른 종목은 이후 시장보다 덜 오른다", "applies_when": "최근 수익률이 높을 때"}}
+                "lesson": {"rule": "[모의 응답] 단기간에 크게 오른 종목은 이후 시장보다 덜 오른다",
+                           "applies_when": "최근 수익률이 높을 때"}}
     elif kind == "lesson_check":
         applies = digest[1] % 4 != 0
         body = {"applies": applies, "direction": "down" if applies else None, "reason": "[모의 응답] 형식 확인용"}
@@ -48,8 +49,11 @@ class MockProvider:
         last_user = next((m.content for m in reversed(request.messages) if m.role == "user"), "")
         digest = hashlib.sha256(f"{request.employee_role}:{last_user}".encode()).digest()
         stance = _STANCES[digest[0] % len(_STANCES)]
-        preview = last_user[:80] + ("…" if len(last_user) > 80 else "")
-        content = _structured(request.response_format, last_user, digest) or f"[모의 응답] {request.employee_role} 관점에서 '{preview}'을(를) 검토했습니다. {stance}."
+        # 붙은 참고 자료는 답변에 옮기지 않는다
+        asked = last_user.partition("\n\n아래 <참고자료>")[0]
+        preview = asked[:80] + ("…" if len(asked) > 80 else "")
+        content = _structured(request.response_format, last_user, digest) or (
+            f"[모의 응답] {request.employee_role} 관점에서 '{preview}'을(를) 검토했습니다. {stance}.")
         prompt_text = "".join(m.content for m in request.messages)
         return AIResponse(
             content=content,

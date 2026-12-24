@@ -1,4 +1,5 @@
-"""투자 판단 API: 제안(`POST /api/v1/decisions`, Idempotency-Key), 목록·조회, 리스크 검토(`/{id}/review`), 모의 주문 실행(`/{id}/execute`), 판단 계좌 연결(`/routes`)."""
+"""투자 판단 API: 제안(`POST /api/v1/decisions`, Idempotency-Key), 목록·조회, 리스크 검토(`/{id}/review`), 모의 주문 실행(`/{id}/execute`),
+판단 계좌 연결(`/routes`)."""
 
 import uuid
 from typing import Annotated

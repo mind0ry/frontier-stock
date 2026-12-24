@@ -8,7 +8,7 @@ from fastapi import APIRouter, Header, Query, Response, status
 from frontier_core.api.deps import RequestIdDep, SessionDep
 from frontier_core.errors import DomainError, to_http
 from frontier_core.tasks import service
-from frontier_core.tasks.schemas import ScheduleOut, ScheduleUpdate, TaskCreate, TaskOut, TaskStatus
+from frontier_core.tasks.schemas import ScheduleOut, ScheduleUpdate, TaskCreate, TaskOrigin, TaskOut, TaskStatus
 
 router = APIRouter(prefix="/api/v1", tags=["tasks"])
 
@@ -37,9 +37,10 @@ async def list_tasks(
     session: SessionDep,
     status_filter: Annotated[TaskStatus | None, Query(alias="status")] = None,
     employee_id: str | None = None,
+    origin: TaskOrigin | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ):
-    return await service.list_tasks(session, status_filter, employee_id, limit)
+    return await service.list_tasks(session, status_filter, employee_id, limit, origin)
 
 
 @router.get("/tasks/{task_id}", response_model=TaskOut)

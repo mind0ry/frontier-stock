@@ -6,18 +6,24 @@ AI 호출이 실패하면 CEO 메시지만 남고, 같은 Idempotency-Key로 재
 
 import hashlib
 import uuid
-from typing import Any
+from collections.abc import Awaitable, Callable
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from frontier_core.context.builder import HistoryItem, build_request
+from frontier_core.context.gather import Gathered
 from frontier_core.conversations.models import Conversation, Message
 from frontier_core.conversations.schemas import ConversationCreate
 from frontier_core.employees.service import get_active_employee
 from frontier_core.errors import Conflict, NotFound, UpstreamError
 from frontier_core.providers.base import AIProvider, AIProviderError
+
+# (이번 질문, 직원 ID, 역할, 최근 것부터 놓은 이전 질문) → 붙일 자료
+Gather = Callable[[str, str, str, list[str]], Awaitable[Gathered]]
+# "그럼 하이닉스와 비교하면?"처럼 앞 질문의 종목을 이어받을 때 볼 이전 질문 수
+EARLIER_QUESTIONS = 3
 
 
 def request_fingerprint(conversation_id: uuid.UUID, content: str) -> str:
@@ -117,8 +123,7 @@ async def post_message(
     recent_limit: int,
     idempotency_key: str | None = None,
     trace_id: str | None = None,
-    memories: list[str] | None = None,
-    context_info: dict[str, Any] | None = None,
+    gather: Gather | None = None,
 ) -> tuple[Message, Message, bool]:
     """반환: (CEO 메시지, 직원 응답, 새로 생성 여부)."""
     trace_id = trace_id or uuid.uuid4().hex
@@ -138,11 +143,16 @@ async def post_message(
         .limit(recent_limit)
     )
     history = [HistoryItem(m.role, m.content) for m in reversed(list(history_rows))]
+    earlier = [h.content for h in reversed(history[:-1]) if h.role == "ceo"][:EARLIER_QUESTIONS]
+    # 자료 조회와 AI 호출 동안 읽기 트랜잭션을 열어 두지 않는다
+    await session.commit()
+    gathered = await gather(content, employee.id, employee.role, earlier) if gather else Gathered()
     request = build_request(
         employee.role,
         history,
         recent_limit,
-        memories=memories or [],
+        memories=gathered.memories,
+        references=gathered.references,
         metadata={"trace_id": trace_id, "conversation_id": str(conversation_id)},
     )
     try:
@@ -163,8 +173,9 @@ async def post_message(
             "input_tokens": response.input_tokens,
             "output_tokens": response.output_tokens,
             "latency_ms": response.latency_ms,
-            # 컨텍스트 조합 정보 (예: 사용한 기억 수, 기억 서비스 장애 여부)
-            **(context_info or {}),
+            # 붙인 자료 정보 (예: 사용한 기억·종목, 서비스 장애 여부)
+            **gathered.info,
+            "reference_count": len(gathered.references),
         },
         trace_id=trace_id,
     )

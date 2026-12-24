@@ -31,5 +31,6 @@ async def list_evaluations(
 @router.get("/summary", response_model=SummaryOut)
 async def summary(session: SessionDep, include_synthetic: bool = False, replay: bool = False, reference: bool = False):
     """합성 데이터 평가는 기본으로 제외한다. 과거 재생 판단은 replay=true로 따로 본다.
-    모델 학습 종료일 이전이거나 종료일을 모르는 재생 판단은 참고용이라 reference=true로만 볼 수 있다. 표본이 적으면 능력이 아니라 우연일 수 있다."""
+    모델 학습 종료일 이전이거나 종료일을 모르는 재생 판단은 참고용이라 reference=true로만 볼 수 있다.
+    표본이 적으면 능력이 아니라 우연일 수 있다."""
     return await service.summary(session, include_synthetic, replay, reference)

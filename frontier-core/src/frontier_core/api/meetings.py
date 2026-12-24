@@ -1,11 +1,11 @@
-"""회의 API: 회의 실행(`POST /api/v1/meetings`, 동기 실행), 목록, 단건(발언 포함)."""
+"""회의 API: 회의 실행(`POST /api/v1/meetings`, 바로 실행하거나 background=true면 업무 큐에 맡김), 목록, 단건(발언 포함)."""
 
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 
-from frontier_core.api.deps import ProviderDep, RequestIdDep, SessionDep
+from frontier_core.api.deps import ContextDep, ProviderDep, RequestIdDep, SessionDep
 from frontier_core.errors import DomainError, to_http
 from frontier_core.meetings import service
 from frontier_core.meetings.schemas import MeetingCreate, MeetingMessageOut, MeetingOut
@@ -20,10 +20,20 @@ async def _out(session, meeting_id) -> MeetingOut:
     return out
 
 
-@router.post("", response_model=MeetingOut, status_code=status.HTTP_201_CREATED)
-async def create_meeting(body: MeetingCreate, session: SessionDep, provider: ProviderDep, request_id: RequestIdDep):
+@router.post("", response_model=MeetingOut, status_code=status.HTTP_201_CREATED,
+             responses={202: {"model": MeetingOut, "description": "업무 큐에 넣음"}})
+async def create_meeting(
+    body: MeetingCreate, response: Response, session: SessionDep, provider: ProviderDep, request_id: RequestIdDep, source: ContextDep,
+):
+    async def gather(topic: str):
+        return await source(topic, service.SUMMARIZER_ID, "cio", meeting=True)
+
     try:
-        meeting = await service.run_meeting(session, provider, body, request_id)
+        if body.background:
+            meeting = await service.request_meeting(session, body, request_id)
+            response.status_code = status.HTTP_202_ACCEPTED
+        else:
+            meeting = await service.run_meeting(session, provider, body, request_id, gather)
         return await _out(session, meeting.id)
     except DomainError as exc:
         raise to_http(exc)

@@ -9,17 +9,17 @@ from datetime import datetime, timezone
 
 import pytest
 
-from frontier_core.db import _session_factory, get_engine
+from frontier_core.db import session_factory, get_engine
 
 
 def _run(coro_factory):
     get_engine.cache_clear()
-    _session_factory.cache_clear()
+    session_factory.cache_clear()
     try:
         return asyncio.run(coro_factory())
     finally:
         get_engine.cache_clear()
-        _session_factory.cache_clear()
+        session_factory.cache_clear()
 
 
 def _create(client, **extra):
@@ -162,7 +162,7 @@ def test_expired_attempt_cannot_overwrite_new_lease(client, migrated_db, late_fa
     side_effects = []
 
     async def scenario():
-        async with _session_factory()() as old, _session_factory()() as new:
+        async with session_factory()() as old, session_factory()() as new:
             stale = await service.claim_next(old, "same-worker")
             assert await service.claim_next(new, "same-worker") is None  # 임대 중에는 가져가지 못한다
             _sql(migrated_db, EXPIRE)
@@ -189,15 +189,15 @@ def test_expired_lease_is_discarded_before_takeover_and_reaped(client, migrated_
     cancelled = _create(client, priority=1).json()["id"]
 
     async def scenario():
-        async with _session_factory()() as session:
+        async with session_factory()() as session:
             task = await service.claim_next(session, "w")
             _sql(migrated_db, EXPIRE)
             assert await service.complete_task(session, task, "늦은 결과", {}, 10) is None
-        async with _session_factory()() as session:
+        async with session_factory()() as session:
             assert str((await service.claim_next(session, "w")).id) == cancelled
         assert client.post(f"/api/v1/tasks/{cancelled}/cancel").json()["cancel_requested"] is True
         _sql(migrated_db, EXPIRE)
-        async with _session_factory()() as session:
+        async with session_factory()() as session:
             assert await service.claim_next(session, "w") is None
 
     _run(scenario)
@@ -229,7 +229,7 @@ def test_schedule_with_calendar_skips_holidays(client, migrated_db, answer, crea
         return answer
 
     async def scenario():
-        async with _session_factory()() as session:
+        async with session_factory()() as session:
             return await service.run_due_schedules(session, datetime(2026, 12, 25, 7, 31, tzinfo=timezone.utc), is_session)
 
     try:

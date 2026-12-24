@@ -1,6 +1,7 @@
 """frontier-execution HTTP 클라이언트: 계좌·활성 위험 정책 조회와 주문 의도 접수. 자동 재시도하지 않는다.
 
-계약 기준: frontier-execution/contracts/openapi-v1.json (소스 import 금지). 같은 Idempotency-Key로 다시 보내면 기존 주문의 현재 상태를 돌려받는다.
+계약 기준: frontier-execution/contracts/openapi-v1.json (소스 import 금지).
+같은 Idempotency-Key로 다시 보내면 기존 주문의 현재 상태를 돌려받는다.
 """
 
 import asyncio

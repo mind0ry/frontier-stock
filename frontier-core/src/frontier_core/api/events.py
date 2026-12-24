@@ -1,4 +1,5 @@
-"""이벤트 수신 API: `POST /api/v1/events` (analytics·execution outbox가 호출). 새 이벤트는 202, 중복 이벤트는 200으로 같은 수신 결과를 돌려준다."""
+"""이벤트 수신 API: `POST /api/v1/events` (analytics·execution outbox가 호출). 새 이벤트는 202,
+중복 이벤트는 200으로 같은 수신 결과를 돌려준다."""
 
 from fastapi import APIRouter, Response, status
 

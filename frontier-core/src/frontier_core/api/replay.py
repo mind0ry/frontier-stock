@@ -1,4 +1,5 @@
-"""재생 비교 API: 지수·정량·AI·정량+AI를 같은 과거 구간에서 비교하는 실행의 등록(`POST /api/v1/replay-comparisons`, Idempotency-Key), 조회, 취소."""
+"""재생 비교 API: 지수·정량·AI·정량+AI를 같은 과거 구간에서 비교하는 실행의 등록(`POST /api/v1/replay-comparisons`,
+Idempotency-Key), 조회, 취소."""
 
 import uuid
 from typing import Annotated

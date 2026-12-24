@@ -1,4 +1,5 @@
-"""frontier-memory HTTP 클라이언트: 기억 검색·후보 등록·목록·단건·상태 변경(검증), 문서 검색, 언급된 개체의 관계 조회. 타임아웃, 연결 오류 시 제한된 재시도, 요청 ID 전파.
+"""frontier-memory HTTP 클라이언트: 기억 검색·후보 등록·목록·단건·상태 변경(검증), 문서 검색, 언급된 개체의 관계 조회.
+타임아웃, 연결 오류 시 제한된 재시도, 요청 ID 전파.
 
 계약 기준: frontier-memory/contracts/openapi-v1.json (소스 import 금지, HTTP로만 통신).
 """

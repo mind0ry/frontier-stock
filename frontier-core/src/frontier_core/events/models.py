@@ -1,4 +1,5 @@
-"""inbound_events 테이블 모델: 다른 서비스(analytics 등)에서 받은 이벤트 수신함. event_id 기본키로 중복 수신을 제거한다(at-least-once 대응)."""
+"""inbound_events 테이블 모델: 다른 서비스(analytics 등)에서 받은 이벤트 수신함.
+event_id 기본키로 중복 수신을 제거한다(at-least-once 대응)."""
 
 import uuid
 from datetime import datetime

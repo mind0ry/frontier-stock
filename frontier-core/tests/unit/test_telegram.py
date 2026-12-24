@@ -1,0 +1,387 @@
+"""Telegram 봇 테스트: 허용 사용자 제한, 명령 응답, 직원 대화·업무 지시·회의 요청과 결과 전달, 알림 중복 방지, 보고 시각, 토큰 노출 방지. 실제 Telegram에는 접속하지 않는다."""
+
+import asyncio
+import json
+import logging
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+from telegram import Update
+from telegram.error import NetworkError
+from telegram.request import BaseRequest
+
+from frontier_core.telegram import alerts, messages
+from frontier_core.telegram.bot import Notifier, RedactingFormatter, build_application, report_due
+from frontier_core.telegram.desk import DEFAULT_PARTICIPANTS, split_employee, split_participants
+from frontier_core.telegram.reader import CoreReader
+
+OWNER = 111
+TOKEN = "123:secret-token"
+NOW = datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)
+
+ACCOUNT = {"id": "a1", "name": "모멘텀", "currency": "KRW", "initial_cash": "10000000", "equity": "10432000", "return": "0.0432",
+           "allow_synthetic": False}
+US = {**ACCOUNT, "id": "u1", "name": "미국 지수", "currency": "USD", "initial_cash": "10000", "equity": "9576.5",
+      "return": "-0.04235", "allow_synthetic": True}
+
+
+def decision(key="d1", status="executed", **extra):
+    return {"id": key, "instrument_id": "XKRX:005930", "action": "BUY", "quantity": 1000, "status": status, "rationale": "근거",
+            "context_snapshot": {}, "as_of": None, "created_at": "2026-12-24T01:00:00Z", **extra}
+
+
+def core_data():
+    return {
+        "/system": {"ai_provider": "mock", "live_trading": False, "services": {"core": True, "analytics": True, "memory": True},
+                    "tasks": {"queued": 2}},
+        "/market/execution": {"available": True, "kill_switch": {"engaged": False, "reason": ""}, "accounts": [], "orders": []},
+        "/market/paper-accounts": [ACCOUNT, US],
+        "/market/paper-accounts/a1/equity": {"points": [{"date": "2026-12-23", "equity": "10400000"}, {"date": "2026-12-24", "equity": "10432000"}]},
+        "/market/paper-accounts/u1/equity": {"points": []},
+        "/decisions": [decision()], "/tasks": [], "/market/jobs": [],
+    }
+
+
+def reader(data, calls=None):
+    def handle(request: httpx.Request) -> httpx.Response:
+        if calls is not None:
+            calls.append(request)
+        path = request.url.path.removeprefix("/api/v1")
+        if request.method == "POST":
+            return httpx.Response(201, json=data["POST"](path, json.loads(request.content))) if "POST" in data else httpx.Response(502)
+        return httpx.Response(200, json=data[path]) if path in data else httpx.Response(502)
+    return CoreReader("http://core", "core-token", transport=httpx.MockTransport(handle))
+
+
+class FakeTelegram(BaseRequest):
+    """보낸 메시지를 모아 두는 가짜 Telegram 서버."""
+
+    def __init__(self):
+        self.sent = []
+
+    async def initialize(self):
+        pass
+
+    async def shutdown(self):
+        pass
+
+    @property
+    def read_timeout(self):
+        return 5
+
+    async def do_request(self, url, method, request_data=None, **_):
+        if url.endswith("/getMe"):
+            result = {"id": 1, "is_bot": True, "first_name": "b", "username": "frontier_test_bot"}
+        else:
+            params = request_data.parameters
+            if url.endswith("/sendChatAction"):
+                return 200, b'{"ok": true, "result": true}'
+            self.sent.append(params["text"])
+            result = {"message_id": 9, "date": 0, "chat": {"id": params["chat_id"], "type": "private"}, "text": params["text"]}
+        return 200, json.dumps({"ok": True, "result": result}).encode()
+
+
+def desk_data():
+    """대화·업무·회의 요청에 답하는 가짜 core. 받은 요청은 posts에 모은다."""
+    data = {**core_data(), "/conversations": [], "posts": []}
+
+    def post(path, body):
+        data["posts"].append((path, body))
+        if path == "/conversations":
+            return {"id": f"c-{body['employee_id']}"}
+        if path.endswith("/messages"):
+            return {"reply": {"content": "답변", "provider": "mock", "usage": {"market_status": "unavailable", "reference_count": 0}}}
+        return {"id": "x"}
+    data["POST"] = post
+    return data
+
+
+def talk(text, data, user=OWNER, chat_type="private", key="message", calls=None):
+    """메시지 하나를 봇에 넣고 봇이 보낸 답을 돌려준다."""
+    async def scenario():
+        telegram = FakeTelegram()
+        app = build_application(TOKEN, OWNER, reader(data, calls), telegram)
+        texts = [text] if isinstance(text, str) else text
+        async with app:
+            for number, item in enumerate(texts, 1):
+                await app.process_update(update(app, item, number))
+                await asyncio.sleep(0.05)  # 기다리지 않는 처리기가 끝날 시간
+        return telegram.sent
+
+    def update(app, text, number):
+        message = {"message_id": number, "date": 1, "text": text, "chat": {"id": user, "type": chat_type},
+                   "from": {"id": user, "is_bot": False, "first_name": "x"}}
+        if key == "edited_message":
+            message["edit_date"] = 2
+        if text.startswith("/"):
+            message["entities"] = [{"type": "bot_command", "offset": 0, "length": len(text.split()[0])}]
+        return Update.de_json({"update_id": number, key: message}, app.bot)
+    return asyncio.run(scenario())
+
+
+def test_commands_answer_the_owner():
+    data = core_data()
+    status = talk("/status", data)[0]
+    assert "✅ 분석·수집" in status and "실제 주문: 꺼짐" in status and "대기 2" in status
+    accounts = talk("/accounts", data)[0]
+    assert "10,432,000원  +432,000원 (+4.32%)" in accounts
+    assert "$9,576.50  -$423.50 (-4.24%)" in accounts and "미국 지수 (합성 데이터)" in accounts
+    assert "XKRX:005930 매수 1,000주 · 모의 체결" in talk("/decisions", data)[0]
+    assert "12-24 기록 +32,000원" in talk("/report", data)[0]
+    assert talk("/start", data) == talk("/unknown", data) == [messages.HELP]
+
+
+@pytest.mark.parametrize("text", ["/accounts", "삼성전자 어때?", "/task 정리", "/meeting 주제"])
+@pytest.mark.parametrize("case", [{"user": 222}, {"chat_type": "group"}, {"key": "edited_message"}])
+def test_others_are_ignored_without_reading_core(case, text):
+    calls = []
+    assert talk(text, desk_data(), calls=calls, **case) == []
+    assert calls == []
+
+
+def test_queries_and_alerts_only_read():
+    calls = []
+    for command in ("/status", "/accounts", "/decisions", "/report", "/results"):
+        talk(command, core_data(), calls=calls)
+    asyncio.run(alerts.collect(reader(core_data(), calls)))
+    assert {c.method for c in calls} == {"GET"}
+    assert calls[0].headers["authorization"] == "Bearer core-token"
+
+
+def test_core_failure_is_explained():
+    assert "읽지 못했습니다" in talk("/accounts", {})[0]
+
+
+def test_replay_decisions_are_hidden():
+    assert "없습니다" in messages.decisions([decision(as_of="2024-01-01T00:00:00Z")])
+
+
+def notifier(data, report_time=""):
+    sent = []
+
+    async def send(text):
+        sent.append(text)
+    return Notifier(reader(data), send, report_time, NOW), sent
+
+
+def ticks(target, times=1, now=NOW):
+    async def scenario():
+        for _ in range(times):
+            await target.tick(now)
+    asyncio.run(scenario())
+
+
+def test_alerts_only_new_items_once():
+    data = core_data()
+    data["/tasks"] = [{"id": "old", "title": "예전 실패", "error": "x", "kind": "directive", "dedupe_key": None, "run_mode": "normal"}]
+    target, sent = notifier(data)
+    ticks(target)
+    assert sent == []  # 켜기 전에 있던 것은 알리지 않는다
+
+    data["/tasks"] = [{"id": "t", "title": "시황", "error": "timeout", "kind": "directive", "dedupe_key": None, "run_mode": "normal"},
+                      {"id": "r", "title": "재생", "error": "x", "kind": "directive", "dedupe_key": None, "run_mode": "replay"}] + data["/tasks"]
+    data["/market/jobs"] = [{"id": "j", "kind": "ingest_news", "status": "failed", "error": None}]
+    data["/decisions"] = [decision("d2", "proposed"), *data["/decisions"]]
+    ticks(target, 3)
+    assert len(sent) == 1
+    assert "시황 (timeout)" in sent[0] and "ingest_news" in sent[0] and "검토 대기" in sent[0]
+    assert "재생" not in sent[0] and "예전" not in sent[0]
+
+    data["/decisions"][0]["status"] = "executed"  # 같은 판단이라도 상태가 바뀌면 알린다
+    ticks(target, 2)
+    assert len(sent) == 2 and "모의 체결" in sent[1]
+
+
+def test_unreadable_list_does_not_repeat_alerts():
+    data = core_data()
+    target, sent = notifier(data)
+    ticks(target)
+    jobs = data.pop("/market/jobs")
+    ticks(target)
+    data["/market/jobs"] = jobs
+    ticks(target)
+    assert sent == []
+
+
+def test_service_down_needs_two_failures_and_reports_recovery():
+    data = core_data()
+    target, sent = notifier(data)
+    system = data.pop("/system")
+    ticks(target)
+    assert sent == []
+    ticks(target, 3)
+    assert sent == ["❌ 업무·판단 서비스가 응답하지 않습니다."]
+    data["/system"] = system
+    ticks(target, 2)
+    assert sent[1:] == ["✅ 업무·판단 서비스가 다시 정상입니다."]
+
+
+def test_kill_switch_and_blocked_account_alert_even_at_start():
+    data = core_data()
+    data["/market/execution"].update(kill_switch={"engaged": True, "reason": "점검"},
+                                     accounts=[{"id": "e", "name": "계좌", "blocked_reason": "장부 불일치"}])
+    target, sent = notifier(data)
+    ticks(target, 2)
+    assert len(sent) == 1 and "긴급 정지가 켜졌습니다: 점검" in sent[0] and "장부 불일치" in sent[0]
+    data["/market/execution"]["available"] = False  # 서비스가 꺼진 것을 해제로 오해하지 않는다
+    ticks(target)
+    assert len(sent) == 1
+
+
+def test_failed_send_is_retried():
+    data = core_data()
+    data["/market/execution"]["kill_switch"] = {"engaged": True, "reason": "점검"}
+    attempts = []
+
+    async def send(text):
+        attempts.append(text)
+        if len(attempts) == 1:
+            raise NetworkError("offline")
+    target = Notifier(reader(data), send, "", NOW)
+    with pytest.raises(NetworkError):
+        ticks(target)
+    ticks(target, 2)
+    assert len(attempts) == 2
+
+
+def test_many_alerts_are_shortened():
+    state = alerts.State(seen={"tasks": frozenset()})
+    tasks = [{"id": str(i), "title": "t", "error": "e", "run_mode": "normal"} for i in range(25)]
+    lines, _ = alerts.compare(state, {"system": core_data()["/system"], "tasks": tasks})
+    assert len(lines) == alerts.MAX_LINES + 1 and lines[-1] == "외 15건"
+
+
+def test_daily_report_once_at_korean_time():
+    # 19:00 KST = 10:00 UTC
+    before = NOW - timedelta(seconds=30)
+    assert report_due(before, NOW, "19:00")
+    assert not report_due(NOW, NOW + timedelta(hours=1), "19:00")
+    assert not report_due(before, NOW, "")
+    target, sent = notifier(core_data(), "19:01")
+    ticks(target, now=NOW + timedelta(seconds=90))
+    ticks(target, now=NOW + timedelta(seconds=150))
+    assert len(sent) == 1 and "요약" in sent[0]
+
+
+def test_token_never_reaches_logs():
+    record = logging.LogRecord("httpx", logging.INFO, "", 0, "GET https://api.telegram.org/bot%s/getMe", (TOKEN,), None)
+    text = RedactingFormatter(TOKEN).format(record)
+    assert TOKEN not in text and "***" in text
+
+
+def test_long_text_fits_one_message():
+    assert len(messages.fit("가" * 9000)) < 4096
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("삼성전자 어때?", (None, "삼성전자 어때?")),
+    ("기업 분석가, 삼성전자 어때?", ("company-analyst", "삼성전자 어때?")),
+    ("리스크관리자님 반대할 점은?", ("risk-manager", "반대할 점은?")),
+    ("투자총괄", ("cio", "")),
+    ("리스크: 위험은?", ("risk-manager", "위험은?")),
+    ("전략 계좌는 왜 손실이야?", (None, "전략 계좌는 왜 손실이야?")),
+    ("시장 분석가는 누구야?", (None, "시장 분석가는 누구야?")),
+])
+def test_split_employee(text, expected):
+    assert split_employee(text) == expected
+
+
+def test_split_participants():
+    assert split_participants("기업 분석가, 리스크: 비중을 늘릴까") == (["company-analyst", "risk-manager"], "비중을 늘릴까")
+    assert split_participants("안건: 비중을 늘릴까") == (DEFAULT_PARTICIPANTS, "안건: 비중을 늘릴까")
+
+
+def test_questions_keep_one_conversation_per_employee():
+    data = desk_data()
+    sent = talk(["안녕", "기업 분석가, 삼성전자 어때?", "더 자세히", "투자총괄", "/new", "정리해 줘"], data)
+    assert [(p, b.get("content")) for p, b in data["posts"]] == [
+        ("/conversations", None), ("/conversations/c-cio/messages", "안녕"),
+        ("/conversations", None), ("/conversations/c-company-analyst/messages", "삼성전자 어때?"),
+        ("/conversations/c-company-analyst/messages", "더 자세히"),
+        ("/conversations", None), ("/conversations/c-cio/messages", "정리해 줘"),
+    ]
+    assert sent[0].startswith("[투자총괄]\n답변") and "읽지 못한 자료: 시세·재무" in sent[0] and "시험용" in sent[0]
+    assert sent[3].startswith("이제 투자총괄과 대화합니다")
+
+
+def test_restart_continues_last_telegram_conversation():
+    data = desk_data()
+    data["/conversations"] = [{"id": "web", "employee_id": "cio", "channel": "web", "status": "open"},
+                              {"id": "old", "employee_id": "risk-manager", "channel": "telegram", "status": "open"}]
+    calls = []
+    talk("위험은?", data, calls=calls)
+    assert [p for p, _ in data["posts"]] == ["/conversations/old/messages"]
+    assert calls[-1].headers["idempotency-key"] == "telegram:1:1"
+
+
+def test_task_and_meeting_requests():
+    data = desk_data()
+    sent = talk(["/task", "/task 기업 분석가, 공시 정리해 줘", "/meeting", "/meeting 비중을 늘릴까", "/meeting 총괄: 혼자"], data)
+    (task_path, task), (meeting_path, meeting) = data["posts"]
+    assert (task_path, task["employee_id"], task["kind"], task["instruction"]) == ("/tasks", "company-analyst", "directive", "공시 정리해 줘")
+    assert task["dedupe_key"] == "telegram:1:2" and "decision" not in task
+    assert (meeting_path, meeting["topic"], meeting["background"]) == ("/meetings", "비중을 늘릴까", True)
+    assert "할 일을" in sent[0] and "주제를" in sent[2] and "두 명 이상" in sent[4]
+
+
+def test_request_failure_is_explained():
+    data = {**desk_data()}
+    del data["POST"]
+    assert "처리하지 못했습니다" in talk("안녕", data)[0]
+
+
+def finished(key, kind="directive", dedupe="telegram:1:1", result="결과"):
+    return {"id": key, "kind": kind, "dedupe_key": dedupe, "employee_id": "company-analyst", "title": "공시 정리", "instruction": "공시 정리",
+            "status": "succeeded", "result": result, "error": None, "run_mode": "normal", "created_at": "2026-12-24T01:00:00Z"}
+
+
+def test_results_are_delivered_once_and_in_full():
+    data = core_data()
+    data["/tasks"] = [finished("old")]
+    target, sent = notifier(data)
+    target._state = alerts.State()
+    ticks(target)
+    data["/tasks"] = [finished("m", "meeting", None, "가" * 9000), finished("t"), finished("web", dedupe=None), *data["/tasks"]]
+    ticks(target, 2)
+    delivered = [t for t in sent if "실패" not in t]
+    assert delivered[0] == "[기업 분석가 업무 완료] 공시 정리\n\n결과" and delivered[1].startswith("[회의 결과] 공시 정리")
+    assert "".join(delivered[1:]).count("가") == 9000 and all(len(t) <= 4096 for t in delivered) and len(delivered) == 4
+    assert "→ 결과" in talk("/results", data)[0]
+
+
+STATE = {"trade_date": "2026-12-01", "candidates": 200, "avoided": {"jump_up": 1, "volatile": 0}, "labels": {"jump_up": "급등", "volatile": "변동성 상위"},
+         "picked": [{"instrument_id": "XKRX:000660", "name": "SK하이닉스"}, {"instrument_id": "XKRX:035420", "name": None}],
+         "excluded": [{"instrument_id": "XKRX:005930", "name": "삼성전자", "reasons": ["jump_up"]}], "unaffordable": 2}
+
+
+def test_rebalance_of_market_pick_account_is_alerted_once():
+    data = core_data()
+    target, sent = notifier(data)
+    ticks(target)
+    data["/market/paper-accounts"] = [{**ACCOUNT, "strategy_state": STATE}, US]
+    ticks(target, 3)
+    assert len(sent) == 1
+    assert "SK하이닉스, XKRX:035420" in sent[0] and "피한 종목 1개 (급등 1)" in sent[0] and "건너뛴 종목 2개" in sent[0]
+    assert "가상 주문" in sent[0]
+
+    data["/market/paper-accounts"] = [{**ACCOUNT, "strategy_state": {**STATE, "trade_date": "2027-01-04"}}, US]
+    ticks(target, 2)
+    assert len(sent) == 2 and "2027-01-04" in sent[1]
+
+
+def test_report_shows_return_against_market():
+    points = [{"date": "2026-12-22", "equity": "100"}, {"date": "2026-12-23", "equity": "110", "market_excess_return": "0.0123"}]
+    text = messages.report(datetime(2026, 12, 24, tzinfo=timezone.utc), [(ACCOUNT, points)], [])
+    assert "시장 대비 +1.23%p" in text
+
+
+def test_holdings_show_names_and_why_stocks_were_avoided():
+    position = {"instrument_id": "XKRX:000660", "name": "SK하이닉스", "quantity": 30, "market_value": "5295000", "unrealized_pnl": "165000"}
+    data = core_data()
+    data["/market/paper-accounts"] = [{**ACCOUNT, "positions": [position], "strategy_state": STATE}, {**US, "positions": []}]
+    text = talk("/holdings", data)[0]
+    assert "SK하이닉스 30주 +165,000원" in text and "2026-12-01 선정: 피한 종목 1개 - 삼성전자(급등)" in text
+    assert US["name"] not in text
+    data["/market/paper-accounts"] = []
+    assert "보유한 종목이 없습니다" in talk("/holdings", data)[0]

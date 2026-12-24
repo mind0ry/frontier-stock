@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import httpx
 
 from frontier_core.clients.analytics import AnalyticsClient
+from frontier_core.context.gather import Limits
 from frontier_core.context.market_context import (
     fetch_macro_lines,
     fetch_market_lines,
@@ -40,7 +41,7 @@ SCREEN = {"evaluated": 2500, "matched": 2, "items": [
 
 def _fetch(handler, text="XKRX:005930 분석", **kwargs):
     client = AnalyticsClient("http://analytics", transport=httpx.MockTransport(handler))
-    return asyncio.run(fetch_market_lines(client, text, 3, False, **kwargs))
+    return asyncio.run(fetch_market_lines(client, mentioned_instruments(text, 3), False, **kwargs))
 
 
 def test_finds_instrument_ids_once_in_order():
@@ -133,7 +134,7 @@ def test_task_prompt_contains_market_data(monkeypatch):
         return error
 
     monkeypatch.setattr(executor.service, "fail_or_retry", fail)
-    task = SimpleNamespace(params={}, id=uuid.uuid4(), employee_id="cio", title="점검", instruction="XKRX:005930을 분석하고 스크리닝 결과와 비교하라", as_of=None, kind="analysis",
+    task = SimpleNamespace(params={}, origin="schedule", id=uuid.uuid4(), employee_id="cio", title="점검", instruction="XKRX:005930을 분석하고 스크리닝 결과와 비교하라", as_of=None, kind="analysis",
                            trace_id=None, timeout_seconds=5)
 
     def handler(request):
@@ -141,7 +142,7 @@ def test_task_prompt_contains_market_data(monkeypatch):
         return httpx.Response(200, json=bodies.get(request.url.path.rpartition("/")[2], CONTEXT))
 
     client = AnalyticsClient("http://a", transport=httpx.MockTransport(handler))
-    asyncio.run(executor.execute_task(SimpleNamespace(get=get), Provider(), task, analytics_client=client, market_limit=3))
+    asyncio.run(executor.execute_task(SimpleNamespace(get=get), Provider(), task, analytics_client=client, limits=Limits(instruments=3)))
     assert "<참고자료>" in prompts[0] and "[시세] 삼성전자" in prompts[0] and "[재무] 삼성전자" in prompts[0]
     assert "[경제지표] 한국은행 기준금리 3.25%, 30일 전보다 -0.25" in prompts[0]
     assert "[시장 상태] 국내" in prompts[0] and "[스크리닝] 에코프로비엠" in prompts[0]

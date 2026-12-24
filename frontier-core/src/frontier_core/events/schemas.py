@@ -1,4 +1,5 @@
-"""이벤트 수신 API 스키마. analytics의 contracts/events/market-event-v1.schema.json, execution의 contracts/events/execution-event-v1.schema.json과 같은 필드를 받는다(계약 테스트로 확인)."""
+"""이벤트 수신 API 스키마. analytics의 contracts/events/market-event-v1.schema.json,
+execution의 contracts/events/execution-event-v1.schema.json과 같은 필드를 받는다(계약 테스트로 확인)."""
 
 import uuid
 from datetime import datetime

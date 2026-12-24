@@ -1,4 +1,5 @@
-"""업무 큐 로직: 업무 생성(중복·멱등·깊이·대기 상한 검사), 조회, 취소, worker용 가져가기(SKIP LOCKED + 임대), 완료·재시도·실패 처리, 정기 일정 실행.
+"""업무 큐 로직: 업무 생성(중복·멱등·깊이·대기 상한 검사), 조회, 취소, worker용 가져가기(SKIP LOCKED + 임대),
+완료·재시도·실패 처리, 정기 일정 실행.
 
 여러 worker가 동시에 돌아도 같은 업무를 두 번 가져가지 않도록 `FOR UPDATE SKIP LOCKED`를 쓴다.
 임대가 만료된 running 업무는 다시 가져갈 수 있고, 최대 시도 횟수를 넘으면 실패 처리한다.
@@ -148,13 +149,15 @@ async def get_task(session: AsyncSession, task_id: uuid.UUID) -> Task:
 
 
 async def list_tasks(
-    session: AsyncSession, status: str | None = None, employee_id: str | None = None, limit: int = 50
+    session: AsyncSession, status: str | None = None, employee_id: str | None = None, limit: int = 50, origin: str | None = None
 ) -> list[Task]:
     query = select(Task).order_by(Task.created_at.desc()).limit(limit)
     if status:
         query = query.where(Task.status == status)
     if employee_id:
         query = query.where(Task.employee_id == employee_id)
+    if origin:
+        query = query.where(Task.origin == origin)
     return list(await session.scalars(query))
 
 

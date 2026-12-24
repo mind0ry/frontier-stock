@@ -1,6 +1,9 @@
-"""투자 판단 로직: 제안(권한·멱등·시장 자료 스냅샷) → 독립 리스크 검토(제안자와 다른 risk:review 권한자) → 모의 주문 실행(analytics paper 또는 execution 서비스, 후자는 orders.py).
+"""투자 판단 로직: 제안(권한·멱등·시장 자료 스냅샷) → 독립 리스크 검토(제안자와 다른 risk:review 권한자)
+→ 모의 주문 실행(analytics paper 또는 execution 서비스,
+후자는 orders.py).
 
-MASTER_PROMPT §8: 다수 AI 합의가 독립 검증을 대체하지 않으며, 실제 주문은 execution 서비스에서만 한다. paper는 analytics가 다음 장 시가로 체결하며 worker가 결과를 확인하고, execution 모드는 주문 의도만 보낸다.
+MASTER_PROMPT §8: 다수 AI 합의가 독립 검증을 대체하지 않으며, 실제 주문은 execution 서비스에서만 한다.
+paper는 analytics가 다음 장 시가로 체결하며 worker가 결과를 확인하고, execution 모드는 주문 의도만 보낸다.
 """
 
 import hashlib

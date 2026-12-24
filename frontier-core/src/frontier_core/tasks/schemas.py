@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 # API로 만들 수 있는 업무
 TaskKind = Literal["analysis", "review", "research", "report", "directive", "decision"]
 # 평가 결과에 따라 시스템이 만드는 업무 포함
-AnyTaskKind = Literal["analysis", "review", "research", "report", "directive", "decision", "retrospective", "lesson_check"]
+AnyTaskKind = Literal["analysis", "review", "research", "report", "directive", "decision", "retrospective", "lesson_check", "meeting"]
 TaskStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 TaskOrigin = Literal["ceo", "schedule", "event", "employee"]
 

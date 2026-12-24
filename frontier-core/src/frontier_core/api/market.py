@@ -1,4 +1,5 @@
-"""CEO 화면용 조회 대행: analytics의 모의 계좌·평가액·주문·비교 그룹 평가(AI 사용량 포함)·뉴스·작업 목록, execution의 모의 주문 현황(`GET /api/v1/market/...`)과 서비스 상태(`GET /api/v1/system`).
+"""CEO 화면용 조회 대행: analytics의 모의 계좌·평가액·주문·비교 그룹 평가(AI 사용량 포함)·뉴스·작업 목록,
+execution의 모의 주문 현황(`GET /api/v1/market/...`)과 서비스 상태(`GET /api/v1/system`).
 
 브라우저는 core만 호출한다. 응답은 analytics 계약(contracts/openapi-v1.json)의 형식을 그대로 전달한다.
 """
@@ -16,7 +17,7 @@ from sqlalchemy import func, select
 from frontier_core.api.deps import RequestIdDep, SessionDep, SettingsDep
 from frontier_core.clients.analytics import AnalyticsClientError
 from frontier_core.clients.execution import ExecutionClientError
-from frontier_core.db import _session_factory
+from frontier_core.db import session_factory
 from frontier_core.evaluation.usage import by_account
 from frontier_core.errors import NotFound, UpstreamError, to_http
 from frontier_core.tasks.models import Task
@@ -108,7 +109,7 @@ async def execution(request: Request, request_id: RequestIdDep, limit: Limit = 5
 
 
 async def _task_counts() -> dict[str, int]:
-    async with _session_factory()() as session:
+    async with session_factory()() as session:
         return dict((await session.execute(select(Task.status, func.count()).group_by(Task.status))).tuples().all())
 
 

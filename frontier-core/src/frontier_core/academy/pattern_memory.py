@@ -35,7 +35,8 @@ def candidate(study: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
         "source": SOURCE, "source_ref": f"pattern-study:{study['id']}", "observed_at": observed.isoformat(),
         "valid_until": (observed + VALID_FOR).isoformat(),
         "metadata": {"study_id": study["id"], "data_source": study["data_source"],
-                     **{k: result[k] for k in ("signal", "group", "horizon", "direction", "probability", "net_return", "discovery", "holdout")}},
+                     **{k: result[k] for k in ("signal", "group", "horizon", "direction", "probability", "net_return",
+                                                "discovery", "holdout")}},
     }
 
 

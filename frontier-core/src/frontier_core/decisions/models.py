@@ -1,6 +1,8 @@
-"""decisions·decision_routes(판단 계좌 연결) 테이블 모델: 투자 판단(BUY/ADD/HOLD/SELL/WAIT)과 근거, 판단 당시 시장 자료 스냅샷, 리스크 검토, 모의 주문 실행 결과.
+"""decisions·decision_routes(판단 계좌 연결) 테이블 모델: 투자 판단(BUY/ADD/HOLD/SELL/WAIT)과 근거,
+판단 당시 시장 자료 스냅샷, 리스크 검토, 모의 주문 실행 결과.
 
-상태 흐름: proposed → approved | rejected → (체결 대기: submitted →) executed | execution_failed | shadowed. HOLD·WAIT는 주문이 없으므로 recorded.
+상태 흐름: proposed → approved | rejected → (체결 대기: submitted →) executed | execution_failed | shadowed.
+HOLD·WAIT는 주문이 없으므로 recorded.
 원문 근거와 스냅샷은 수정하지 않는다 (감사·사후 평가용).
 """
 

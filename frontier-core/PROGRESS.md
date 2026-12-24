@@ -6,13 +6,16 @@
 - 구현됨(검증 대기): 직원 5명, 대화(MockProvider·memory 컨텍스트), 업무 큐(SKIP LOCKED 임대·재시도·취소·깊이·토큰 한도)·worker·정기 일정, 이벤트 수신(중복 제거)→업무, 투자 판단(제안→독립 검토→analytics 모의 주문), analytics·memory 클라이언트.
 - 구현됨(검증 대기): 내부 토큰 인증, 학습 루프 1단계(성공 업무 결과 → memory 기억 후보 outbox).
 - 마이그레이션 0001~0004, uv.lock, compose(migrate·worker·test-db 55433), 계약 파일, JSON 로그·/metrics.
-- 미구현: Telegram, 실제 AI 공급자(승인 필요).
+- 구현됨(검증 대기): Telegram 봇(`frontier_core.telegram`, 상위 T49), 대화·회의 자료 첨부, 회의의 업무 큐 실행(마이그레이션 0014).
+- 미구현: 실제 AI 공급자(승인 필요).
 
 - 구현됨(검증 대기): 기억 후보 검증 업무·승인/거절, 업무 실행 시 기억 컨텍스트, replay 업무(run_mode·as_of).
 - 구현됨(검증 대기): 제한된 직원 회의, CEO 승인 정책·risk.paper 한도(마이그레이션 0005~0006).
 - 구현됨(검증 대기): 업무 참고 자료(문서·지식 그래프), 투자 판단 사후 평가(마이그레이션 0007).
 
 ## 테스트
+- 2026-12-24 Claude Code (Windows, 임시 PostgreSQL 16): 대화·회의 자료, Telegram 질문·지시·회의, 회의 업무 큐. 통합 포함 173 passed.
+- 2026-12-24 Claude Code (Windows): Telegram 조회 봇. 101 passed, 55 skipped(통합, Docker 꺼짐).
 - 2026-12-23 Claude Code (Mac): AI 포함 재생 비교(마이그레이션 0013). 통합 포함 138 passed.
 - 2026-12-23 Claude Code: AI 답변 → 판단 제안, 판단 계좌 연결, 복기, 교훈 재확인(마이그레이션 0012). 통합 포함 131 passed.
 - 2026-12-23 Claude Code: 과거 재생 판단(마이그레이션 0011), 비교 결과에 AI 토큰 사용량. 통합 포함 117 passed.

@@ -58,7 +58,7 @@ def test_pending_paper_order_is_tracked_until_filled(client):
     """다음 장 시가를 기다리는 주문은 worker가 같은 키로 확인한다. 조회 장애와 정책 변경은 실패로 기록하지 않는다."""
     import asyncio
 
-    from frontier_core.db import _session_factory
+    from frontier_core.db import session_factory
     from frontier_core.decisions.service import refresh_pending
 
     state, sent = {"body": {"status": "pending", "filled_quantity": 0, "reference_price": "70000"}, "code": 201}, []
@@ -73,7 +73,7 @@ def test_pending_paper_order_is_tracked_until_filled(client):
 
     def refresh():
         async def run():
-            async with _session_factory()() as session:
+            async with session_factory()() as session:
                 return await refresh_pending(session, analytics)
         return client.portal.call(run) if client.portal else asyncio.run(run())
 

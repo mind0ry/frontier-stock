@@ -5,14 +5,14 @@ from datetime import datetime, timezone
 from sqlalchemy import func, select
 
 from frontier_core.academy.models import MemoryOutbox
-from frontier_core.db import _session_factory
+from frontier_core.db import session_factory
 from frontier_core.observability import set_queue
 from frontier_core.tasks.models import Task
 
 
 async def collect() -> None:
     now = datetime.now(timezone.utc)
-    async with _session_factory()() as session:
+    async with session_factory()() as session:
         for name, model, waiting, due in (
             ("tasks", Task, "queued", Task.run_after),
             ("memory_outbox", MemoryOutbox, "pending", MemoryOutbox.created_at),

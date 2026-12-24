@@ -235,7 +235,8 @@ async def _finish(session: AsyncSession, run: ReplayComparison, analytics: Analy
         Decision.paper_account_id.in_(ai_accounts), Decision.status == "execution_failed"))
     failures = {"analysis": failed.get("analysis", 0), "decision": failed.get("decision", 0), "order": orders}
     if any(failures.values()):
-        run.warnings = [*run.warnings, {"code": "incomplete_decisions", "message": "일부 분석·판단·주문이 실패해 AI 계좌 성과가 온전하지 않다"}]
+        run.warnings = [*run.warnings, {"code": "incomplete_decisions",
+                                        "message": "일부 분석·판단·주문이 실패해 AI 계좌 성과가 온전하지 않다"}]
     run.result = {"comparison": report, "failures": failures}
     await _close(session, run, "succeeded")
     await session.commit()
