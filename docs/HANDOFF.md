@@ -1,6 +1,6 @@
 # 작업 인수인계
 
-> 다음 세션(주로 **Codex**)이 이전 대화 없이 이어가기 위한 문서. 이 파일은 현재 상태만 담는다. 세션별 이력은 `docs/PROGRESS.md` 세션 로그, 결정 이유는 `docs/DECISIONS.md`.
+> 다음 세션(주로 **Codex**)이 이전 대화 없이 이어가기 위한 문서. 이 파일은 현재 상태만 담는다. 세션별 이력은 `docs/PROGRESS.md` 세션 로그(2026-12-23 이전은 `docs/PROGRESS_ARCHIVE.md`), 결정 이유는 `docs/DECISIONS.md`.
 
 최종 갱신: 2026-12-23, Claude Code (Mac), 개발·운영 분리, 공시 이벤트 재생 비교, Mac 상시 운영 도구
 
@@ -9,7 +9,8 @@
 2. **지금 목표는 국내 전 종목 자료로 모의 매매를 연구해 기억을 쌓는 것이다.** 수집(`ingest_market_bars`)·연구(`pattern_study`)·기억 후보 등록은 구현했다. 2026-12-24 운영 DB에 2020-01-02~2026-12-22 일봉 5,523,371건을 받았다. 전 종목 공시와 첫 연구가 남았다. AI 모델 결제는 보류다. 순서는 `docs/NEXT_TASK.md` 최우선 항목. 그다음은 사용자가 지시한 RAG 수준 높이기다(같은 문서).
 3. **Mac 운영 DB에 OpenDART 실자료를 적재했다.** KIS 키는 계좌 개설 제한으로 대기 중이다. 자체 모의투자는 격리된 재생 E2E에서 가짜 시세로 검증했다. 실제 일봉을 합친 전략 검증은 T48에 남았다.
 4. **AI 판단·복기·교훈 기능은 완성했지만 켜지 않는다.** 가짜 AI로만 확인했다. 실제 수집을 켜면 이벤트마다 가짜 분석 업무가 생기지만 dev로 표시돼 기억으로 승격되지 않는다. 이 결과를 성과로 보고하지 않는다.
-5. 사용자는 비개발 용어로 짧게 설명받기를 원한다. 화면·모니터링은 보류 중이다.
+5. 사용자는 비개발 용어로 짧게 설명받기를 원한다. Windows PC에서는 화면·Telegram을 먼저 한다(2026-12-24 지시, `docs/NEXT_TASK.md`).
+6. **2026-12-24 Windows 작업은 커밋되지 않았다.** 대화·회의 자료, Telegram 질문·지시·회의, 화면 3개, `market_pick`. 배포하면 core 마이그레이션 `0014`가 적용된다. Docker 확인은 T50·T51.
 
 ## 1. 지금 상태
 - 데이터 확대 후 Mac의 `frontier_analytics`에는 국내 30종목과 미국 8종목의 공시 7,776건·재무 453건이 있다. `frontier_memory.shared`에는 OpenDART 814건과 SEC EDGAR 1,978건이 있다. 국내 12종목은 2026년 완료 날짜의 공시를 채웠고, 추가 국내 18종목은 3년 범위 재무 주요계정과 12월 공시를 적재했다. 미국 8종목의 3년 범위 재무·최근 30일 공시는 SEC 공식 API에서 받았다.
@@ -19,11 +20,11 @@
 - 운영 DB 조회 주소는 `127.0.0.1:55430`이다. 앱 DB와 서비스 계정 이름은 `frontier_memory`, `frontier_analytics`, `frontier_core`이며 암호는 `.env`의 `MEMORY_DB_PASSWORD`, `ANALYTICS_DB_PASSWORD`, `CORE_DB_PASSWORD`다. 비밀값을 로그나 문서로 옮기지 않는다.
 - 서버 이전 계획과 전용 코드는 삭제했다. Mac에서 운영한다. 기존 볼륨 `frontier-stock_pgdata`·`frontier-stock_memory-models`는 새 운영 볼륨으로 복사한 뒤 남겨 둔 원본이다. 사용자 확인 없이 지우지 않는다.
 - 재생 비교는 `event_types: ["disclosure"]`로 공시에서도 판단을 시작한다. 격리 DB의 합성 자료로만 확인했다.
-- 구현 약 71%, 검증 약 60%. Mac 로컬 세 API·워커를 기동했다. 규칙 전략 모의 비교와 작업자 복구를 격리 Compose에서 확인했다.
+- 진행률은 `docs/PROGRESS.md` 표를 본다. Mac 로컬 세 API·워커를 기동했다. 규칙 전략 모의 비교와 작업자 복구를 격리 Compose에서 확인했다.
 - `capital_raise_pause` v1은 국내 주식의 유상증자 결정을 기준으로 백테스트·워크포워드·모의 계좌에서 일정 기간 새 주문을 쉰다. 기존 보유분은 유지한다. 기본값 5일은 검증 전 가정이다. 과거 수집은 `ingest_news`의 `provider=opendart`, `start`·`end`로 실행한다. 사용법과 한계는 analytics README 및 `docs/DECISIONS.md` 참조.
 - Mac의 기본 Frontier Stock DB 볼륨이 없는 것을 확인한 뒤 최상위 `.env`에 남아 있던 내부용 예시 값·빈값 9개를 생성값으로 교체했다. 사용자가 입력한 외부 설정은 보존했다. DB 볼륨이 있으면 DB 비밀번호를 임의로 바꾸지 않는다.
 - 실제 연결을 확인한 외부 설정은 OpenDART·SEC·Telegram 봇 토큰이다. OpenDART에서 유가증권·코스닥 공시 1,360건과 삼성전자 재무 4건을 받았고, 그중 2건에 유통 주식 수가 포함됐다. 연결 점검은 DB에 쓰지 않았다. SEC Apple 공시·재무·유통 주식 수를 검증했다. Telegram은 `getMe`가 성공했고 개인 대화의 `/start`와 `TELEGRAM_ALLOWED_USER_ID`가 남아 있다. KIS·경제지표 설정은 `docs/USER_ACTIONS.md` 참조.
-- worker 강제 종료 복구를 격리 Compose에서 확인했다(T18, T29). 마이그레이션 최신 버전은 analytics `0019`, core `0013`, memory `0004`, execution `0004`다. Mac 로컬 DB에도 적용했다. Codex의 변경은 기존 수집 실행의 JSON 필드를 사용한다. 커밋·푸시는 사용자 요청 시 한다.
+- worker 강제 종료 복구를 격리 Compose에서 확인했다(T18, T29). 마이그레이션 최신 버전은 analytics `0020`(Mac에는 아직 `0019`), core `0014`(Mac에는 아직 `0013`), memory `0004`, execution `0004`다. Mac 로컬 DB에도 적용했다. Codex의 변경은 기존 수집 실행의 JSON 필드를 사용한다. 커밋·푸시는 사용자 요청 시 한다.
 - Windows PC의 `.env`에는 내부용 값만 있고 외부 공급자 키가 없다. 그 PC의 기존 통합 스택은 analytics DB가 `0011`이라 현재 코드와 맞지 않는다. 예전 프로젝트 이름(`frontier-stock`)이라 그대로 쓰지 않고, README의 Windows 개발 명령으로 새 개발 스택을 만든다(예전 볼륨 유지).
 - AI 응답은 전부 MockProvider의 시험용 답변이다. 판단·복기·교훈도 형식만 맞춘 가짜라 dev로 표시되고 기억으로 승격되지 않는다. 실제 주문 기능은 없다. `frontier-execution`은 시뮬레이션 증권사만 쓰며 Compose `execution` 프로필로 켠다. core 판단은 `mode=execution`으로 연결된다.
 
@@ -45,8 +46,8 @@ uv 설치는 Windows `winget install astral-sh.uv`, Mac `brew install uv`를 사
 
 | 위치 | 명령 | 기준 결과 |
 |---|---|---|
-| `frontier-core` | `uv run --locked pytest -q` | Docker 테스트 DB 연결 시 138 passed (Mac) |
-| `frontier-analytics` | 〃 | Docker 테스트 DB 연결 시 193 passed (Mac) |
+| `frontier-core` | `uv run --locked pytest -q` | DB 연결 시 177 passed (2026-12-24 Windows, 임시 PostgreSQL) |
+| `frontier-analytics` | 〃 | DB 연결 시 227 passed (2026-12-24 Windows, 임시 PostgreSQL) |
 | `frontier-memory` | 〃 | Mac Docker 테스트 DB와 `MEMORY_TEST_MODEL_DIR` 지정 시 54 passed(2026-12-23 추가 테스트 2개 이전). 모델 없이 Windows에서 55 passed·1 skipped |
 | `frontier-execution` | 〃 | Docker 테스트 DB 연결 시 71 passed (Windows) |
 | 네 앱 | `uv run --locked ruff check .` | 통과 |
@@ -92,7 +93,7 @@ uv 설치는 Windows `winget install astral-sh.uv`, Mac `brew install uv`를 사
 - core는 일정 실행 시각에 analytics에 거래일을 묻는다. 조회가 실패하면 업무를 만든다. `next_run_at`은 휴장일을 가리킬 수 있고 그 시각이 되면 건너뛴다.
 - 거래일 판단은 `instruments/calendar.py`를 거친다. 일정의 `calendar`는 거래소 현지 시간대와 함께만 쓸 수 있다(XKRX=Asia/Seoul, XNYS=America/New_York). 라이브러리에 없는 임시 휴장일이 있을 수 있으므로 달력만 믿고 수집을 실패 처리하지 않는다.
 - 완료·실패 저장은 임대가 유효한 시도만 할 수 있다. core는 `lease_owner`와 `attempts`, analytics는 `lease_token`으로 구분하며, 임대를 잃으면 `None`을 돌려주고 결과를 버린다. 만료 판정은 DB의 `clock_timestamp()`를 쓴다.
-- 작업 종류를 추가하면 `jobs/handlers.py`의 JOB_KINDS와 `api/schemas.py`의 JobKindName을 함께 고친다. 다시 실행하면 부작용이 겹치는 작업은 `max_attempts=1`.
+- 작업 종류를 추가하면 `jobs/handlers.py`의 JOB_KINDS와 `api/schemas/jobs.py`의 JobKindName을 함께 고친다. 다시 실행하면 부작용이 겹치는 작업은 `max_attempts=1`.
 - 정기 일정은 하나도 등록돼 있지 않다. 등록·활성화는 사용자 확인 후 한다(제안값은 NEXT_TASK).
 
 **AI 판단과 학습(core)**
@@ -119,7 +120,8 @@ uv 설치는 Windows `winget install astral-sh.uv`, Mac `brew install uv`를 사
 
 ## 5. 사용자가 정한 것
 - 기능 개발을 우선하고, 다음 작업은 에이전트가 스스로 골라 이어간다.
-- **화면보다 나머지 기능이 먼저다** (2026-12-22). `frontier-web`은 가짜 데이터로 브라우저 확인까지 했고 통합 실행 화면은 남아 있다(T43).
+- Telegram 조회 봇을 구현했다(2026-12-24). 기본으로 꺼져 있고 `COMPOSE_PROFILES=telegram`으로 켠다. 실제 연결은 T49.
+- `frontier-web`은 2026-12-24에 개편했다. 가짜 데이터로 브라우저 확인까지 했고 통합 실행 화면은 남아 있다(T43).
 - **수집과 규칙 매매를 먼저, AI 결제는 나중** (2026-12-23). 쓴다면 클로드 API다. 공개 모델은 쓰지 않기로 했다.
 - 실제 AI 연결(U4), Telegram(U5), 위험 한도(U6), 유료 API, 실전 전환은 사용자가 결정하기 전에 시작하지 않는다.
 

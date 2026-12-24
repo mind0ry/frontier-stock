@@ -45,6 +45,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `infra/scripts/restore.sh` | 백업 체크섬 검증과 운영 DB별 복원·행 수 대조 |
 | `infra/scripts/rotate_service_token.py` | Compose 내부 API 토큰 교체, 관련 컨테이너 인증 검증 및 실패 시 복구 |
 | `infra/scripts/check_telegram.py` | 최상위 `.env`로 Telegram 봇과 개인 대화 `/start` 발신자 ID 조회 |
+| `infra/scripts/replay_market_pick.py` | 전 종목 규칙 계좌와 기준 계좌를 과거 기간으로 재생해 비교 (재생 계좌만 생성) |
 | `infra/scripts/seed_dart_memory.py` | Analytics API에 저장된 OpenDART·SEC EDGAR 공시 제목·재무 주요계정을 페이지별로 읽어 Memory API에 출처 있는 공용 참고 문서로 적재 |
 | `infra/tests/replay_e2e.py` | 자체 모의매매의 가상 시계·체결·비교와 가짜 AI 복기·교훈 재확인 흐름을 격리 프로젝트에서 검증 |
 | `infra/tests/test_operational_scripts.py` | 토큰 교체 범위·복구·충돌 방지 및 Telegram 준비 점검의 단위 테스트 |
@@ -64,10 +65,12 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `PROJECT_STRUCTURE.md` | 이 문서. 전체 파일별 역할 |
 | `ROADMAP.md` | 단계별 작업 분해 |
 | `PROGRESS.md` | 작업 잠금, 현재 상태, 체크리스트, **테스트 대기 목록**, 세션 로그 |
+| `PROGRESS_ARCHIVE.md` | 2026-12-23 이전 세션 로그 보관 (평소에는 읽지 않음) |
 | `NEXT_TASK.md` | 다음 작업 하나 |
 | `HANDOFF.md` | 다음 작업자가 가장 먼저 읽는 현재 상태·시작 순서·테스트 방법·주의 사항 |
 | `DECISIONS.md` | 설계 결정 기록 |
 | `USER_ACTIONS.md` | 사용자(CEO)가 해야 할 일 (계정·키·승인), 에이전트는 기다리는 동안 다른 작업 진행 |
+| `261224_중간점검.md` | 2026-12-24 전체 소스 점검: 목표와의 차이, 수익을 위한 방향, 리팩토링 후보, 권하는 순서 |
 
 ## 3. 앱 공통 파일 (core / analytics / memory 동일 구조)
 
@@ -129,7 +132,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `knowledge_graph/models.py`, `schemas.py`, `service.py` | 구현 | 개체·관계 모델, 허용 값·근거 규칙, upsert·별칭 검색·이웃 탐색(깊이 2) |
 | `api/graph.py` | 구현 | `/api/v1/graph`: 노드 등록·검색·단건, 관계 등록, 언급된 개체 조회(`/mentions`), 이웃 탐색 |
 | `consolidation/schemas.py`, `service.py`, `api/consolidation.py` | 구현 | 비슷한 기억 묶음 제안(`GET /similar`), 명시적 병합(`POST /merge`) |
-| `evaluation/`, `namespaces/`, `provenance/`, `ranking/` | 미구현 | 각 `__init__.py`에 예정 역할 기재 |
+| `evaluation/` | 미구현 | 검색 품질 평가 자리 (Mac에서 작업 중) |
 
 ### tests/
 | 파일 | 역할 | 실행 조건 |
@@ -159,8 +162,12 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `migrations/versions/0007_decision_evaluations.py` | 구현 | decision_evaluations |
 | `migrations/versions/0008_market_return.py` | 구현 | decision_evaluations에 시장 기준 ETF 수익률 추가 |
 | `migrations/versions/0009_schedule_calendar.py` | 구현 | 정기 업무의 거래소 달력 |
+| `src/frontier_core/telegram/` | 구현(검증 대기) | CEO용 봇: `bot.py`(실행·명령·알림 주기), `desk.py`(질문·업무 지시·회의 요청, 주문·승인 없음), `reader.py`(core GET 조회), `alerts.py`(새 알림 판정), `messages.py`(문구). 테스트 `tests/unit/test_telegram.py` |
 | `src/frontier_core/session.py`, `api/session.py`, `api/market.py` | 구현 | CEO 로그인 쿠키, 로그인 API, 화면용 조회 대행(analytics, execution) |
-| `src/frontier_core/context/market_context.py` | 구현 | 업무에 붙일 시세·재무·경제지표 문장 |
+| `src/frontier_core/context/market_context.py` | 구현 | 참고 자료로 붙일 시세·재무·경제지표·뉴스 문장 |
+| `src/frontier_core/context/gather.py` | 구현 | 업무·대화·회의가 함께 쓰는 자료 모으기(기억, 시세, 뉴스, 모의계좌, 시장 상태, 문서) |
+| `src/frontier_core/context/account_context.py` | 구현 | 모의계좌를 묻는 말에 붙일 평가액·보유·주문 문장 |
+| `migrations/versions/0014_meeting_background.py` | 구현 | 회의의 업무 연결, 참고 자료, 대기·진행 상태 |
 
 ### src/frontier_core/
 | 파일 | 상태 | 역할 |
@@ -192,15 +199,13 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `academy/review.py` | 구현 | 검증 업무 형식, 승인·거절 주체 확인(ceo·memory:verify), dev 승격 금지, memory 상태 변경 |
 | `academy/pattern_memory.py` | 구현 | 모의 매매 연구에서 재확인된 규칙을 공용 기억 후보로 등록 |
 | `api/learning.py` | 구현 | `GET /api/v1/learning/outbox/stats`, `GET /api/v1/learning/candidates`, `POST /api/v1/learning/candidates/{id}/approve|reject` |
-| `scheduler/` | 자리 | 정기 업무는 tasks/service.py + schedules 테이블이 담당 (시장 일정 연동 예정 자리) |
-| `meetings/models.py`, `schemas.py`, `service.py` | 구현 | 제한된 직원 회의: 라운드별 발언, 토큰 예산, CIO 요약 |
+| `meetings/models.py`, `schemas.py`, `service.py` | 구현 | 제한된 직원 회의: 공통 자료, 라운드별 발언과 저장, 토큰 예산, CIO 요약, 업무 큐 실행 |
 | `policies/models.py`, `schemas.py`, `service.py` | 구현 | CEO 승인 정책: 버전·활성화, `risk.paper` 값 검증·주문 한도 검사 |
 | `api/meetings.py`, `api/policies.py` | 구현 | 회의 실행·조회 / 정책 초안·활성화·활성 정책 조회 |
 | `evaluation/models.py`, `rules.py`, `service.py`, `schemas.py` | 구현 | 투자 판단 사후 평가: 가격 확인·적중 계산, 평가 실행, 직원·검토자별 집계 |
 | `api/evaluations.py` | 구현 | `POST /api/v1/evaluations/run`, `GET /api/v1/evaluations`, `GET /summary` |
 | `context/reference_context.py` | 구현 | 업무 참고 자료: 문서 청크·지식 그래프 관계 조회, 장애 시 폴백 |
 | `queue_metrics.py` | 구현 | 업무 큐·memory outbox 상태 지표 |
-| `strategies/`, `telegram/` | 미구현 | 각 `__init__.py`에 예정 역할 기재 |
 
 ### tests/
 | 파일 | 역할 | 실행 조건 |
@@ -250,6 +255,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `outbox_worker.py` | 구현 | outbox publisher 프로세스 (`python -m frontier_analytics.outbox_worker`) |
 | `storage/base.py`, `storage/models.py`, `storage/market_data.py` | 구현 | Base, 모델 등록, daily_bars 저장·조회 |
 | `instruments/models.py`, `schemas.py`, `service.py` | 구현 | 종목 마스터 |
+| `instruments/mentions.py` | 구현 | 문장에 나온 종목 찾기(별칭, 흔한 낱말 제외). `POST /api/v1/instruments/mentions` |
 | `instruments/calendar.py`, `api/market_calendar.py` | 구현 | 거래일 판단, 일봉이 빠진 거래일 계산 (exchange_calendars) / `GET /api/v1/market-calendar/{calendar}/{day}` |
 | `normalization/bars.py` | 구현 | 일봉 정규화 계약 DailyBar |
 | `data_quality/bars.py` | 구현 | 일봉 품질 검사 |
@@ -289,9 +295,11 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `backtest/models.py`, `service.py` | 구현 | backtest_runs 저장, 전략+벤치마크 실행 |
 | `paper_trading/models.py`, `service.py` | 구현 | 가상 계좌·보유·주문, 최근 종가 기준 체결·거절 규칙·멱등·평가 |
 | `paper_trading/strategy_runner.py` | 구현 | 전략 계좌 실행: 신호 → 목표 비중 → 가상 주문 (기준일·종목당 1회) |
+| `paper_trading/market_pick.py` | 구현 | 전 종목 규칙 계좌: 거래대금 상위에서 피할 조건을 빼고 고름, 월 1회 교체, 선정 기록 저장 |
+| `migrations/versions/0020_strategy_state.py` | 구현 | 모의 계좌의 전략 실행 기록(고른 종목·피한 이유) |
 | `paper_trading/replay_comparison.py` | 구현 | 같은 출처·가상 기간·초기 자본을 사용하는 규칙 전략 모의 계좌를 작업별로 만들고 공통 평가일 비교 |
 | `paper_trading/decision_comparison.py` | 구현 | AI 포함 재생 비교의 네 계좌 생성과 일봉에서 재생 이벤트 추출(저장·발행 안 함) |
-| `api/schemas.py` | 구현 | 모든 API 스키마 (금액 문자열) |
+| `api/schemas/` | 구현 | API 스키마(금액 문자열). `common`·`market`·`research`·`paper`·`jobs`로 나뉘고 `__init__.py`가 모두 다시 내보낸다 |
 | `api/instruments.py` | 구현 | 종목, 일봉, `GET /{id}/context` |
 | `api/ingestion.py` | 구현 | 공급자 목록, 종목·일봉 수집, 수집 기록 |
 | `api/events.py` | 구현 | `GET /api/v1/events`, `GET /api/v1/outbox/stats` |
@@ -305,7 +313,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `jobs/schedules.py`, `api/job_schedules.py` | 구현 | 정기 작업 일정: 다음 회차 계산·작업 등록 / `GET /api/v1/job-schedules`, `PUT /{id}` |
 | `pipelines/daily.py` | 구현 | 일일 파이프라인: 수집 → 전략 계좌 실행 → 평가액 기록 |
 | `paper_trading/snapshots.py` | 구현 | 모의 계좌 일일 평가액·거래일 일치 ETF 종가 저장, 동일 비중·시장 벤치마크 비교 (`GET /paper/accounts/{id}/equity`) |
-| `expectations/`, `financials/`, `market_regime/`, `portfolio/`, `risk/`, `screening/`, `valuation/` | 미구현 | 각 `__init__.py`에 예정 역할 기재 |
+| `market_regime/`, `screening/` | 구현 | 시장 상태 판정, 투자 후보 거르기 |
 
 ### tests/
 | 파일 | 역할 | 실행 조건 |
@@ -317,6 +325,8 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `unit/test_walk_forward.py` | 그리드 확장·상한, 워밍업, 창 분할·요약 | 항상 |
 | `unit/test_backtest_engine.py` | 다음날 체결·비용·세금·정수 수량·전략·지표 | 항상 |
 | `unit/test_portfolio.py`, `unit/test_performance.py` | 다종목 배분·빠진 일봉·벤치마크 / 성과 지표 정의 | 항상 |
+| `integration/test_market_pick.py` | 전 종목 규칙 계좌의 선정·월 1회 교체·거래정지·작은 계좌·일괄 저장·재생 | `ANALYTICS_TEST_DATABASE_URL` |
+| `unit/test_mentions.py` | 문장 속 종목 찾기 | 항상 |
 | `unit/test_strategy_runner.py` | 전략 계좌 재실행 중복 방지, 일봉 출처 | 항상 |
 | `unit/test_daily_pipeline.py`, `integration/test_schedules_api.py` | 파이프라인 순서·제외 규칙·회차 계산·벤치마크 / 일정 → 작업 → 평가액 | 항상 / `ANALYTICS_TEST_DATABASE_URL` |
 | `unit/test_real_providers.py` | KIS·OpenDART·RSS 응답 대역, 키 노출 방지 | 항상 |
@@ -339,13 +349,18 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | 파일 | 역할 |
 |---|---|
 | `src/main.tsx`, `App.tsx` | 진입점, 로그인과 메뉴 |
-| `src/pages.tsx`, `ui.tsx`, `EquityChart.tsx`, `styles.css` | 화면 6개, 공통 조각, 평가액 그래프, 스타일 |
+| `src/overview.tsx` | 개요: 모니터용 상황판(상태 줄, 국내·미국, 실계좌·판단·작업·뉴스) |
+| `src/accounts.tsx` | 모의투자·실계좌 화면(국내·미국 두 칸) |
+| `src/pages.tsx`, `ui.tsx`, `styles.css` | 판단·업무·뉴스 화면, 공통 조각, 어두운·밝은 모드 스타일 |
+| `src/insights.tsx` | 전략 비교, 회의록, 학습(기억 후보·교훈) 화면. 조회만 한다 |
+| `src/ProfitChart.tsx` | 누적 수익 선, 일별·월별 손익 막대, 표, 목록용 작은 선 |
+| `public/theme.js` | 첫 화면을 그리기 전에 저장된 화면 모드 적용 |
 | `src/api.ts`, `format.ts`, `chart.ts` | core 호출·타입, 표시 형식, 그래프 계산 |
 | `mock/server.mjs` | 화면 개발용 가짜 core |
 | `Dockerfile`, `Caddyfile` | 정적 빌드와 웹 서버(`/api`는 core로 전달) |
 | `tests/format.test.ts` | 형식·그래프 계산 테스트 |
 
-core 테스트 추가: `tests/test_web_session.py`(로그인·조회 전용), `tests/unit/test_market_lines.py`(업무 시장 자료).
+core 테스트 추가: `tests/test_web_session.py`(로그인·조회 전용), `tests/unit/test_market_lines.py`(시장 자료 문장), `tests/unit/test_gather.py`(자료 모으기, 모의계좌 문장).
 
 ## 8. frontier-execution
 

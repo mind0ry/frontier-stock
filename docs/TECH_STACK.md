@@ -41,15 +41,15 @@
 
 | 영역 | 선택 | 비고 |
 |---|---|---|
-| 데이터프레임 | **Polars** (+NumPy/SciPy) | pandas는 외부 라이브러리 경계에서만 |
-| 시계열 저장 | 일봉·메타·이벤트·계좌·outbox는 **Postgres**, 분봉·틱 등 대용량은 **Parquet**(시장/날짜 파티션) + **DuckDB** | 일봉 규모(연 수백만 행)는 Postgres로 충분 (2026-12-22 결정) |
-| 지표 계산 | Polars로 직접 구현 | TA-Lib은 C 의존성으로 ARM 빌드 부담 |
+| 데이터프레임 | **NumPy** (전 종목 행렬 계산). Polars는 아직 쓰지 않는다 | pandas는 외부 라이브러리 경계에서만 |
+| 시계열 저장 | 일봉·메타·이벤트·계좌·outbox는 **Postgres**, 분봉·틱 등 대용량은 **Parquet**(시장/날짜 파티션) + **DuckDB**(둘 다 아직 미사용) | 일봉 규모(연 수백만 행)는 Postgres로 충분 (2026-12-22 결정) |
+| 지표 계산 | 표준 라이브러리·NumPy로 직접 구현 | TA-Lib은 C 의존성으로 ARM 빌드 부담 |
 | 거래소 일정 | exchange_calendars 4.13 (XKRX, XNYS) | 2026-12-23 도입. pandas·numpy를 함께 설치하며 `instruments/calendar.py`에서만 사용 |
 | 행렬 계산 | numpy 2.5 | 2026-12-23 직접 의존성으로 명시(이전에는 exchange_calendars가 함께 설치). `pattern_research`에서만 사용 |
 | 공급자 어댑터 | **httpx로 직접 구현**한 Provider 인터페이스(실시간·replay 동일 계약) | KIS Open API, OpenDART, SEC EDGAR, FRED, ECOS. FinanceDataReader/yfinance는 연구용 과거 데이터에 한정(이용 조건 확인 필요) |
-| 실시간 | websockets (별도 collector 프로세스) | |
+| 실시간 | 미구현. 도입 시 websockets (별도 collector 프로세스) | |
 | 뉴스 | 표준 라이브러리로 RSS 파싱·제목 유사도 계산 (feedparser·rapidfuzz·datasketch는 필요해지면 도입) | 본문 저장은 라이선스 확인 범위 내 |
-| 백테스트/replay/paper | **자체 이벤트 기반 엔진**(가상 시계 공유) + Polars 벡터화 연구 | 같은 전략 코드가 replay/paper에서 동작해야 하므로. backtrader(정체), vectorbt(오픈소스판 제한)는 제외. nautilus_trader는 규모가 커질 때 재검토 |
+| 백테스트/replay/paper | **자체 이벤트 기반 엔진**(가상 시계 공유) + NumPy 행렬 연구 | 같은 전략 코드가 replay/paper에서 동작해야 하므로. backtrader(정체), vectorbt(오픈소스판 제한)는 제외. nautilus_trader는 규모가 커질 때 재검토 |
 | 금액 | `Decimal` / 최소 단위 정수 | float 금지 |
 
 ## 4. frontier-memory — RAG·기억·지식 그래프
@@ -72,13 +72,13 @@
 | 오케스트레이션 | Docker Compose (local/prod 오버레이) | |
 | DB 이미지 | `pgvector/pgvector:pg17` 기반으로 초기화 파일을 포함해 빌드 → 운영 전 **버전 태그 고정**(예: `0.8.x-pg17`) | Compose healthcheck는 TCP 접속과 세 DB·vector 확장 존재를 확인 |
 | 외부 접속 | **Tailscale** (사설망) | 공개 포트 없음. 리버스 프록시가 필요해지면 Caddy(설정 단순, TLS 자동) |
-| 백업 | pg_dump + **Restic** (외장 디스크 / 무료 원격 저장소) | 무료 한도 확인 필요 |
+| 백업 | pg_dump + **Restic** (외장 디스크, 선택) | 원격 저장소는 쓰지 않는다 |
 | 모니터링 | VictoriaMetrics single + vmalert + Grafana + node-exporter (`compose.monitoring.yaml`), cAdvisor는 필요 시 | 로그는 Docker json-file 순환 |
 | 비밀 | `.env`(권한 600, Git 제외) (운영 `.env`, 개발 `.env.dev`) | |
 | CI | GitHub Actions (lint/test/build) | private 저장소 무료 분량·ARM64 러너 조건 확인 필요. 불가 시 맥에서 buildx |
 | Git 구성 | 단일 저장소(monorepo) `mind0ry/frontier-stock` | submodule 계획을 대체 (DECISIONS) |
 
-## 6. 후속 저장소 (지금 구축하지 않음)
+## 6. 웹과 execution (구현됨)
 
 | 저장소 | 선택 | 비고 |
 |---|---|---|

@@ -34,8 +34,8 @@
 ## Phase 4 — AI 연동 및 학습 (투자 판단·복기·교훈 재확인을 mock AI로 구현, 실제 AI·Telegram 남음)
 허용된 AI Provider 연동(이용 조건 검증 후, 사용자 승인), 근거 기반 분석, 기억 후보 → 검증 → 승격, Telegram(허용 목록).
 
-## Phase 5 — 통합 운영 및 이전
-부하 측정, 백업/복원 자동화(manifest, Restic), 새 환경 상태 동일성 검증.
+## Phase 5 — 통합 운영 (로컬 Mac)
+개발·운영 분리, 배포, 상시 운영, 부하 측정, 백업/복원 자동화. 서버 이전과 원격 백업은 하지 않는다(DECISIONS 2026-12-23).
 
 ## Phase 6 — WEB 및 모니터링 / Phase 7 — EXECUTION mock/shadow / Phase 8 — 제한적 LIVE
 단일 저장소의 하위 디렉터리 `frontier-execution`(DECISIONS 2026-12-23). DB·계정·토큰은 분리. 실전 주문은 EXECUTION 검증 + 사용자 명시 승인 전까지 금지.

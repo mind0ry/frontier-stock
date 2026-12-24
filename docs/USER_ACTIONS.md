@@ -47,7 +47,8 @@
 1. Telegram에서 공식 [@BotFather](https://t.me/BotFather)에 `/newbot`을 보내고 표시 이름과 `bot`으로 끝나는 새 사용자명을 정한다. BotFather가 발급한 토큰을 최상위 `.env`의 `TELEGRAM_BOT_TOKEN`에 넣는다. [Telegram 봇 생성 안내](https://core.telegram.org/bots/features#botfather)
 2. 생성한 봇과의 **개인 대화**에서 **Start**를 누르거나 `/start`를 보낸다. 봇을 만들기 위해 BotFather에 보낸 명령과 별개다.
 3. 프로젝트 최상위에서 `python3 infra/scripts/check_telegram.py`를 실행한다. 출력된 `TELEGRAM_ALLOWED_USER_ID=숫자`의 값을 같은 `.env` 항목에 넣는다. Windows에서는 `python infra/scripts/check_telegram.py`를 사용한다. 이 도구는 봇 정보와 보낸 사람의 숫자 ID를 확인한다. [Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
-4. 현재 사용 가능한 것은 토큰·사용자 ID 연결 점검이다. `/status` 응답과 업무·알림 연동은 Telegram worker가 구현된 뒤 켠다. 한 봇의 long polling은 운영 또는 개발 한 곳에서만 실행한다.
+4. 봇을 켜려면 같은 `.env`에 `COMPOSE_PROFILES=telegram`을 추가하고(모의 주문도 쓰면 `telegram,execution`), 매일 요약을 받고 싶으면 `TELEGRAM_REPORT_TIME=19:00`처럼 한국 시각을 적는다. 코드를 커밋한 뒤 `make deploy`로 켠다. 봇 하나는 운영과 개발 중 한 곳에서만 켠다.
+5. 글을 그냥 보내면 직원에게 하는 질문이 된다. "기업 분석가, 삼성전자 어때?"처럼 이름을 붙이면 그 직원이 답한다. 명령: `/task`(업무 지시), `/meeting`(회의), `/results`(최근 결과), `/new`(새 대화), `/status`, `/accounts`, `/holdings`(보유 종목과 이번에 고른 종목), `/decisions`, `/report`. 주문과 승인은 할 수 없다. 실제 AI를 연결하기 전에는 시험용 답이 온다. 질문, 계좌 이름, 평가액, 판단 내용이 Telegram 서버를 거친다.
 
 U4~U8은 급하지 않다. U4를 정하기 전까지 AI 직원의 답변은 시험용 가짜다.
 
@@ -61,10 +62,10 @@ U4~U8은 급하지 않다. U4를 정하기 전까지 AI 직원의 답변은 시�
 | U3-1 | (선택) **미국 공시용 연락처**. SEC는 키 대신 호출자의 영문 이름과 이메일을 요구한다. 최상위 `.env`에 `SEC_USER_AGENT=Hong Gildong hong@example.com` 형식으로 적는다. 적은 값은 요청할 때마다 SEC로 전송된다 | 비워 두면 미국 공시·재무만 수집하지 않음 | 미국 공시·재무 수집 | ✅ 2026-12-22 Mac에서 입력 및 SEC 실제 공시·재무 확인 |
 | U3-2 | (선택) **경제지표 키** (둘 다 무료). 한국은행 ECOS(https://ecos.bok.or.kr/api) → `ECOS_API_KEY`, 미국 FRED(https://fred.stlouisfed.org → My Account → API Keys) → `FRED_API_KEY` | 비워 두면 해당 지표만 수집하지 않음 | 금리·환율·물가·고용 수집(T42) | 대기 |
 | U4 | **실제 AI 공급자 승인** — 사용할 공급자(Anthropic API / OpenAI API / CLI 방식)와 월 비용 한도 결정 | 현재 AI 직원 응답은 전부 MockProvider(가짜). 유료 호출은 승인 필수 | 공급자 어댑터 구현, 토큰·비용 한도 연동 | 보류. 쓴다면 Claude API(2026-12-23). 모델·월 한도·약관 확인이 남음 |
-| U5 | **Telegram 봇 생성** — BotFather 토큰 발급과 본인 Telegram 사용자 ID 확인 | CEO 인터페이스 (MASTER_PROMPT §10) | long polling worker와 허용 사용자 제한 구현 | 토큰 연결 확인. 개인 대화의 `/start`와 숫자 사용자 ID 확인 대기 |
+| U5 | **Telegram 봇 생성** — BotFather 토큰 발급과 본인 Telegram 사용자 ID 확인 | CEO 인터페이스 (MASTER_PROMPT §10) | 봇은 구현됨. 켠 뒤 T49 확인 | 토큰 연결 확인. 개인 대화의 `/start`와 숫자 사용자 ID 확인 대기 |
 | U6 | **위험 한도·초기 자본 결정** — 모의 계좌 초기 자본(현재 가정 10만원), 종목당·일일 손실 한도 등. 모의 주문(execution)에는 1회 매수의 거래량 대비 비율과 총손실 한도도 정할 수 있다(선택) | 위험 정책은 CEO 승인 사항 (MASTER_PROMPT §8) | `risk.paper` 정책 활성화(기능 준비됨, 1회 매수 금액 한도), 손실 한도 등 추가 규칙 구현 (paper에만 적용) | 대기 |
 | U7 | Mac 상시 운영 켜기: 터미널에서 `make mac-install` 실행, 데스크탑 폴더 접근 창이 뜨면 허용. Docker Desktop 설정의 로그인 시 시작은 선택 | 정기 수집을 켜기 전 | 도구 구현, 1회 점검·백업 확인 | 대기 |
-| U8 | (선택) 백업 저장 위치 결정 — 외장 디스크 또는 무료 원격 저장소 | Restic 백업 (Phase 5) | 목적지에서 백업·복구 검증(T45) | 대기. 임시 로컬 저장소 테스트 완료 |
+| U8 | (선택) 백업을 외장 디스크에도 둘지 결정. 원격 저장소는 쓰지 않기로 함 | Restic 백업 (Phase 5) | 목적지에서 백업·복구 검증(T45) | 대기. 임시 로컬 저장소 테스트 완료 |
 
 ## 커밋·푸시
 - 커밋은 사용자가 요청할 때만 에이전트가 한다 ("커밋해줘"). 푸시도 요청 시에만 한다.

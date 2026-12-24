@@ -1,7 +1,9 @@
 # Frontier Stock — 프로젝트 마스터 프롬프트 V4
 
+> **2026-12-24 갱신 (사용자 승인).** 그 뒤의 결정을 반영했다: 단일 저장소, 로컬 Mac에서만 개발·운영(서버 이전·원격 백업 없음), 실제로 쓰는 기술. 목적·안전 원칙·단계 정의는 바꾸지 않았다. 세부는 `TECH_STACK.md`, 이유는 `DECISIONS.md`가 우선한다.
+
 ## 0. 확정된 초기 구축 방식 (V4, 다른 예시보다 우선)
-초기에는 독립 애플리케이션 3개와 운영 저장소 1개를 동시에 생성한다. 로컬 MacBook에서도 반드시 Docker Compose로 통합 실행한다. 최상위 frontier-stock 자체가 운영 Git 저장소다. 세 앱은 독립 저장소이며 원격 생성 후 submodule로 연결한다.
+초기에는 독립 애플리케이션 3개와 운영 저장소 1개를 동시에 생성한다. 로컬 MacBook에서도 반드시 Docker Compose로 통합 실행한다. 최상위 frontier-stock 자체가 운영 Git 저장소다. Git은 단일 저장소(monorepo)이고 앱은 하위 디렉터리다(2026-12-22 결정, submodule 계획 대체). 앱별 의존성·API·DB 독립은 유지한다.
 
 ```text
 frontier-stock/                  # 최상위 Git: 통합 운영 및 문서
@@ -17,11 +19,11 @@ frontier-stock/                  # 최상위 Git: 통합 운영 및 문서
 │   ├── database/
 │   └── scripts/
 ├── backups/                    # Git 제외
-├── frontier-core/              # 독립 Git / submodule
-├── frontier-analytics/         # 독립 Git / submodule
-└── frontier-memory/            # 독립 Git / submodule
+├── frontier-core/              # 하위 디렉터리 (의존성·API·DB 독립)
+├── frontier-analytics/         # 하위 디렉터리 (의존성·API·DB 독립)
+└── frontier-memory/            # 하위 디렉터리 (의존성·API·DB 독립)
 ```
-각 앱은 독립 Git, Dockerfile, pyproject.toml, 잠금 파일, 자체 compose.yaml(단독 개발), 테스트, 문서를 가진다. INFRA의 기본 compose.yaml과 local/prod 오버레이로 통합 운영한다. 로컬 포트는 127.0.0.1:8001/8002/8003, 컨테이너 내부는 8000이다. DB는 외부 공개하지 않는다. 로컬 개발은 bind mount와 reload를 사용하되 운영 검증은 reload 없이 수행한다. prod는 같은 커밋의 이미지 또는 검증된 digest를 사용한다. 별도 DB와 최소 권한 계정을 사용한다. 초기 스캐폴드는 실제 주문 및 외부 AI 호출을 구현하지 않는다. 실제 시장 데이터, 영속 기억, 학습, 모의투자는 단계별 구현 및 검증 대상이다. WEB과 EXECUTION은 후속 개발이며 실제 주문은 EXECUTION 검증 전 금지한다.
+각 앱은 Dockerfile, pyproject.toml, 잠금 파일, 자체 compose.yaml(단독 개발), 테스트, 문서를 가진다. INFRA의 기본 compose.yaml과 local/prod 오버레이로 통합 운영한다. 로컬 포트는 127.0.0.1:8001/8002/8003, 컨테이너 내부는 8000이다. DB는 외부 공개하지 않는다. 로컬 개발은 bind mount와 reload를 사용하되 운영 검증은 reload 없이 수행한다. prod는 같은 커밋의 이미지 또는 검증된 digest를 사용한다. 별도 DB와 최소 권한 계정을 사용한다. 초기 스캐폴드는 실제 주문 및 외부 AI 호출을 구현하지 않는다. 실제 시장 데이터, 영속 기억, 학습, 모의투자는 단계별 구현 및 검증 대상이다. WEB(조회 화면)과 EXECUTION(모의 전용)은 `frontier-web`, `frontier-execution`으로 추가됐다. 실제 주문은 계속 금지한다.
 
 
 ## 1. AI 개발 에이전트에게 부여하는 역할
@@ -38,20 +40,20 @@ FRONTIER는 개인 전용 AI 투자 연구 및 자산 운용 시스템이다. CE
 - 기존 AI 구독료 및 거래 비용을 제외한 추가 운영비 0원을 목표로 하되 무료 한도와 이용약관을 검증한다. 유료 전환은 자동으로 하지 않는다.
 
 ## 3. 운영 환경 및 프로젝트 구성
-Local First + Server Ready. MacBook M3 16GB에서 개발 및 독립 운영을 시작하고 추후 Oracle Linux ARM64 서버로 전체 상태를 이전한다. Oracle 서버는 아직 확보 및 사양 검증 전이다. 초기 서버 계획은 2 OCPU/12GB 가정이며 실제 할당량에 맞춰 조정한다.
+Local Only (2026-12-23·24 사용자 결정). MacBook M3 16GB에서 개발과 운영을 모두 한다. 서버 이전과 원격 백업은 하지 않는다. 개발(`frontier-stock-dev`)과 운영(`frontier-stock-prod`)은 Compose 프로젝트로 나누고 DB 볼륨·포트·비밀값을 공유하지 않는다. 실제 자료가 없는 Windows PC는 화면·Telegram 등 자료가 필요 없는 개발에 쓴다.
 
-독립 Git 저장소를 사용하고 하나의 Docker Compose로 통합 운영한다.
+단일 Git 저장소 안에서 앱을 독립적으로 유지하고 하나의 Docker Compose로 통합 운영한다. 아래 기술은 실제로 쓰는 것이며 선택 이유는 `docs/TECH_STACK.md`.
 
 | 저장소 | 책임 | 기술 스택 후보 |
 |---|---|---|
-| frontier-core | 직원, 업무, 회의, 대화, AI 호출, 전략 연구, 학습, 투자 판단 | Python 3.12, FastAPI, Pydantic, asyncio, HTTPX, APScheduler, SQLAlchemy, Alembic, python-telegram-bot |
-| frontier-analytics | 시세·뉴스 수집, 정량 분석, 이벤트, 백테스트, 모의투자, 성과 평가 | Python, FastAPI, Polars, NumPy, SciPy, DuckDB, Parquet, websockets, feedparser |
+| frontier-core | 직원, 업무, 회의, 대화, AI 호출, 전략 연구, 학습, 투자 판단 | Python 3.12, FastAPI, Pydantic, asyncio, HTTPX, SQLAlchemy, Alembic, python-telegram-bot. 일정은 자체 schedules 테이블 |
+| frontier-analytics | 시세·뉴스 수집, 정량 분석, 이벤트, 백테스트, 모의투자, 성과 평가 | Python, FastAPI, NumPy, exchange_calendars, HTTPX, SQLAlchemy. 분봉·실시간(Parquet, DuckDB, websockets)은 필요해질 때 검토 |
 | frontier-memory | 문서 파싱, 임베딩, 검색, 지식·경험 저장, 관계 그래프 | Python, FastAPI, PostgreSQL, pgvector, FTS, pg_trgm, RRF, multilingual-e5-small, ONNX Runtime |
-| frontier-stock (최상위 운영 저장소) | 통합 배포, 설정, 백업, 복원, 모니터링 | Docker Compose, PostgreSQL 17 + pgvector, Nginx, Restic, Git |
-| frontier-web (후속) | CEO 관리 웹 | Next.js, React, TypeScript, Tailwind, shadcn/ui, TanStack Query, ECharts |
-| frontier-execution (실전 전 필수) | 독립 위험 검증, 증권사 주문 및 체결 관리 | Python 또는 Go, PostgreSQL, REST |
+| frontier-stock (최상위 운영 저장소) | 통합 배포, 설정, 백업, 복원, 모니터링 | Docker Compose, PostgreSQL 17 + pgvector, Restic(로컬), Git |
+| frontier-web | CEO 조회 화면 (모니터용, 조회 전용) | Vite, React, TypeScript, TanStack Query, 자체 CSS·SVG, Caddy |
+| frontier-execution (실전 전 필수, 현재 모의 전용) | 독립 위험 검증, 증권사 주문 및 체결 관리 | Python, FastAPI, PostgreSQL, REST |
 
-초기에는 core/analytics/memory/infra에 집중한다. 웹은 후속 단계로 개발한다. 실제 주문 기능은 독립 execution 서비스가 완성되기 전까지 금지한다. Python 프로젝트는 uv와 pytest를 기본 후보로 사용한다. ARM64 이미지와 라이브러리 호환성을 확인한다. Kafka, Kubernetes, Redis, Elasticsearch, Neo4j는 필요성이 입증되기 전까지 도입하지 않는다.
+core/analytics/memory와 운영 구성을 먼저 만들었고 웹과 execution(모의)이 뒤따랐다. 실제 주문 기능은 독립 execution 서비스가 완성되기 전까지 금지한다. Python 프로젝트는 uv와 pytest를 기본 후보로 사용한다. ARM64 이미지와 라이브러리 호환성을 확인한다. Kafka, Kubernetes, Redis, Elasticsearch, Neo4j는 필요성이 입증되기 전까지 도입하지 않는다.
 
 ### 통신 및 데이터 소유권
 - 내부 REST API `/api/v1`, OpenAPI 계약, `/health`, `/ready`, `/metrics` 제공.
@@ -113,7 +115,7 @@ Market Context Builder는 시장 지수, 산업 추세, 거래량, 재무, 밸�
 - 투자 판단은 BUY, ADD, HOLD, SELL, WAIT를 지원하며 관망을 정상 결과로 인정한다.
 
 ## 7. 투자 실행 모드 및 검증
-실행 장소(APP_ENV)와 투자 모드(TRADING_MODE)는 독립 설정이다. 로컬과 서버에서 동일한 전략 및 주문 인터페이스를 사용한다.
+실행 장소(APP_ENV)와 투자 모드(TRADING_MODE)는 독립 설정이다. 개발과 운영에서 동일한 전략 및 주문 인터페이스를 사용한다.
 
 | 모드 | 의미 |
 |---|---|
@@ -170,15 +172,15 @@ Mac M3 16GB 초기 Docker 자원 후보: CPU 4코어, RAM 8GB. 실제 메모리 
 
 전체 시장 일봉은 장기 보존, 중요 종목 분봉은 Parquet 압축, 원본 틱은 제한된 기간 보존하는 정책을 검토한다. 뉴스는 라이선스에 맞춰 저장한다. 투자 판단과 결과는 감사 가능하도록 보존한다. 로그 순환 및 디스크 경보를 구현한다. 맥북 잠자기·재부팅·네트워크 단절을 고려하고 자동 복구를 테스트한다. 덮개를 닫아도 상시 운영된다고 가정하지 않는다.
 
-## 12. 전체 회사 이전 및 재해 복구
+## 12. 재해 복구 (서버 이전은 하지 않는다)
 Git에는 코드와 설정 템플릿만 저장한다. DB, Parquet, 문서, 모델 버전, 필요한 세션 데이터, 모니터링 데이터는 영속 볼륨/파일로 분리한다. AI CLI 자체 세션은 핵심 기억의 원본으로 사용하지 않는다.
 
 - pg_dump/pg_restore 논리 백업 및 암호화 Restic 파일 백업.
 - DB 역할, 확장, 스키마 버전, 모델 버전, 파일 체크섬, 백업 시각을 manifest에 기록.
-- 일일 백업과 정기 복원 테스트. 백업은 별도 저장 장치 또는 승인된 원격 저장소에도 보존.
-- 이전 시 기존 쓰기/주문 중단 → 일관된 최종 백업 → 대상 환경 복원 → 레코드 수·체크섬·기억 검색·계좌 상태·작업 큐 검증 → 단일 인스턴스 활성화.
+- 일일 백업과 정기 복원 테스트. 외장 디스크 보존은 선택이다(U8). 원격 저장소는 쓰지 않는다.
+- 복원 시 쓰기/주문 중단 → 복원 → 레코드 수·체크섬·기억 검색·계좌 상태·작업 큐 검증 → 단일 인스턴스 활성화.
 - 실제 주문 재개 전 증권사 상태 대조 및 CEO 승인. 실패 시 롤백 절차 제공.
-- 비밀키는 Git이나 일반 백업에 평문 저장하지 않고 안전한 별도 절차로 이전.
+- 비밀키는 Git이나 일반 백업에 평문 저장하지 않고 따로 안전하게 보관한다.
 
 ## 13. 개발 단계 및 완료 기준
 | 단계 | 구현 범위 | 완료 기준 |
@@ -188,7 +190,7 @@ Git에는 코드와 설정 템플릿만 저장한다. DB, Parquet, 문서, 모�
 | 2 | ANALYTICS 데이터 수집 | 최소 국내/미국 공급원 검증, 데이터 정규화, 뉴스 중복 제거, 장애 복구 |
 | 3 | 전략 연구 및 PAPER/REPLAY | 시점 일관성, 가상 체결, 벤치마크 비교, 비용 반영 |
 | 4 | AI 연동 및 학습 | 허용된 Provider 연동, 근거 기반 분석, 검증된 기억 승격, Telegram |
-| 5 | 통합 운영 및 이전 | 부하 테스트, 백업/복원, 새 환경에서 상태 동일성 검증 |
+| 5 | 통합 운영 (로컬 Mac) | 개발·운영 분리, 배포, 백업/복원, 상시 운영, 부하 측정 |
 | 6 | WEB 및 모니터링 | CEO 화면, 권한, 위험/운영 지표 |
 | 7 | EXECUTION 및 BROKER_MOCK/SHADOW | 독립 위험 검증, 중복 주문 차단, 장애 복구, 계좌 대조 |
 | 8 | 제한적 LIVE | 모든 승인 기준 충족 및 CEO 명시적 승인 후에만 가능 |
@@ -206,7 +208,7 @@ Git에는 코드와 설정 템플릿만 저장한다. DB, Parquet, 문서, 모�
 이 문서를 읽고 현재 작업 디렉터리 및 기존 저장소를 조사하라. 코드 변경 전에 다음을 보고하라: 현재 구현 상태, 목표 아키텍처와 차이, 저장소 구성, 데이터 계약, 무료/ARM64 호환성 확인 항목, 위험 요소, 단계별 작업 계획. 이후 단계 0부터 구현하고 테스트 결과 및 다음 작업을 문서에 기록하라. 기존 데이터 삭제, 실전 주문, 유료 API 활성화, 외부 공개, 비밀키 전송은 별도 승인 없이 수행하지 마라.
 
 ## 16. 미확정 사항
-증권사와 데이터 공급자, AI 공급자 및 자동화 허용 조건, 실제 Oracle 사양, SSD 여유 공간, 위험 한도, 실전 자본, 전략 승격 기준은 검증 또는 CEO 결정이 필요하다. 기술 스택과 운영 규모는 초기 제안이며 벤치마크 결과가 아니다. 현재 문서는 설계 및 개발 지시서이지 구현 완료 보고서가 아니다.
+증권사와 데이터 공급자, AI 공급자 및 자동화 허용 조건, SSD 여유 공간, 위험 한도, 실전 자본, 전략 승격 기준은 검증 또는 CEO 결정이 필요하다. 기술 스택과 운영 규모는 초기 제안이며 벤치마크 결과가 아니다. 현재 문서는 설계 및 개발 지시서이지 구현 완료 보고서가 아니다.
 
 
 ---
@@ -233,12 +235,12 @@ frontier-stock/                  # 최상위 Git: 통합 운영 및 문서
 │   ├── database/
 │   └── scripts/
 ├── backups/                    # Git 제외
-├── frontier-core/              # 독립 Git / submodule
-├── frontier-analytics/         # 독립 Git / submodule
-└── frontier-memory/            # 독립 Git / submodule
+├── frontier-core/              # 하위 디렉터리 (의존성·API·DB 독립)
+├── frontier-analytics/         # 하위 디렉터리 (의존성·API·DB 독립)
+└── frontier-memory/            # 하위 디렉터리 (의존성·API·DB 독립)
 ```
 
-초기에는 네 저장소(core, analytics, memory, frontier-stock)만 구축한다. 각 저장소는 자체 의존성 잠금 파일, 버전, 테스트, CI, Docker 이미지, README, AGENTS.md, CLAUDE.md, PROGRESS.md를 가진다. 다른 저장소의 Python 모듈을 직접 import하거나 소스 디렉터리를 공유하지 않는다. 공통 계약은 OpenAPI 및 JSON Schema로 버전 관리한다. 상위 작업 공간 문서의 기준본은 docs에 보관한다.
+저장소는 하나이며 앱은 하위 디렉터리다. 각 앱은 자체 의존성 잠금 파일, 버전, 테스트, CI, Docker 이미지, README, AGENTS.md, CLAUDE.md, PROGRESS.md를 가진다. 다른 앱의 Python 모듈을 직접 import하거나 소스 디렉터리를 공유하지 않는다. 공통 계약은 OpenAPI 및 JSON Schema로 버전 관리한다. 상위 작업 공간 문서의 기준본은 docs에 보관한다.
 
 ## 2. frontier-core — AI 회사 운영
 
@@ -279,7 +281,7 @@ frontier-core/
 └── PROGRESS.md
 ```
 
-Python 3.12, FastAPI, SQLAlchemy, Alembic, Pydantic, asyncio, HTTPX, APScheduler, python-telegram-bot, pytest, uv. DB frontier_core. 소유 데이터: 직원, 대화 원문, 업무, 회의, 지시, 정책, 전략 메타데이터, 투자 판단, 평가. API와 worker는 같은 이미지의 다른 실행 명령으로 분리 가능하다. AI는 직접 증권사 키 또는 임의 주문 권한을 갖지 않는다. MEMORY에는 기억 후보를 제출하고 검증된 지식만 승격한다.
+Python 3.12, FastAPI, SQLAlchemy(비동기), Alembic, Pydantic, HTTPX, tenacity, python-telegram-bot, pytest, uv. 일정은 자체 schedules 테이블로 처리한다(APScheduler 미사용). DB frontier_core. 소유 데이터: 직원, 대화 원문, 업무, 회의, 지시, 정책, 전략 메타데이터, 투자 판단, 평가. API와 worker는 같은 이미지의 다른 실행 명령으로 분리 가능하다. AI는 직접 증권사 키 또는 임의 주문 권한을 갖지 않는다. MEMORY에는 기억 후보를 제출하고 검증된 지식만 승격한다.
 
 ## 3. frontier-analytics — 금융 데이터 및 정량 연구
 
@@ -317,7 +319,7 @@ frontier-analytics/
 └── (공통 Dockerfile, compose.test.yaml, pyproject.toml, uv.lock, 문서)
 ```
 
-Python 3.12, FastAPI, Polars, NumPy, SciPy, DuckDB, Parquet, HTTPX, websockets, feedparser, SQLAlchemy, Alembic. DB frontier_analytics. 시세/공시/뉴스/재무, 이벤트, 백테스트, 모의 계좌 및 체결, 성과의 원본 소유자다. AI 없이도 수집과 정량 분석이 가능해야 한다. 전략 코드 변경은 검토 및 버전 관리 후 적용한다. 실시간 데이터 공급자와 과거 replay 공급자는 동일한 정규화 계약을 구현한다. API, collector, 연구 worker를 필요에 따라 같은 이미지의 별도 프로세스로 실행한다. 전체 시장 일봉 및 중요 종목 분봉 중심으로 저장하고 실제 데이터 한도와 라이선스를 검증한다.
+Python 3.12, FastAPI, NumPy, exchange_calendars, HTTPX, SQLAlchemy, Alembic. Polars·DuckDB·Parquet·websockets·feedparser는 쓰지 않으며 분봉·실시간이 필요해질 때 검토한다. DB frontier_analytics. 시세/공시/뉴스/재무, 이벤트, 백테스트, 모의 계좌 및 체결, 성과의 원본 소유자다. AI 없이도 수집과 정량 분석이 가능해야 한다. 전략 코드 변경은 검토 및 버전 관리 후 적용한다. 실시간 데이터 공급자와 과거 replay 공급자는 동일한 정규화 계약을 구현한다. API, collector, 연구 worker를 필요에 따라 같은 이미지의 별도 프로세스로 실행한다. 전체 시장 일봉 및 중요 종목 분봉 중심으로 저장하고 실제 데이터 한도와 라이선스를 검증한다.
 
 ## 4. frontier-memory — 독립 RAG 서비스
 
@@ -365,18 +367,18 @@ frontier-stock/                  # 최상위 Git: 통합 운영 및 문서
 │   ├── database/
 │   └── scripts/
 ├── backups/                    # Git 제외
-├── frontier-core/              # 독립 Git / submodule
-├── frontier-analytics/         # 독립 Git / submodule
-└── frontier-memory/            # 독립 Git / submodule
+├── frontier-core/              # 하위 디렉터리 (의존성·API·DB 독립)
+├── frontier-analytics/         # 하위 디렉터리 (의존성·API·DB 독립)
+└── frontier-memory/            # 하위 디렉터리 (의존성·API·DB 독립)
 ```
 
-Docker Compose, PostgreSQL 17 + pgvector, Nginx(필요시), Restic. 로컬은 하위 저장소 경로를 build context로 사용하고 서버는 검증된 버전의 ARM64 이미지 또는 동일 커밋의 빌드를 사용한다. 릴리스 manifest에 서비스별 커밋/이미지 digest, DB 스키마, 임베딩 모델 버전을 기록한다. 비밀 설정, 실제 데이터, 백업은 Git에서 제외한다. 운영 데이터는 named volume 또는 명시적인 데이터 경로에 저장한다.
+Docker Compose, PostgreSQL 17 + pgvector, Restic. 하위 디렉터리를 build context로 사용하고 운영은 커밋된 코드의 빌드만 사용한다. 릴리스 manifest에 서비스별 커밋/이미지 digest, DB 스키마, 임베딩 모델 버전을 기록한다. 비밀 설정, 실제 데이터, 백업은 Git에서 제외한다. 운영 데이터는 named volume 또는 명시적인 데이터 경로에 저장한다.
 
-## 6. 후속 저장소
+## 6. 웹과 execution
 
-frontier-web: Next.js, React, TypeScript, Tailwind, shadcn/ui, TanStack Query, ECharts. src/app, features/{dashboard,employees,conversations,tasks,academy,memory,research,portfolio,risk,monitoring}, lib/api, components, tests. 브라우저는 인증된 core API 또는 gateway만 접근하며 DB 및 내부 서비스 직접 접근 금지. 정적 배포 가능 여부를 검토한다.
+frontier-web: Vite, React, TypeScript, TanStack Query, 자체 CSS·SVG, Caddy. 모니터용 조회 화면이며 휴대폰 배치는 없다(휴대폰은 Telegram). 파일별 역할은 `docs/PROJECT_STRUCTURE.md`. 브라우저는 인증된 core API 또는 gateway만 접근하며 DB 및 내부 서비스 직접 접근 금지. 정적 배포 가능 여부를 검토한다.
 
-frontier-execution: Python 또는 Go(확정 전 검토). api, orders, brokers/{mock,live}, policy_validation, reconciliation, idempotency, audit, storage, migrations, tests. DB frontier_execution. 실전 증권사 자격증명은 이 서비스만 보유한다. 승인 정책의 서명/버전 검증, 데이터 신선도, 한도, 중복 주문 방지, 주문 상태 대조, 비상 정지 및 단일 활성 실행자 보장. 초기에는 실전 자격증명 없이 mock만 검증한다.
+frontier-execution: Python(FastAPI). 현재 시뮬레이션 증권사만 쓰는 모의 전용이다. api, orders, brokers/{mock,live}, policy_validation, reconciliation, idempotency, audit, storage, migrations, tests. DB frontier_execution. 실전 증권사 자격증명은 이 서비스만 보유한다. 승인 정책의 서명/버전 검증, 데이터 신선도, 한도, 중복 주문 방지, 주문 상태 대조, 비상 정지 및 단일 활성 실행자 보장. 초기에는 실전 자격증명 없이 mock만 검증한다.
 
 ## 7. 서비스 경계 및 API 계약 (초안)
 
@@ -455,20 +457,20 @@ volumes:
 
 개별 서비스 업데이트 예: infra에서 docker compose up -d --build --no-deps memory. 단, API 호환성과 마이그레이션을 먼저 확인한다. CI는 서비스별 lint/test/build 및 ARM64 검증, infra 통합 테스트를 수행한다. 버전 불일치 시 배포 중단 및 롤백 절차를 제공한다.
 
-## 10. 로컬 운영과 서버 이전
+## 10. 개발·운영 분리와 백업
 
-APP_ENV(local/server)와 TRADING_MODE(replay/paper/broker_mock/shadow/live)를 독립적으로 설정한다. 로컬도 실제 시장 수집과 AI 학습을 지원하되 테스트 fixture는 운영 기억과 분리한다. replay/paper/live 계좌와 run_id를 구분하고 검증된 교훈만 공통 지식으로 승격한다. 실제 주문은 별도 승인 및 단일 활성 실행자 보장이 필요하다. 맥북과 서버 동시 운영 시 중복 주문 및 Telegram polling 충돌을 방지한다.
+APP_ENV(local/prod)와 TRADING_MODE(replay/paper/broker_mock/shadow/live)를 독립적으로 설정한다. 로컬도 실제 시장 수집과 AI 학습을 지원하되 테스트 fixture는 운영 기억과 분리한다. replay/paper/live 계좌와 run_id를 구분하고 검증된 교훈만 공통 지식으로 승격한다. 실제 주문은 별도 승인 및 단일 활성 실행자 보장이 필요하다. 개발과 운영을 함께 켤 때 중복 주문 및 Telegram polling 충돌을 방지한다(봇은 한 곳에서만 켠다).
 
-백업은 세 DB의 pg_dump, DB 역할 및 확장 정보, Parquet, 문서, 모델 버전, 업무 큐, 전략 버전, 파일 체크섬을 포함한다. 운영 쓰기를 일시 정지해 서비스 간 일관된 스냅샷을 확보한다. 비밀은 별도 암호화 이전. 대상 복원 후 데이터 수, 기억 검색, 업무 큐, 계좌 대조 및 E2E 검증을 수행한다. AI CLI 세션은 핵심 기억의 원본이 아니다. 실제 서버 사양, 데이터/API 이용 조건 및 자원 사용량은 미검증이다.
+백업은 세 DB의 pg_dump, DB 역할 및 확장 정보, Parquet, 문서, 모델 버전, 업무 큐, 전략 버전, 파일 체크섬을 포함한다. 운영 쓰기를 일시 정지해 서비스 간 일관된 스냅샷을 확보한다. 비밀은 백업에 넣지 않고 따로 보관한다. 복원 후 데이터 수, 기억 검색, 업무 큐, 계좌 대조 및 E2E 검증을 수행한다. AI CLI 세션은 핵심 기억의 원본이 아니다. 데이터/API 이용 조건 및 자원 사용량은 일부만 검증했다(`docs/PROGRESS.md`).
 
 ## 11. 구현 순서 및 승인 기준
 
-1. 기존 코드 조사 및 저장소 분리 계획 보고. 삭제/이동 전 백업.
-2. infra 및 네 저장소 골격, 독립 DB 역할, healthcheck, API 계약, 테스트 기반.
+1. 기존 코드 조사 및 앱 분리 계획 보고. 삭제/이동 전 백업.
+2. infra 및 앱 골격, 독립 DB 역할, healthcheck, API 계약, 테스트 기반.
 3. memory 검색 및 영속성, core 직원/대화/업무 큐와 mock 연동.
 4. analytics 수집/정규화/이벤트 및 core 통합.
 5. paper/replay/백테스트 및 학습 검증, 장애 복구, 로컬 장시간 부하 측정.
-6. 승인된 AI 공급자 연동 및 Telegram, 백업/복원/서버 이전 테스트.
+6. 승인된 AI 공급자 연동 및 Telegram, 백업/복원 테스트.
 7. web 및 모니터링, execution mock/shadow. 검증 및 명시 승인 이후에만 live 검토.
 
 각 단계는 실제 실행 명령, 테스트 결과, 미해결 문제, 변경 계약, 다음 작업을 문서화한다. 기술 후보나 폴더를 생성한 것만으로 완료라고 주장하지 않는다. 초기에는 불필요한 분산 인프라를 추가하지 않는다. 모든 수익성은 검증 대상이며 보장하지 않는다.
