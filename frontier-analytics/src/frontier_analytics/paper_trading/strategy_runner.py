@@ -108,11 +108,16 @@ def run_strategy(
     if account.replay_clock is not None and now is None:
         raise DomainError("replay account runs its strategy when the clock advances")
     now = now or datetime.now(timezone.utc)
-    # 출금 예정 금액보다 현금이 모자라면 먼저 판다. 같은 날 이 종목들은 전략 주문에서 대기 중으로 빠진다
-    reserve_orders = raise_cash(session, account, costs, synthetic_sources, now)
-    if account.strategy in PORTFOLIO_STRATEGIES:
-        outcome = PORTFOLIO_STRATEGIES[account.strategy](session, account, costs, synthetic_sources, now, commit=commit)
+
+    def finish(outcome: dict[str, Any]) -> dict[str, Any]:
+        """전략 주문을 낸 뒤에도 출금할 현금이 모자라면 판다. 먼저 팔면 그 종목들이 주문 대기 중이 되어 전략이 종목을 바꾸지 못한다."""
+        reserve_orders = raise_cash(session, account, costs, synthetic_sources, now)
+        if reserve_orders and commit:
+            session.commit()
         return outcome | ({"reserve_orders": reserve_orders} if reserve_orders else {})
+
+    if account.strategy in PORTFOLIO_STRATEGIES:
+        return finish(PORTFOLIO_STRATEGIES[account.strategy](session, account, costs, synthetic_sources, now, commit=commit))
     if not account.strategy or not account.instrument_ids:
         raise DomainError("account has no strategy or instruments")
     apply_corporate_actions(session, account, synthetic_sources, now, commit=commit)
@@ -171,6 +176,4 @@ def run_strategy(
                "run_at": now.isoformat()}
     if warnings:
         outcome["warnings"] = warnings
-    if reserve_orders:
-        outcome["reserve_orders"] = reserve_orders
-    return outcome
+    return finish(outcome)

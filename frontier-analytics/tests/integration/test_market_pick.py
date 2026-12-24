@@ -17,6 +17,7 @@ from decimal import Decimal
 
 from frontier_analytics.paper_trading import market_pick, reserve
 from frontier_analytics.paper_trading.service import OrderRequest, place_order, settle_pending
+from frontier_analytics.paper_trading.snapshots import take_snapshots
 from frontier_analytics.paper_trading.service import PAPER_COSTS
 from frontier_analytics.paper_trading.strategy_runner import run_strategy
 from frontier_analytics.pattern_research.service import KST
@@ -114,6 +115,30 @@ def test_picks_by_turnover_and_rebalances_once_a_month(client, market):
     assert [p["instrument_id"] for p in state["picked"]] == [_id(n) for n in (1, 2, 4, 5)]
     orders = client.get(f"/api/v1/paper/accounts/{account['id']}/orders").json()
     assert all(o["name"] == o["instrument_id"] for o in orders)
+
+
+def test_selection_history_compares_picked_and_avoided_stocks(client, market, migrated_db):
+    days, march = market
+    account = client.post("/api/v1/paper/accounts", json=ACCOUNT).json()
+    url = f"/api/v1/paper/accounts/{account['id']}/selections"
+    assert client.get(url).json() == []
+    _run(account["id"], _at(days[march - 8]))
+    _run(account["id"], _at(days[march]))
+    with migrated_db.begin() as conn:
+        # 피한 1번 종목은 다음 달에 10% 내리고, 고른 2번 종목은 3월 첫 장에 2:1로 분할된다
+        conn.execute(text("UPDATE daily_bars SET close = 9900 WHERE instrument_id = :i AND trade_date = :d"), {"i": _id(0), "d": days[-1]})
+        conn.execute(text("UPDATE daily_bars SET open = 5000, close = 5000 WHERE instrument_id = :i AND trade_date >= :d"),
+                     {"i": _id(1), "d": days[march]})
+        conn.execute(text("INSERT INTO price_adjustments (instrument_id, source, ex_date, ratio, uncertainty) VALUES (:i, :s, :d, 0.5, 0)"),
+                     {"i": _id(1), "s": SOURCE, "d": days[march]})
+    latest, first = client.get(url).json()
+    # 2월: 1번 +10%, 분할된 2번 0%, 거래정지된 4번은 뺀 네 종목의 평균
+    assert (first["start"], first["end"], first["ongoing"]) == (days[march - 6].isoformat(), days[march].isoformat(), False)
+    assert (first["picked"], first["picked_priced"], first["picked_return"], first["excluded"], first["difference"]) == (5, 4, 0.025, 0, None)
+    # 3월: 고른 종목은 그대로, 피한 1번은 -10%
+    assert latest["ongoing"] and (latest["picked_return"], latest["excluded_return"], latest["difference"]) == (0.0, -0.1, 0.1)
+    assert latest["by_reason"] == {"jump_up": {"label": "급등", "count": 1, "return": -0.1}}
+    assert client.get("/api/v1/paper/accounts/00000000-0000-0000-0000-000000000001/selections").status_code == 404
 
 
 def test_failure_saves_no_order_and_retry_places_all(client, market, monkeypatch):
@@ -240,8 +265,8 @@ def test_reserved_cash_is_not_spent_and_shortfall_is_sold_pro_rata(client, marke
     # 3천5백만 원으로 늘리면 모자란 만큼 다섯 종목을 같은 비율로 판다 (가상 주문, 다음 장 시가)
     with session_factory()() as session:
         raised = reserve.set_reserve(session, uuid.UUID(account["id"]), Decimal("35000000"), None, PAPER_COSTS, ())
-    # 실제 시각으로는 시세가 오래돼 주문이 거절된다: 재생 시각으로 다시 확인한다
-    assert {o["status"] for o in raised[1]} == {"rejected"}
+    # 실제 시각으로는 시세가 오래돼 팔 수 없다: 그때 시각으로 다시 확인한다
+    assert raised[1] == []
     with session_factory()() as session:
         locked = session.get(reserve.PaperAccount, uuid.UUID(account["id"]))
         orders = reserve.raise_cash(session, locked, PAPER_COSTS, (), _at(days[march - 6]))
@@ -261,6 +286,43 @@ def test_reserved_cash_is_not_spent_and_shortfall_is_sold_pro_rata(client, marke
     assert (cleared["reserved_cash"], cleared["reserve_note"], cleared["available_cash"]) == ("0", None, cleared["cash"])
 
 
+def test_changing_reserve_cancels_waiting_sales_and_daily_record_retries(client, market):
+    days, march = market
+    account = client.post("/api/v1/paper/accounts", json={"name": "수동", "currency": "KRW", "initial_cash": "10000000"}).json()
+    key, evening = uuid.UUID(account["id"]), _at(days[march - 8])
+    with session_factory()() as session:
+        place_order(session, OrderRequest(key, _id(1), "buy", 900), PAPER_COSTS, (), now=evening)
+
+    def change(amount, when=evening):
+        with session_factory()() as session:
+            return reserve.set_reserve(session, key, Decimal(amount), None, PAPER_COSTS, (), when)[1]
+
+    def waiting():
+        orders = client.get(f"/api/v1/paper/accounts/{account['id']}/orders").json()
+        return [o["quantity"] for o in orders if o["status"] == "pending"]
+
+    small, large = change("2000000")[0]["quantity"], change("4000000")[0]["quantity"]
+    # 같은 날 금액을 늘리면 앞 주문을 취소하고 새로 계산한다. 풀면 아무것도 팔지 않는다
+    assert small < large and waiting() == [large]
+    assert change("0") == [] and waiting() == []
+    assert change("4000000")[0]["quantity"] == large
+
+    # 체결될 장이 이미 열렸으면 풀어도 취소하지 않는다
+    after_open = _at(days[march - 7]) + timedelta(hours=14)
+    change("0", after_open)
+    assert waiting() == [large]
+
+    # 전략이 없는 계좌도 매일 평가액을 기록할 때 모자란 현금을 마련한다
+    with session_factory()() as session:
+        session.get(reserve.PaperAccount, key).reserved_cash = Decimal("6000000")
+        session.commit()
+        take_snapshots(session, (), _at(days[march - 5]))
+    assert len(waiting()) == 1
+    with session_factory()() as session:
+        take_snapshots(session, (), _at(days[march - 3]))
+    assert waiting() == [] and float(client.get(f"/api/v1/paper/accounts/{account['id']}").json()["cash"]) >= 6_000_000
+
+
 def test_buy_order_cannot_use_reserved_cash(client, market):
     days, _ = market
     account = client.post("/api/v1/paper/accounts", json={"name": "수동", "currency": "KRW", "initial_cash": "1000000"}).json()
@@ -273,3 +335,34 @@ def test_buy_order_cannot_use_reserved_cash(client, market):
         session.refresh(order)
         # 쓸 수 있는 5만 원으로 살 수 있는 만큼만 산다
         assert (order.status, order.filled_quantity) == ("partially_filled", 4)
+
+
+def test_monthly_change_waits_for_withdrawal_sales_already_at_the_open(client, market):
+    days, march = market
+    account = client.post("/api/v1/paper/accounts", json=ACCOUNT).json()
+    key = uuid.UUID(account["id"])
+    _run(account["id"], _at(days[march - 8]))
+    _run(account["id"], _at(days[march - 6]))
+    with session_factory()() as session:
+        assert len(reserve.set_reserve(session, key, Decimal("30000000"), None, PAPER_COSTS, (), _at(days[march - 1]))[1]) == 5
+    # 매도가 체결될 장은 열렸지만 일봉이 아직 없다: 이번에는 미루고 다음 날 바꾼다
+    assert _run(account["id"], _at(days[march]))["skipped"] == "waiting for withdrawal sales to settle"
+    assert _run(account["id"], _at(days[march + 1]))["selection"]["picked"]
+
+
+def test_monthly_change_still_happens_when_cash_is_short_for_withdrawal(client, market):
+    days, march = market
+    account = client.post("/api/v1/paper/accounts", json=ACCOUNT).json()
+    key = uuid.UUID(account["id"])
+    _run(account["id"], _at(days[march - 8]))
+    _run(account["id"], _at(days[march - 6]))
+    with session_factory()() as session:
+        session.get(reserve.PaperAccount, key).reserved_cash = Decimal("30000000")
+        session.commit()
+    # 종목을 바꾸는 날: 급등한 1번을 팔고 새 종목을 담되, 투자 금액은 출금 예정 금액을 뺀 만큼으로 줄인다
+    outcome = _run(account["id"], _at(days[march]))
+    assert outcome["selection"]["picked"] == [_id(n) for n in (1, 2, 4, 5)]
+    assert {o["instrument_id"] for o in outcome["orders"] if o["side"] == "sell"} == {_id(n) for n in (0, 1, 2, 4)}
+    _run(account["id"], _at(days[march + 2]))
+    after = client.get(f"/api/v1/paper/accounts/{account['id']}").json()
+    assert float(after["cash"]) >= 29_900_000 and _held(client, account["id"]) == {_id(n) for n in (1, 2, 3, 4, 5)}

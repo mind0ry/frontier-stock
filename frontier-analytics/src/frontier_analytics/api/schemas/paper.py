@@ -149,6 +149,8 @@ class PaperAccountOut(BaseModel):
     reserved_cash: DecimalStr = Decimal(0)
     reserve_note: str | None = None
     available_cash: DecimalStr = Decimal(0)
+    # 지금까지의 출금 - 입금 (더 넣었으면 음수). return은 입출금의 영향을 뺀 수익률이다
+    withdrawn: DecimalStr = Decimal(0)
     reserve_shortfall: DecimalStr = Decimal(0)
     # 전략의 마지막 실행 기록. 전 종목 규칙 계좌는 고른 종목(picked)과 피한 종목·이유(excluded)를 담는다
     strategy_state: dict[str, Any] | None = None
@@ -161,11 +163,56 @@ class PaperAccountOut(BaseModel):
     created_at: datetime
 
 
+class SelectionOut(BaseModel):
+    """전 종목 규칙 계좌의 선정 한 번과 그 뒤 성적. 수익률은 종목별 같은 비중 평균이며 비용을 빼지 않는다."""
+
+    trade_date: date
+    # 수익률을 잰 기간 (살 수 있었던 첫 장의 시가 ~ 다음 선정일 또는 최근 일봉의 종가). 아직 잴 수 없으면 null
+    start: date | None
+    end: date | None
+    # 다음 선정이 없어 아직 진행 중인 기간
+    ongoing: bool
+    # 하락장이라 새로 담지 않은 달
+    resting: bool
+    picked: int
+    picked_priced: int
+    picked_return: float | None
+    excluded: int
+    excluded_priced: int
+    excluded_return: float | None
+    # 고른 종목 - 피한 종목. 양수면 그 기간에는 피한 것이 도움이 됐다
+    difference: float | None
+    # 피한 이유별 종목 수와 평균 수익률
+    by_reason: dict[str, dict[str, Any]]
+
+
 class ReservePut(BaseModel):
     """출금 예정 금액. 0이면 해제한다."""
 
     amount: Decimal = Field(ge=0, max_digits=18, decimal_places=2)
     note: str | None = Field(default=None, max_length=200)
+
+
+class WithdrawalCreate(BaseModel):
+    """실제로 출금한 금액. 비우면 출금 예정 금액 전부."""
+
+    amount: Decimal | None = Field(default=None, gt=0, max_digits=18, decimal_places=2)
+    note: str | None = Field(default=None, max_length=200)
+
+
+class DepositCreate(BaseModel):
+    """계좌에 더 넣은 금액."""
+
+    amount: Decimal = Field(gt=0, max_digits=18, decimal_places=2)
+    note: str | None = Field(default=None, max_length=200)
+
+
+class CashFlowOut(BaseModel):
+    id: uuid.UUID
+    kind: Literal["withdrawal", "deposit"]
+    amount: DecimalStr
+    recorded_at: datetime
+    account: PaperAccountOut
 
 
 class ReserveOut(BaseModel):
@@ -270,6 +317,9 @@ class EquityPointOut(BaseModel):
     equity: DecimalStr
     cash: DecimalStr
     market_value: DecimalStr
+    # 그때까지의 출금 - 입금과, 돈을 넣거나 빼지 않았다면의 평가액 (수익률은 이 값으로 계산한다)
+    withdrawn: DecimalStr = Decimal(0)
+    adjusted_equity: DecimalStr | None = None
     benchmark_equity: DecimalStr | None
     market_trade_date: date | None = None
     market_source: str | None = None

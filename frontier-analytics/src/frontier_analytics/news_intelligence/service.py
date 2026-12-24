@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import select, union
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -24,6 +24,7 @@ from frontier_analytics.instruments.models import Instrument
 from frontier_analytics.news_intelligence.models import NewsItem, NewsItemInstrument
 from frontier_analytics.news_intelligence.rules import capital_detail, disclosure_category, find_instruments, same_story
 from frontier_analytics.normalization.news import NewsRecord
+from frontier_analytics.paper_trading.models import PaperAccount, PaperOrder, PaperPosition
 from frontier_analytics.providers.base import NewsProvider, ProviderError
 from frontier_analytics.providers.opendart import MARKETS, SOURCE as OPENDART
 
@@ -164,12 +165,20 @@ def ingest_news(
 
 def list_news(
     session: Session, instrument_id: str | None, kind: str | None, as_of: datetime | None, include_synthetic: bool,
-    limit: int, offset: int = 0,
+    limit: int, offset: int = 0, held: bool = False,
 ) -> list[dict[str, Any]]:
     """최신순. as_of를 주면 그 시각까지 알 수 있었던 글만."""
     query = select(NewsItem).order_by(NewsItem.published_at.desc(), NewsItem.id).limit(limit).offset(offset)
     if instrument_id:
         query = query.join(NewsItemInstrument).where(NewsItemInstrument.instrument_id == instrument_id)
+    if held:
+        # 모의 계좌(과거 재생 제외)가 보유했거나 매수를 기다리는 종목의 글만
+        normal = select(PaperAccount.id).where(PaperAccount.replay_clock.is_(None))
+        stocks = union(
+            select(PaperPosition.instrument_id).where(PaperPosition.quantity > 0, PaperPosition.account_id.in_(normal)),
+            select(PaperOrder.instrument_id).where(PaperOrder.status == "pending", PaperOrder.side == "buy",
+                                                   PaperOrder.account_id.in_(normal)))
+        query = query.where(NewsItem.id.in_(select(NewsItemInstrument.item_id).where(NewsItemInstrument.instrument_id.in_(stocks))))
     if kind:
         query = query.where(NewsItem.kind == kind)
     if as_of:

@@ -76,7 +76,7 @@ docker compose -f compose.yaml -f compose.prod.yaml exec -T analytics \
 이벤트 계약: `contracts/events/market-event-v1.schema.json`. outbox publisher: `python -m frontier_analytics.outbox_worker` (통합 compose의 `analytics-outbox`). 장기 작업: `POST /api/v1/jobs`(202)로 등록하고 `python -m frontier_analytics.job_worker`(통합 compose의 `analytics-worker`)가 실행한다.
 
 단독 개발: `docker compose up -d --build` (통합 환경과 동시 실행하지 말 것).
-출금 예정 금액: `PUT /api/v1/paper/accounts/{id}/reserve` `{"amount": "500000", "note": "1월 출금"}`. 그 금액은 매수에 쓰지 않고 전략의 투자 금액에서 뺀다. 현금이 모자라면 보유 종목을 평가액 비중대로 파는 가상 주문을 낸다(다음 장 시가). `amount: 0`이면 해제한다.
+출금 예정 금액: `PUT /api/v1/paper/accounts/{id}/reserve` `{"amount": "500000", "note": "1월 출금"}`. 그 금액은 매수에 쓰지 않고 전략의 투자 금액에서 뺀다. 현금이 모자라면 보유 종목을 평가액 비중대로 파는 가상 주문을 낸다(다음 장 시가). `amount: 0`이면 해제한다. 실제로 출금했으면 `POST /api/v1/paper/accounts/{id}/withdrawals`로 기록한다(`amount`를 비우면 예정 금액 전부, `Idempotency-Key` 지원). 더 넣은 돈은 `/deposits`로 기록한다. 수익률은 입출금의 영향을 빼고 계산한다.
 
 정기 일정의 장중 반복: `PUT /api/v1/job-schedules/{id}`에 `repeat_minutes`(5~240)와 `until_time`을 함께 주면 그날 `local_time`부터 그 간격으로 실행한다. 공시를 장중에 받을 때 쓴다(`ingest_news`, `lookback_days: 0`).
 
@@ -100,6 +100,7 @@ docker compose -f compose.yaml -f compose.prod.yaml exec -T analytics \
 - 거래대금 상위 200종목에서 `avoid` 조건에 걸린 종목을 빼고 거래대금 순으로 `size`(기본 20)종목을 같은 비중으로 담는다. 매달 첫 일봉이 나오면 바꾼다.
 - `avoid`: 연구의 조건 이름 또는 `disclosure:<공시 종류>`. `avoid_days`(기본 1): 최근 며칠의 신호까지 피할지.
 - 한 자리의 돈으로 한 주도 못 사는 종목은 건너뛴다(결과의 `selection.unaffordable`).
+- `GET /api/v1/paper/accounts/{id}/selections` — 달마다 고른 종목과 피한 종목의 이후 평균 수익률(비용 제외). 피할 조건이 앞으로도 통하는지 보는 자료다.
 - `cash_in_downtrend: true`면 교체하는 날 시장 ETF가 하락 추세일 때 새로 담지 않고 판다(기본 꺼짐, 효과 검증 전).
 - 고른 종목과 피한 종목·이유는 계좌 조회의 `strategy_state`에 남는다. 화면과 Telegram이 이것을 보여 준다.
 - 과거로 돌려 비교: `python3 infra/scripts/replay_market_pick.py --start 2021-06-01 --end 2026-12-01`.

@@ -198,7 +198,7 @@ def valuation(
         })
     equity = account.cash + market_value
     return {"positions": items, "market_value": market_value, "equity": equity,
-            "return": (equity / account.initial_cash - 1) if account.initial_cash > 0 else Decimal(0)}
+            "return": (equity * account.flow_factor / account.initial_cash - 1) if account.initial_cash > 0 else Decimal(0)}
 
 
 def _fingerprint(req: OrderRequest) -> str:

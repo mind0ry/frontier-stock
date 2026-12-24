@@ -39,6 +39,9 @@ class PaperAccount(Base):
     # 출금 예정 금액: 매수에 쓰지 않는 현금. 현금이 모자라면 보유 종목을 팔아 마련한다 (paper_trading/reserve.py)
     reserved_cash: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
     reserve_note: Mapped[str | None] = mapped_column(String(200))
+    # 지금까지의 출금 - 입금과 보정 배수. 평가액 × 배수는 "돈을 넣거나 빼지 않았다면"의 평가액이라 수익률이 입출금에 흔들리지 않는다
+    withdrawn: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
+    flow_factor: Mapped[Decimal] = mapped_column(Numeric(24, 12), default=Decimal(1), server_default="1")
     # 전략의 마지막 실행 기록 (전 종목 규칙 계좌: 고른 종목, 피한 종목과 이유). 설명용이며 계산에는 쓰지 않는다
     strategy_state: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # 과거 재생 전용 계좌의 가상 현재 시각 (없으면 일반 모의 계좌)
@@ -47,6 +50,22 @@ class PaperAccount(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class PaperCashFlow(Base):
+    """모의 계좌에 넣거나 뺀 것으로 기록한 돈."""
+
+    __tablename__ = "paper_cash_flows"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("paper_accounts.id"), index=True)
+    # withdrawal(출금) | deposit(입금). amount는 항상 양수
+    kind: Mapped[str] = mapped_column(String(10))
+    amount: Mapped[Decimal] = mapped_column(MONEY)
+    equity_before: Mapped[Decimal] = mapped_column(MONEY)
+    note: Mapped[str | None] = mapped_column(String(200))
+    idempotency_key: Mapped[str | None] = mapped_column(String(200), unique=True)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class PaperPosition(Base):

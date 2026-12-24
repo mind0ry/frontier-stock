@@ -12,7 +12,8 @@ from frontier_analytics.macro.models import MacroObservation
 from frontier_analytics.news_intelligence.models import NewsItem, NewsItemInstrument
 from frontier_analytics.paper_trading.corporate_actions import PaperCorporateAction
 from frontier_analytics.paper_trading.dividends import PaperDividendPayment
-from frontier_analytics.paper_trading.models import PaperAccount, PaperOrder, PaperPosition
+from frontier_analytics.paper_trading.models import PaperAccount, PaperOrder, PaperPosition, PaperCashFlow
+from frontier_analytics.paper_trading.selections import PaperSelection
 from frontier_analytics.paper_trading.snapshots import PaperEquitySnapshot
 from frontier_analytics.pattern_research.models import PatternStudy
 from frontier_analytics.replay.models import ReplayRun
@@ -41,6 +42,8 @@ __all__ = [
     "PaperEquitySnapshot",
     "PaperOrder",
     "PaperPosition",
+    "PaperSelection",
+    "PaperCashFlow",
     "PatternStudy",
     "PriceAdjustment",
     "ReplayRun",

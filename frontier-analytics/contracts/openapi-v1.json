@@ -1395,6 +1395,18 @@
             }
           },
           {
+            "name": "held",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "true면 모의 계좌가 보유했거나 매수를 기다리는 종목의 글만",
+              "default": false,
+              "title": "Held"
+            },
+            "description": "true면 모의 계좌가 보유했거나 매수를 기다리는 종목의 글만"
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -1823,6 +1835,148 @@
         }
       }
     },
+    "/api/v1/paper/accounts/{account_id}/withdrawals": {
+      "post": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Post Withdrawal",
+        "description": "CEO가 실제로 출금한 금액을 모의 계좌의 현금에서 뺀다. 이 프로그램이 돈을 옮기지는 않는다. 수익률은 출금의 영향을 빼고 계산한다.",
+        "operationId": "post_withdrawal_api_v1_paper_accounts__account_id__withdrawals_post",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawalCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashFlowOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/paper/accounts/{account_id}/deposits": {
+      "post": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Post Deposit",
+        "description": "계좌에 더 넣은 돈을 모의 계좌의 현금에 더한다. 수익률은 입금의 영향을 빼고 계산한다.",
+        "operationId": "post_deposit_api_v1_paper_accounts__account_id__deposits_post",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepositCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashFlowOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/paper/accounts/{account_id}/run-strategy": {
       "post": {
         "tags": [
@@ -2115,6 +2269,54 @@
                     "$ref": "#/components/schemas/PaperOrderOut"
                   },
                   "title": "Response List Orders Api V1 Paper Accounts  Account Id  Orders Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/paper/accounts/{account_id}/selections": {
+      "get": {
+        "tags": [
+          "research"
+        ],
+        "summary": "List Selections",
+        "description": "전 종목 규칙 계좌가 달마다 고른 종목과 피한 종목의 이후 수익률 비교 (최근 선정부터).",
+        "operationId": "list_selections_api_v1_paper_accounts__account_id__selections_get",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SelectionOut"
+                  },
+                  "title": "Response List Selections Api V1 Paper Accounts  Account Id  Selections Get"
                 }
               }
             }
@@ -3293,6 +3495,44 @@
         "title": "CashDividendPut",
         "description": "배당락일에 귀속되는 주당 세전 현금배당 합계와 확인한 출처."
       },
+      "CashFlowOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "withdrawal",
+              "deposit"
+            ],
+            "title": "Kind"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At"
+          },
+          "account": {
+            "$ref": "#/components/schemas/PaperAccountOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "amount",
+          "recorded_at",
+          "account"
+        ],
+        "title": "CashFlowOut"
+      },
       "ComparedAccountOut": {
         "properties": {
           "account_id": {
@@ -3741,6 +3981,40 @@
         "title": "DataStatusOut",
         "description": "출처·통화별 일봉이 어디까지 들어왔는지."
       },
+      "DepositCreate": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "amount"
+        ],
+        "title": "DepositCreate",
+        "description": "계좌에 더 넣은 금액."
+      },
       "EquityHistoryOut": {
         "properties": {
           "account_id": {
@@ -3798,6 +4072,22 @@
           "market_value": {
             "type": "string",
             "title": "Market Value"
+          },
+          "withdrawn": {
+            "type": "string",
+            "title": "Withdrawn",
+            "default": "0"
+          },
+          "adjusted_equity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjusted Equity"
           },
           "benchmark_equity": {
             "anyOf": [
@@ -5596,6 +5886,11 @@
             "title": "Available Cash",
             "default": "0"
           },
+          "withdrawn": {
+            "type": "string",
+            "title": "Withdrawn",
+            "default": "0"
+          },
           "reserve_shortfall": {
             "type": "string",
             "title": "Reserve Shortfall",
@@ -6895,6 +7190,122 @@
         ],
         "title": "ScreenerOut"
       },
+      "SelectionOut": {
+        "properties": {
+          "trade_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Trade Date"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "ongoing": {
+            "type": "boolean",
+            "title": "Ongoing"
+          },
+          "resting": {
+            "type": "boolean",
+            "title": "Resting"
+          },
+          "picked": {
+            "type": "integer",
+            "title": "Picked"
+          },
+          "picked_priced": {
+            "type": "integer",
+            "title": "Picked Priced"
+          },
+          "picked_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Return"
+          },
+          "excluded": {
+            "type": "integer",
+            "title": "Excluded"
+          },
+          "excluded_priced": {
+            "type": "integer",
+            "title": "Excluded Priced"
+          },
+          "excluded_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excluded Return"
+          },
+          "difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference"
+          },
+          "by_reason": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "By Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trade_date",
+          "start",
+          "end",
+          "ongoing",
+          "resting",
+          "picked",
+          "picked_priced",
+          "picked_return",
+          "excluded",
+          "excluded_priced",
+          "excluded_return",
+          "difference",
+          "by_reason"
+        ],
+        "title": "SelectionOut",
+        "description": "전 종목 규칙 계좌의 선정 한 번과 그 뒤 성적. 수익률은 종목별 같은 비중 평균이며 비용을 빼지 않는다."
+      },
       "StrategySignalOut": {
         "properties": {
           "instrument_id": {
@@ -7181,6 +7592,40 @@
           "data_source"
         ],
         "title": "WalkForwardRequest"
+      },
+      "WithdrawalCreate": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "title": "WithdrawalCreate",
+        "description": "실제로 출금한 금액. 비우면 출금 예정 금액 전부."
       }
     }
   }

@@ -21,9 +21,13 @@ from sqlalchemy.orm import Session
 
 from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.errors import DomainError
+from frontier_analytics.instruments.calendar import next_open_day
 from frontier_analytics.instruments.service import instrument_names
 from frontier_analytics.market_regime.rules import LOOKBACK_BARS, classify
+from frontier_analytics.paper_trading import selections
 from frontier_analytics.paper_trading.models import PaperAccount, PaperOrder
+from frontier_analytics.paper_trading.reserve import CLIENT_REF as RESERVE_REF
+from frontier_analytics.paper_trading.reserve import cancel_waiting
 from frontier_analytics.paper_trading.service import (
     STALE_DAYS,
     OrderRequest,
@@ -149,6 +153,14 @@ def run_market_pick(session: Session, account: PaperAccount, costs: CostModel, s
             PaperOrder.reference_date >= day.replace(day=1)).limit(1)):
         return finish(skipped="already rebalanced this month")
 
+    # 출금용 매도가 걸려 있으면 그 종목을 바꿀 수 없다.
+    # 장이 열리기 전이면 취소하고(전략이 출금액만큼 덜 담는다), 이미 열렸으면 그 장의 일봉을 기다린다.
+    # 그 장의 일봉이 들어왔는데도 남아 있는 주문은 거래가 정지된 종목이므로 기다리지 않는다
+    cancel_waiting(session, account, now)
+    if any(o.client_ref == RESERVE_REF and next_open_day(account.currency, o.created_at) > day
+           for o in pending_orders(session, account.id)):
+        return finish(skipped="waiting for withdrawal sales to settle")
+
     chosen = pick(session, source, synthetic, rules, now, synthetic_sources)
     value = valuation(session, account, synthetic_sources, now)
     held = {p["instrument_id"]: p for p in value["positions"]}
@@ -208,4 +220,5 @@ def run_market_pick(session: Session, account: PaperAccount, costs: CostModel, s
     if rules.cash_in_downtrend:
         # resting이면 시장이 하락 추세라 새로 담지 않았다. market_trend가 None이면 시장 ETF 일봉이 없어 확인하지 못한 것이다
         account.strategy_state |= {"market_trend": trend, "resting": resting}
+    selections.record(session, account, day, account.strategy_state, now)
     return finish(plans=plans, orders=orders, selection=selection)

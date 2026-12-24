@@ -26,18 +26,22 @@ from frontier_analytics.api.schemas import (
     ReplayAdvance,
     ReserveOut,
     ReservePut,
+    SelectionOut,
     StrategySignalOut,
     WalkForwardRequest,
+    WithdrawalCreate,
+    CashFlowOut,
+    DepositCreate,
 )
 from frontier_analytics.backtest import service as backtests
 from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.db import get_session
 from frontier_analytics.errors import DomainError, to_http
 from frontier_analytics.instruments.service import instrument_names
-from frontier_analytics.paper_trading import comparison, replay, reserve
+from frontier_analytics.paper_trading import comparison, replay, reserve, selections
 from frontier_analytics.paper_trading import service as paper
 from frontier_analytics.paper_trading import snapshots
-from frontier_analytics.paper_trading.models import PaperAccount
+from frontier_analytics.paper_trading.models import PaperAccount, PaperCashFlow
 from frontier_analytics.paper_trading.service import PAPER_COSTS
 from frontier_analytics.paper_trading.strategy_runner import run_strategy, strategy_signal
 from frontier_analytics.providers.registry import SYNTHETIC_SOURCES
@@ -101,7 +105,7 @@ def _account_out(session: Session, account: PaperAccount) -> PaperAccountOut:
         strategy=account.strategy, strategy_params=account.strategy_params or {},
         instrument_ids=account.instrument_ids or [], data_source=account.data_source,
         comparison_group=account.comparison_group, replay_clock=account.replay_clock, strategy_state=account.strategy_state,
-        reserved_cash=account.reserved_cash, reserve_note=account.reserve_note,
+        withdrawn=account.withdrawn, reserved_cash=account.reserved_cash, reserve_note=account.reserve_note,
         available_cash=max(account.cash - account.reserved_cash, Decimal(0)),
         reserve_shortfall=max(account.reserved_cash - account.cash, Decimal(0)),
         market_value=value["market_value"], equity=value["equity"], return_=value["return"],
@@ -139,6 +143,34 @@ def put_reserve(account_id: uuid.UUID, body: ReservePut, session: SessionDep):
     except DomainError as exc:
         raise to_http(exc)
     return ReserveOut(account=_account_out(session, account), orders=orders)
+
+
+@router.post("/paper/accounts/{account_id}/withdrawals", response_model=CashFlowOut, status_code=status.HTTP_201_CREATED,
+             response_model_by_alias=True)
+def post_withdrawal(account_id: uuid.UUID, body: WithdrawalCreate, session: SessionDep,
+                    idempotency_key: Annotated[str | None, Header(max_length=200)] = None):
+    """CEO가 실제로 출금한 금액을 모의 계좌의 현금에서 뺀다. 이 프로그램이 돈을 옮기지는 않는다. 수익률은 출금의 영향을 빼고 계산한다."""
+    try:
+        account, done = reserve.withdraw(session, account_id, body.amount, body.note, SYNTHETIC_SOURCES, idempotency_key)
+    except DomainError as exc:
+        raise to_http(exc)
+    return _cash_flow_out(session, account, done)
+
+
+def _cash_flow_out(session: Session, account: PaperAccount, flow: PaperCashFlow) -> CashFlowOut:
+    return CashFlowOut(id=flow.id, kind=flow.kind, amount=flow.amount, recorded_at=flow.recorded_at, account=_account_out(session, account))
+
+
+@router.post("/paper/accounts/{account_id}/deposits", response_model=CashFlowOut, status_code=status.HTTP_201_CREATED,
+             response_model_by_alias=True)
+def post_deposit(account_id: uuid.UUID, body: DepositCreate, session: SessionDep,
+                 idempotency_key: Annotated[str | None, Header(max_length=200)] = None):
+    """계좌에 더 넣은 돈을 모의 계좌의 현금에 더한다. 수익률은 입금의 영향을 빼고 계산한다."""
+    try:
+        account, done = reserve.deposit(session, account_id, body.amount, body.note, SYNTHETIC_SOURCES, idempotency_key)
+    except DomainError as exc:
+        raise to_http(exc)
+    return _cash_flow_out(session, account, done)
 
 
 @router.post("/paper/accounts/{account_id}/run-strategy", response_model=dict)
@@ -193,6 +225,15 @@ def list_orders(account_id: uuid.UUID, session: SessionDep, limit: Annotated[int
         raise to_http(exc)
     names = instrument_names(session, (o.instrument_id for o in orders))
     return [PaperOrderOut.model_validate(o).model_copy(update={"name": names.get(o.instrument_id)}) for o in orders]
+
+
+@router.get("/paper/accounts/{account_id}/selections", response_model=list[SelectionOut])
+def list_selections(account_id: uuid.UUID, session: SessionDep):
+    """전 종목 규칙 계좌가 달마다 고른 종목과 피한 종목의 이후 수익률 비교 (최근 선정부터)."""
+    try:
+        return selections.selection_history(session, account_id)
+    except DomainError as exc:
+        raise to_http(exc)
 
 
 @router.get("/paper/comparison", response_model=ComparisonOut, response_model_by_alias=True)

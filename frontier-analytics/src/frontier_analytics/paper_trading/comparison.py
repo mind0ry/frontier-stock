@@ -17,6 +17,7 @@ from frontier_analytics.errors import DomainError, NotFound
 from frontier_analytics.evaluation.performance import max_drawdown
 from frontier_analytics.paper_trading.models import PaperAccount, PaperOrder
 from frontier_analytics.paper_trading.snapshots import (
+    undisturbed,
     MARKET_BENCHMARKS,
     PaperEquitySnapshot,
     market_comparison,
@@ -89,7 +90,8 @@ def compare(session: Session, currency: str, account_ids: Sequence[uuid.UUID] = 
         result["accounts"].append({
             "account_id": account.id, "name": account.name, "comparison_group": account.comparison_group,
             "strategy": account.strategy, "start_equity": rows[0].equity, "end_equity": rows[-1].equity,
-            "return_": round(rows[-1].equity / rows[0].equity - 1, 6), "max_drawdown": max_drawdown([r.equity for r in rows]),
+            "return_": round(undisturbed(rows[-1]) / undisturbed(rows[0]) - 1, 6),
+            "max_drawdown": max_drawdown([undisturbed(r) for r in rows]),
             "market_excess_return": excess, "orders": len(done), "trading_costs": sum((o.fee + o.tax for o in done), Decimal(0)),
             "avg_delay_cost": delay_cost(done),
         })
