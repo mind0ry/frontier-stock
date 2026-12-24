@@ -10,7 +10,7 @@
 3. **Mac 운영 DB에 OpenDART 실자료를 적재했다.** KIS 키는 계좌 개설 제한으로 대기 중이다. 자체 모의투자는 격리된 재생 E2E에서 가짜 시세로 검증했다. 실제 일봉을 합친 전략 검증은 T48에 남았다.
 4. **AI 판단·복기·교훈 기능은 완성했지만 켜지 않는다.** 가짜 AI로만 확인했다. 실제 수집을 켜면 이벤트마다 가짜 분석 업무가 생기지만 dev로 표시돼 기억으로 승격되지 않는다. 이 결과를 성과로 보고하지 않는다.
 5. 사용자는 비개발 용어로 짧게 설명받기를 원한다. Windows PC에서는 화면·Telegram을 먼저 한다(2026-12-24 지시, `docs/NEXT_TASK.md`).
-6. **2026-12-24 Windows 작업은 커밋되지 않았다.** 대화·회의 자료, Telegram 질문·지시·회의, 화면 3개, `market_pick`. 배포하면 core 마이그레이션 `0014`가 적용된다. Docker 확인은 T50·T51.
+6. **2026-12-24 Windows 작업은 모두 GitHub `main`에 있다.** 배포하면 core `0014`, analytics `0020`~`0024`가 적용된다. 내용은 `docs/PROGRESS.md` 세션 로그, Docker 확인은 T50~T52.
 
 ## 1. 지금 상태
 - 데이터 확대 후 Mac의 `frontier_analytics`에는 국내 30종목과 미국 8종목의 공시 7,776건·재무 453건이 있다. `frontier_memory.shared`에는 OpenDART 814건과 SEC EDGAR 1,978건이 있다. 국내 12종목은 2026년 완료 날짜의 공시를 채웠고, 추가 국내 18종목은 3년 범위 재무 주요계정과 12월 공시를 적재했다. 미국 8종목의 3년 범위 재무·최근 30일 공시는 SEC 공식 API에서 받았다.
@@ -24,7 +24,7 @@
 - `capital_raise_pause` v1은 국내 주식의 유상증자 결정을 기준으로 백테스트·워크포워드·모의 계좌에서 일정 기간 새 주문을 쉰다. 기존 보유분은 유지한다. 기본값 5일은 검증 전 가정이다. 과거 수집은 `ingest_news`의 `provider=opendart`, `start`·`end`로 실행한다. 사용법과 한계는 analytics README 및 `docs/DECISIONS.md` 참조.
 - Mac의 기본 Frontier Stock DB 볼륨이 없는 것을 확인한 뒤 최상위 `.env`에 남아 있던 내부용 예시 값·빈값 9개를 생성값으로 교체했다. 사용자가 입력한 외부 설정은 보존했다. DB 볼륨이 있으면 DB 비밀번호를 임의로 바꾸지 않는다.
 - 실제 연결을 확인한 외부 설정은 OpenDART·SEC·Telegram 봇 토큰이다. OpenDART에서 유가증권·코스닥 공시 1,360건과 삼성전자 재무 4건을 받았고, 그중 2건에 유통 주식 수가 포함됐다. 연결 점검은 DB에 쓰지 않았다. SEC Apple 공시·재무·유통 주식 수를 검증했다. Telegram은 `getMe`가 성공했고 개인 대화의 `/start`와 `TELEGRAM_ALLOWED_USER_ID`가 남아 있다. KIS·경제지표 설정은 `docs/USER_ACTIONS.md` 참조.
-- worker 강제 종료 복구를 격리 Compose에서 확인했다(T18, T29). 마이그레이션 최신 버전은 analytics `0022`(Mac에는 아직 `0019`), core `0014`(Mac에는 아직 `0013`), memory `0004`, execution `0004`다. Mac 로컬 DB에도 적용했다. Codex의 변경은 기존 수집 실행의 JSON 필드를 사용한다. 커밋·푸시는 사용자 요청 시 한다.
+- worker 강제 종료 복구를 격리 Compose에서 확인했다(T18, T29). 마이그레이션 최신 버전은 analytics `0024`(Mac에는 아직 `0019`), core `0014`(Mac에는 아직 `0013`), memory `0004`, execution `0004`다. Mac 로컬 DB에도 적용했다. Codex의 변경은 기존 수집 실행의 JSON 필드를 사용한다. 커밋·푸시는 사용자 요청 시 한다.
 - Windows PC의 `.env`에는 내부용 값만 있고 외부 공급자 키가 없다. 그 PC의 기존 통합 스택은 analytics DB가 `0011`이라 현재 코드와 맞지 않는다. 예전 프로젝트 이름(`frontier-stock`)이라 그대로 쓰지 않고, README의 Windows 개발 명령으로 새 개발 스택을 만든다(예전 볼륨 유지).
 - AI 응답은 전부 MockProvider의 시험용 답변이다. 판단·복기·교훈도 형식만 맞춘 가짜라 dev로 표시되고 기억으로 승격되지 않는다. 실제 주문 기능은 없다. `frontier-execution`은 시뮬레이션 증권사만 쓰며 Compose `execution` 프로필로 켠다. core 판단은 `mode=execution`으로 연결된다.
 
@@ -46,8 +46,8 @@ uv 설치는 Windows `winget install astral-sh.uv`, Mac `brew install uv`를 사
 
 | 위치 | 명령 | 기준 결과 |
 |---|---|---|
-| `frontier-core` | `uv run --locked pytest -q` | DB 연결 시 185 passed (2026-12-24 Windows, 임시 PostgreSQL) |
-| `frontier-analytics` | 〃 | DB 연결 시 236 passed (2026-12-24 Windows, 임시 PostgreSQL) |
+| `frontier-core` | `uv run --locked pytest -q` | DB 연결 시 227 passed (2026-12-24 Windows, 임시 PostgreSQL) |
+| `frontier-analytics` | 〃 | DB 연결 시 244 passed (2026-12-24 Windows, 임시 PostgreSQL) |
 | `frontier-memory` | 〃 | Mac Docker 테스트 DB와 `MEMORY_TEST_MODEL_DIR` 지정 시 54 passed(2026-12-23 추가 테스트 2개 이전). 모델 없이 Windows에서 55 passed·1 skipped |
 | `frontier-execution` | 〃 | Docker 테스트 DB 연결 시 71 passed (Windows) |
 | 네 앱 | `uv run --locked ruff check .` | 통과 |

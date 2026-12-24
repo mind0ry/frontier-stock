@@ -163,7 +163,7 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `migrations/versions/0007_decision_evaluations.py` | 구현 | decision_evaluations |
 | `migrations/versions/0008_market_return.py` | 구현 | decision_evaluations에 시장 기준 ETF 수익률 추가 |
 | `migrations/versions/0009_schedule_calendar.py` | 구현 | 정기 업무의 거래소 달력 |
-| `src/frontier_core/telegram/` | 구현(검증 대기) | CEO용 봇: `bot.py`(실행·명령·알림 주기), `desk.py`(질문·업무 지시·회의 요청·출금 예정 금액, 주문·승인 없음), `reader.py`(core GET 조회), `alerts.py`(새 알림 판정), `messages.py`(문구). 테스트 `tests/unit/test_telegram.py` |
+| `src/frontier_core/telegram/` | 구현(검증 대기) | CEO용 봇: `bot.py`(실행·명령·알림 주기), `desk.py`(질문·업무 지시·회의 요청·출금 예정 금액, 주문·승인 없음), `withdraw.py`(출금 예정·입출금 기록 대화: 금액 해석, 되묻기), `reader.py`(core GET 조회), `alerts.py`(새 알림 판정), `messages.py`(문구). 테스트 `tests/unit/test_telegram.py` |
 | `src/frontier_core/session.py`, `api/session.py`, `api/market.py` | 구현 | CEO 로그인 쿠키, 로그인 API, 화면용 조회 대행(analytics, execution) |
 | `src/frontier_core/context/market_context.py` | 구현 | 참고 자료로 붙일 시세·재무·경제지표·뉴스 문장 |
 | `src/frontier_core/context/gather.py` | 구현 | 업무·대화·회의가 함께 쓰는 자료 모으기(기억, 시세, 뉴스, 모의계좌, 시장 상태, 문서) |
@@ -301,7 +301,10 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `migrations/versions/0020_strategy_state.py` | 구현 | 모의 계좌의 전략 실행 기록(고른 종목·피한 이유) |
 | `migrations/versions/0021_schedule_repeat.py` | 구현 | 정기 일정의 하루 안 반복(몇 분마다, 몇 시까지) |
 | `migrations/versions/0022_reserved_cash.py` | 구현 | 모의 계좌의 출금 예정 금액과 메모 |
-| `paper_trading/reserve.py` | 구현 | 출금 예정 금액: 매수에서 제외, 모자란 현금을 비중대로 파는 가상 주문 |
+| `migrations/versions/0023_paper_selections.py` | 구현 | 전 종목 규칙 계좌의 선정 이력 |
+| `paper_trading/selections.py` | 구현 | 선정 이력 저장, 고른 종목과 피한 종목의 이후 수익률 비교 |
+| `migrations/versions/0024_paper_cash_flows.py` | 구현 | 입출금 기록, 순출금액과 수익률 보정 배수 |
+| `paper_trading/reserve.py` | 구현 | 출금 예정 금액: 매수에서 제외, 모자란 현금을 비중대로 파는 가상 주문, 입출금 기록. 테스트 `integration/test_withdrawals.py` |
 | `paper_trading/replay_comparison.py` | 구현 | 같은 출처·가상 기간·초기 자본을 사용하는 규칙 전략 모의 계좌를 작업별로 만들고 공통 평가일 비교 |
 | `paper_trading/decision_comparison.py` | 구현 | AI 포함 재생 비교의 네 계좌 생성과 일봉에서 재생 이벤트 추출(저장·발행 안 함) |
 | `api/schemas/` | 구현 | API 스키마(금액 문자열). `common`·`market`·`research`·`paper`·`jobs`로 나뉘고 `__init__.py`가 모두 다시 내보낸다 |

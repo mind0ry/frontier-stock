@@ -5,14 +5,14 @@
 서비스 토큰 교체와 빈 PostgreSQL 볼륨 첫 기동도 검증했다. OpenDART 키는 2026-12-23 Mac에서 연결을 확인했다. KIS 키는 사용자의 계좌 개설 제한 해제 후 점검한다.
 
 ## Mac에서 할 일 (2026-12-24 Windows 작업 뒤, 위에서부터)
-배경과 이유는 `docs/261224_중간점검.md`. Windows 작업은 커밋되지 않았으므로 0번이 먼저다.
+배경과 이유는 `docs/261224_중간점검.md`. Windows 작업은 GitHub `main`에 있다. 0번이 먼저다.
 
-0. **두 PC 합치기.** Windows에서 커밋·푸시(사용자 요청 시) → Mac의 커밋하지 않은 memory 작업을 먼저 커밋 → `git pull`. `docs/PROGRESS.md`가 양쪽에서 바뀌었으므로 충돌하면 두 세션 로그를 모두 남긴다.
-1. **개발 스택 확인 (T50).** `make dev` → core 마이그레이션 `0014`, analytics `0022` 적용 확인 → core 185, analytics 236 테스트 → 회의를 `background: true`로 열어 회의록 화면에서 본다. 화면 9개는 T43.
+0. **두 PC 합치기.** Mac의 커밋하지 않은 memory 작업을 먼저 커밋 → `git pull`. `docs/PROGRESS.md`가 양쪽에서 바뀌었으므로 충돌하면 두 세션 로그를 모두 남긴다.
+1. **개발 스택 확인 (T50).** `make dev` → core 마이그레이션 `0014`, analytics `0024` 적용 확인 → core 227, analytics 244 테스트 → 회의를 `background: true`로 열어 회의록 화면에서 본다. 화면 9개는 T43.
 2. **Telegram 실제 연결 (T49).** U5가 끝나면 `.env`에 `COMPOSE_PROFILES=telegram` → `make deploy`. 질문, `/task`, `/meeting`, 다른 계정 무시를 확인한다. 출금 예정 금액(`/withdraw`, T52)도 함께 본다.
 3. **피할 조건 대조.** 운영 연구 `6faf2ab4-…`의 `confirmed` 조건 이름을 `paper_trading/market_pick.py`의 `DEFAULT_AVOID`와 비교한다. 다르면 코드를 고치고 DECISIONS에 적는다.
 4. **과거로 돌려 보기.** `python3 infra/scripts/replay_market_pick.py --start 2021-06-01 --end 2026-12-01` (운영 analytics, 읽기와 재생 계좌 생성만 함). 규칙 계좌, 기준 계좌, 하락장 쉬기 계좌의 수익률·최대 손실폭·시장 ETF 대비를 사용자에게 설명한다. 실제 넣을 금액(U6)이 정해지면 `--cash`를 그 값으로 한 번 더 돌려 작은 계좌에서도 담기는지 본다.
-4-1. **시세 밀림 확인.** 운영에서 `GET /api/v1/data-status`가 `data_go_kr`의 마지막 날짜와 `missing_sessions: 0`(13~14시 사이에는 1)을 주는지 본다. 응답이 느리면(전 종목 550만 건) 실행 계획을 확인한다.
+4-1. **시세 밀림 확인.** 운영에서 `GET /api/v1/data-status`가 `data_go_kr`의 마지막 날짜와 `missing_sessions: 0`(13~14시 사이에는 1)을 주는지 본다. 가짜 일봉 276만 건에서는 첫 조회 2.7초, 다음부터 0.02초였다.
 5-1. **장중 공시 수집 켜기 (사용자 확인 후).** 먼저 한 번 직접 실행해 하루치 호출 수를 `ingestion_runs`에서 확인하고 OpenDART 하루 한도와 비교한다. 문제없으면 일정을 등록한다:
    `PUT /api/v1/job-schedules/disclosures-intraday` `{"kind": "ingest_news", "params": {"provider": "opendart", "lookback_days": 0}, "local_time": "08:00", "repeat_minutes": 15, "until_time": "18:30", "calendar": "XKRX", "enabled": true}`
    밤사이·주말 공시는 `lookback_days: 3`인 아침 일정 하나를 따로 둔다. 보유 종목 공시가 Telegram으로 오는지 본다.
