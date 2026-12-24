@@ -7,18 +7,32 @@
 ## Mac에서 할 일 (2026-12-24 Windows 작업 뒤, 위에서부터)
 배경과 이유는 `docs/261224_중간점검.md`. Windows 작업은 GitHub `main`에 있다. 0번이 먼저다.
 
+### 켜는 순서 (나눈 계좌와 학습, 순서를 바꾸지 말 것)
+처음 `issue_playbook`을 돌린 날이 과거와 모의매매를 나누는 날(`live_start`)로 **영구히 고정된다**. 자료가 모자란 채 처음 돌리면 나중에 채운 과거가 연구에 들어가도 기준일은 그대로다. 나눈 계좌가 있으면 시세 수집 뒤 `issue_playbook`이 저절로 돌기 때문에 **계좌를 먼저 만들어도 안 된다.**
+1. 아래 0·1번(두 PC 합치기, 개발 스택 확인)
+2. 전 종목 과거 공시를 끝까지 받기 → 아래 7번(전 종목 재무, 상장주식수)
+3. 아래 4-3번(첫 이슈 연구, T56). 사례 몇 개를 실제 차트와 대조하고 결과를 사용자에게 보고
+4. 화면 "설정"에서 계좌 만들기(T55) → `ingest_market_bars` 매일 14시 일정, 5-1번 장중 공시 일정 등록(사용자 확인 후)
+5. KIS 키(U3)가 들어오면 1분봉 일정과 단타(T54)
+
+운영에서 먼저 돌려 보고 싶으면 개발 스택에서 한다. 운영에서 자료가 모자란 채 이미 돌렸다면 지우지 말고 사용자에게 알린 뒤 정한다.
+
 0. **두 PC 합치기.** Mac의 커밋하지 않은 memory 작업을 먼저 커밋 → `git pull`. `docs/PROGRESS.md`가 양쪽에서 바뀌었으므로 충돌하면 두 세션 로그를 모두 남긴다.
-1. **개발 스택 확인 (T50).** `make dev` → core 마이그레이션 `0014`, analytics `0024` 적용 확인 → core 227, analytics 244 테스트 → 회의를 `background: true`로 열어 회의록 화면에서 본다. 화면 9개는 T43.
+1. **개발 스택 확인 (T50).** `make dev` → core 마이그레이션 `0015`, analytics `0027` 적용 확인 → core 247, analytics 351 테스트 → 회의를 `background: true`로 열어 회의록 화면에서 본다. 화면은 T43, 화면의 제어는 T53(메뉴 이름은 "수집"과 "설정"이며, AI 관련 화면 넷은 실제 AI 연결 전에는 메뉴에 없고 주소 `#meetings` 등으로 연다).
 2. **Telegram 실제 연결 (T49).** U5가 끝나면 `.env`에 `COMPOSE_PROFILES=telegram` → `make deploy`. 질문, `/task`, `/meeting`, 다른 계정 무시를 확인한다. 출금 예정 금액(`/withdraw`, T52)도 함께 본다.
 3. **피할 조건 대조.** 운영 연구 `6faf2ab4-…`의 `confirmed` 조건 이름을 `paper_trading/market_pick.py`의 `DEFAULT_AVOID`와 비교한다. 다르면 코드를 고치고 DECISIONS에 적는다.
+4-0. **규칙 조합 비교 (가장 먼저, 몇 분).** `POST /api/v1/jobs` `{"kind": "pick_backtest", "params": {"split_date": "2024-02-29"}}` → 화면 "조건 연구" 맨 위에서 본다. 기준·피할 조건·하락장 쉬기·종목 수·먼저 담기 조합을 시장 ETF와 비교한다. 재무와 상장주식수(7번)를 받기 전에는 가치평가 조합이 "자료 없음"으로 나온다. 확인 기간에서도 기준과 시장을 이기는 조합이 있는지 사용자에게 설명한다. 조합을 고르면 아래 4번 재생으로 한 번 더 확인한다.
 4. **과거로 돌려 보기.** `python3 infra/scripts/replay_market_pick.py --start 2021-06-01 --end 2026-12-01` (운영 analytics, 읽기와 재생 계좌 생성만 함). 규칙 계좌, 기준 계좌, 하락장 쉬기 계좌의 수익률·최대 손실폭·시장 ETF 대비를 사용자에게 설명한다. 실제 넣을 금액(U6)이 정해지면 `--cash`를 그 값으로 한 번 더 돌려 작은 계좌에서도 담기는지 본다.
+4-2. **시세 점검 확인.** 운영에서 `GET /api/v1/data-quality`의 `issues`를 본다. 정리매매 종목 때문에 `big_moves`가 자주 나오면 DECISIONS의 "시세 점검"대로 고친다.
 4-1. **시세 밀림 확인.** 운영에서 `GET /api/v1/data-status`가 `data_go_kr`의 마지막 날짜와 `missing_sessions: 0`(13~14시 사이에는 1)을 주는지 본다. 가짜 일봉 276만 건에서는 첫 조회 2.7초, 다음부터 0.02초였다.
 5-1. **장중 공시 수집 켜기 (사용자 확인 후).** 먼저 한 번 직접 실행해 하루치 호출 수를 `ingestion_runs`에서 확인하고 OpenDART 하루 한도와 비교한다. 문제없으면 일정을 등록한다:
    `PUT /api/v1/job-schedules/disclosures-intraday` `{"kind": "ingest_news", "params": {"provider": "opendart", "lookback_days": 0}, "local_time": "08:00", "repeat_minutes": 15, "until_time": "18:30", "calendar": "XKRX", "enabled": true}`
    밤사이·주말 공시는 `lookback_days: 3`인 아침 일정 하나를 따로 둔다. 보유 종목 공시가 Telegram으로 오는지 본다.
-5. **전 종목 계좌 시작 (T51, 사용자 확인 후).** analytics README의 계좌 두 개 생성 → `ingest_market_bars` 매일 14시 일정 등록. 기록은 켠 날부터 쌓인다.
+4-3. **이슈 연구 첫 실행 (T56).** 전 종목 공시와 재무 과거분을 다 받은 **뒤에** `issue_playbook`을 처음 실행한다(처음 실행한 날부터가 모의매매 학습 기간이 된다). 결과와 사례를 실제 차트와 대조하고, 확인됨·시험 이슈 수와 뒤 기간 성적을 사용자에게 보고한다. 그다음 화면 "설정"에서 계좌를 만든다.
+5. **전 종목 계좌 시작 (T51, 사용자 확인 후).** analytics README의 계좌 두 개 생성 → `ingest_market_bars` 매일 14시 일정 등록. 기록은 켠 날부터 쌓인다. **2026-12-24 변경: 사용자는 계좌를 여러 개 두지 않는다. 두 계좌 대신 화면 "설정"에서 투자방식을 나눈 계좌(`mix`) 하나를 만든다(T55).**
 6. **연구 다시 실행.** 공시 수집이 끝나면 `pattern_study`를 `{"horizons": [5, 20, 60]}`로 실행한다. 6개월·1년 수익률 조건 4개가 추가됐다. 조건이 늘어 확인 기준이 더 엄격해진다.
-7. **재무를 전 종목으로.** `python3 infra/scripts/ingest_all_financials.py --years 5 --max-batches 2`로 시작해 호출 수를 보고 늘린다(멈추면 출력된 `--start-offset`으로 이어 받음). 다 받으면 6번 연구를 다시 실행한다. 재무 조건 6개가 결과에 `financial:*`로 나온다. 싼 정도(PER·PBR) 조건은 주식 수 수집 뒤의 개발 과제다.
+7. **재무를 전 종목으로.** `python3 infra/scripts/ingest_all_financials.py --years 5 --max-batches 2`로 시작해 호출 수를 보고 늘린다(멈추면 출력된 `--start-offset`으로 이어 받음). 다 받으면 6번 연구를 다시 실행한다. 재무 조건 6개가 결과에 `financial:*`로 나온다.
+   싼 정도(PER·PBR) 조건은 상장주식수가 필요하다: `POST /api/v1/jobs` `{"kind": "ingest_listed_shares", "params": {"max_months": 2}}`로 두 달만 먼저 받아 삼성전자 주식 수를 거래소 자료와 대조한 뒤, `max_months` 없이 나머지를 받는다(달마다 하루씩 약 84일, 호출 약 170번). 그다음 재무와 함께 연구를 다시 돌리고 화면 "조건 연구"에서 본다.
 8. **정리 (memory).** memory의 `_session_factory`를 `session_factory`로 바꾸고(src 3곳, tests 2곳), 검색 평가 코드를 넣지 않는다면 빈 `evaluation` 폴더를 지운다. Mac의 memory 작업을 커밋한 뒤에 한다. 다른 앱은 Windows에서 끝냈다.
 9. **사용자 결정 대기:** 실제 투입 금액과 승격 기준(U6), 실제 AI 한도(U4).
 
@@ -58,7 +72,8 @@
 1. KIS는 T35 → 종목 수집 → 일봉 1년치 → 비교 계좌 만들기 순서로 진행한다. 국내·미국 일봉과 ETF·분할(T37·T38·T40), 실제 일봉을 연결한 공시 전략(T48 매매 단계)을 확인한다.
    비교 계좌는 같은 자본·같은 시작일로 만든다: 지수(`buy_and_hold`, 시장 ETF 한 종목, 그룹 미지정), 규칙(`momentum` 등, `comparison_group=quant`). `data_source=kis`, `allow_synthetic=false`. 종목과 자본은 사용자가 정한다.
 2. 경제지표는 ECOS·FRED 중 설정된 공급자부터 T42를 진행한다. 각 키는 `--provider`로 해당 공급자만 지정해서 점검한다. 키 값은 화면·문서·로그에 남기지 않는다.
-3. 정기 일정 제안값(사용자 확인 후 enabled=true): `daily_pipeline` provider=kis 평일 18:30, calendar=XKRX(18:10 이전에는 당일 일봉이 없음), `ingest_news` provider=opendart 평일 12:00·18:00 및 `lookback_days=3`(월요일에 금요일부터 다시 수집), `ingest_macro` provider=ecos·fred 매일 07:00, `ingest_financials` provider=opendart 매주 토요일.
+3. **단타 모의 계좌 (T54).** KIS 키가 들어오면 `PUT /api/v1/job-schedules/minute-bars`로 `ingest_minute_bars`를 평일 09:02부터 `repeat_minutes: 2`, `until_time: "15:42"`, `calendar: XKRX`로 등록한다(KIS 모의 서버는 호출 간격이 1.1초라 30종목에 30초쯤 걸린다). 계좌가 없어도 거래대금 상위 30종목의 1분봉이 쌓인다. 첫날 HTS 분봉과 값을 대조하고, 화면 설정에서 만든 계좌(T55)의 단타 몫이 움직이는지 본다. 60거래일이 쌓이면 `day_trade_backtest`로 검증한다. 그 전의 성적은 판단 근거로 쓰지 않는다. 다음 개발 후보: KIS 웹소켓 실시간 수신(지금은 1~2분 늦게 안다), 진입 규칙 비교.
+4. 정기 일정 제안값(사용자 확인 후 enabled=true): `daily_pipeline` provider=kis 평일 18:30, calendar=XKRX(18:10 이전에는 당일 일봉이 없음), `ingest_news` provider=opendart 평일 12:00·18:00 및 `lookback_days=3`(월요일에 금요일부터 다시 수집), `ingest_macro` provider=ecos·fred 매일 07:00, `ingest_financials` provider=opendart 매주 토요일.
 
 ## 1순위 — 키 없이 진행할 작업
 1. **실제 시세로 재생 비교 검증** (Phase 3). 사용 권한이 있는 일봉 CSV가 필요하다(대상 종목과 시장 ETF `XKRX:069500` 또는 `ARCX:SPY`를 한 파일에). `frontier_analytics.import_prices`로 적재한 뒤 나온 `data_source`로 core `POST /api/v1/replay-comparisons`를 실행한다. 완료 조건: 네 계좌가 모두 만들어지고 `failures`가 0이며, 체결가가 원본 CSV의 다음 거래일 시가와 맞는다. AI는 mock이므로 AI 계좌의 수익률은 해석하지 않는다.

@@ -166,6 +166,8 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `src/frontier_core/telegram/` | 구현(검증 대기) | CEO용 봇: `bot.py`(실행·명령·알림 주기), `desk.py`(질문·업무 지시·회의 요청·출금 예정 금액, 주문·승인 없음), `withdraw.py`(출금 예정·입출금 기록 대화: 금액 해석, 되묻기), `reader.py`(core GET 조회), `alerts.py`(새 알림 판정), `messages.py`(문구). 테스트 `tests/unit/test_telegram.py` |
 | `src/frontier_core/session.py`, `api/session.py`, `api/market.py` | 구현 | CEO 로그인 쿠키, 로그인 API, 화면용 조회 대행(analytics, execution) |
 | `src/frontier_core/context/market_context.py` | 구현 | 참고 자료로 붙일 시세·재무·경제지표·뉴스 문장 |
+| `src/frontier_core/api/control.py`, `control/` | 구현 | 화면의 제어 API: 알림 설정, 일정 켜고 끄기, 작업 실행, 계좌 만들기, 출금 예정·입출금, 제어 기록. 테스트 `integration/test_control_api.py` |
+| `migrations/versions/0015_control.py` | 구현 | 설정 보관(`app_settings`)과 제어 기록(`control_log`) |
 | `src/frontier_core/context/gather.py` | 구현 | 업무·대화·회의가 함께 쓰는 자료 모으기(기억, 시세, 뉴스, 모의계좌, 시장 상태, 문서) |
 | `src/frontier_core/context/account_context.py` | 구현 | 모의계좌를 묻는 말에 붙일 평가액·보유·주문 문장 |
 | `migrations/versions/0014_meeting_background.py` | 구현 | 회의의 업무 연결, 참고 자료, 대기·진행 상태 |
@@ -296,12 +298,23 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `backtest/models.py`, `service.py` | 구현 | backtest_runs 저장, 전략+벤치마크 실행 |
 | `paper_trading/models.py`, `service.py` | 구현 | 가상 계좌·보유·주문, 최근 종가 기준 체결·거절 규칙·멱등·평가 |
 | `paper_trading/strategy_runner.py` | 구현 | 전략 계좌 실행: 신호 → 목표 비중 → 가상 주문 (기준일·종목당 1회) |
+| `backtest/ticks.py` | 구현 | 국내 주식 호가 단위와 체결 손실 가정 (연구와 모의 체결이 함께 씀) |
+| `storage/listed_shares.py`, `migrations/versions/0025_listed_shares.py` | 구현 | 종목별 상장주식수 (바뀐 날만 저장) |
+| `storage/minute_bars.py`, `collectors/minutes.py`, `migrations/versions/0026_minute_bars.py` | 구현(KIS 검증 대기) | 1분봉 저장(한 번 저장하면 바꾸지 않음)과 수집 |
+| `pattern_research/valuation.py` | 구현 | 연구용 시가총액·PBR·PER 신호 (그때 공개된 보고서만 사용) |
+| `data_quality/market_check.py` | 구현 | 최근 거래일 시세가 틀리게 들어왔는지 점검 (`GET /api/v1/data-quality`) |
 | `data_quality/freshness.py` | 구현 | 출처별 마지막 일봉 날짜와 빠진 거래일 수 (`GET /api/v1/data-status`). 테스트 `integration/test_data_status.py` |
 | `paper_trading/market_pick.py` | 구현 | 전 종목 규칙 계좌: 거래대금 상위에서 피할 조건을 빼고 고름, 월 1회 교체, 선정 기록 저장 |
 | `migrations/versions/0020_strategy_state.py` | 구현 | 모의 계좌의 전략 실행 기록(고른 종목·피한 이유) |
 | `migrations/versions/0021_schedule_repeat.py` | 구현 | 정기 일정의 하루 안 반복(몇 분마다, 몇 시까지) |
 | `migrations/versions/0022_reserved_cash.py` | 구현 | 모의 계좌의 출금 예정 금액과 메모 |
 | `migrations/versions/0023_paper_selections.py` | 구현 | 전 종목 규칙 계좌의 선정 이력 |
+| `paper_trading/pick_backtest.py` | 구현 | 전 종목 규칙의 규칙 조합을 과거 자료로 한 번에 비교 (작업 `pick_backtest`, 어림 계산). 테스트 `unit/test_pick_backtest.py` |
+| `paper_trading/day_trade.py`, `paper_trading/day_runner.py` | 구현(KIS 실제 1분봉 검증 대기) | 단타 규칙과 위험 한도의 하루 계산(DB 없음) / 관심 종목 선정, 모의 계좌 기록, 지난 날 검증 (작업 `ingest_minute_bars`, `day_trade_backtest`) |
+| `paper_trading/allocation.py` | 구현 | 한 계좌를 시장 ETF·전 종목 규칙·단타·현금 비율로 나누는 전략 `mix`의 설정, 몫별 금액·손익 |
+| `pattern_research/issues.py`, `migrations/versions/0027_issue_playbooks.py` | 구현(실자료 검증 대기) | 이슈별 대응표: 과거 연구(방법·유형·장세·사례)와 모의매매 학습 (작업 `issue_playbook`) |
+| `paper_trading/issue_trade.py` | 구현(실자료 검증 대기) | 대응표대로 이슈 종목을 사고파는 이슈 몫, 당일형을 단타로 넘김 |
+| `paper_trading/day_lesson.py` | 구현(1분봉 검증 대기) | 단타 규칙 11벌을 날마다 함께 돌려 다음 날 쓸 규칙과 금액 배수를 정하는 학습 |
 | `paper_trading/selections.py` | 구현 | 선정 이력 저장, 고른 종목과 피한 종목의 이후 수익률 비교 |
 | `migrations/versions/0024_paper_cash_flows.py` | 구현 | 입출금 기록, 순출금액과 수익률 보정 배수 |
 | `paper_trading/reserve.py` | 구현 | 출금 예정 금액: 매수에서 제외, 모자란 현금을 비중대로 파는 가상 주문, 입출금 기록. 테스트 `integration/test_withdrawals.py` |
@@ -333,6 +346,11 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | `unit/test_walk_forward.py` | 그리드 확장·상한, 워밍업, 창 분할·요약 | 항상 |
 | `unit/test_backtest_engine.py` | 다음날 체결·비용·세금·정수 수량·전략·지표 | 항상 |
 | `unit/test_portfolio.py`, `unit/test_performance.py` | 다종목 배분·빠진 일봉·벤치마크 / 성과 지표 정의 | 항상 |
+| `integration/test_half_year.py` | 가짜 시장에서 반년 동안 매일 운영하며 입출금을 섞고 돈이 맞는지 검사 (기능끼리 맞물릴 때의 오류) | `ANALYTICS_TEST_DATABASE_URL` |
+| `unit/test_day_trade.py`, `unit/test_kis_minutes.py`, `integration/test_day_trade_account.py` | 단타 규칙(진입, 손절·목표가·마감 정리, 손실 한도, 위험한 설정 거절)과 단타 계좌(여러 번 돌려도 한 번만 기록, 뒤늦은 분봉, 한 달 한도, 검증), KIS 1분봉 조회(쪽 넘기기, 이어 받기) |
+| `integration/test_mix_account.py` | 나눈 계좌: 비율대로 담기, 서로의 종목을 건드리지 않기, 비율 변경, 출금 예정 |
+| `unit/test_issues.py`, `integration/test_issue_trade.py` | 이슈 연구·학습(심어 둔 답 찾기, 우연 거르기, 미래 차단)과 이슈 매매 |
+| `unit/test_day_lesson.py` | 단타 학습: 뚜렷할 때만 바꿈, 잃으면 줄이고 멈춤, 한도는 그대로 |
 | `integration/test_market_pick.py` | 전 종목 규칙 계좌의 선정·월 1회 교체·거래정지·작은 계좌·일괄 저장·재생 | `ANALYTICS_TEST_DATABASE_URL` |
 | `unit/test_mentions.py` | 문장 속 종목 찾기 | 항상 |
 | `unit/test_strategy_runner.py` | 전략 계좌 재실행 중복 방지, 일봉 출처 | 항상 |
@@ -357,10 +375,15 @@ frontier-stock/                 최상위 운영 저장소 (통합 Compose, 인�
 | 파일 | 역할 |
 |---|---|
 | `src/main.tsx`, `App.tsx` | 진입점, 로그인과 메뉴 |
-| `src/overview.tsx` | 개요: 모니터용 상황판(상태 줄, 국내·미국, 실계좌·판단·작업·뉴스) |
+| `src/overview.tsx` | 개요: 모니터용 상황판(상태 줄, 계좌가 있는 시장의 수익률 그래프) |
 | `src/accounts.tsx` | 모의투자·실계좌 화면(국내·미국 두 칸) |
 | `src/pages.tsx`, `ui.tsx`, `styles.css` | 판단·업무·뉴스 화면, 공통 조각, 어두운·밝은 모드 스타일 |
-| `src/insights.tsx` | 전략 비교, 회의록, 학습(기억 후보·교훈), 수집 현황(시세 날짜·자동 일정·최근 작업) 화면. 조회만 한다 |
+| `src/insights.tsx` | 계좌 비교, 회의록, 학습(기억 후보·교훈), 수집(시세 날짜·점검, 자동 일정, 지금 실행, 최근 작업) 화면 |
+| `src/control.tsx` | 설정 화면: 알림, 모의 계좌 만들기, 출금과 입금, 바꾼 기록. 자동 일정·지금 실행 조각은 수집 화면이 쓴다 |
+| `src/daytrade.tsx` | 단타 계좌의 "오늘의 단타" 카드와 "단타 규칙 검증" 카드 |
+| `src/allocation.tsx` | 투자방식별 비율 표와 비율 입력(안정·균형·적극) |
+| `src/issues.tsx` | "이슈별 대응"과 이슈별 연구 내용, 지금 이슈로 든 종목과 판 결과 |
+| `src/research.tsx` | 조건 연구 화면: 사서 이익인 조건, 피할 조건, 재확인 실패 |
 | `src/ProfitChart.tsx` | 누적 수익 선, 일별·월별 손익 막대, 표, 목록용 작은 선 |
 | `public/theme.js` | 첫 화면을 그리기 전에 저장된 화면 모드 적용 |
 | `src/api.ts`, `format.ts`, `chart.ts` | core 호출·타입, 표시 형식, 그래프 계산 |

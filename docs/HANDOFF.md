@@ -2,15 +2,16 @@
 
 > 다음 세션(주로 **Codex**)이 이전 대화 없이 이어가기 위한 문서. 이 파일은 현재 상태만 담는다. 세션별 이력은 `docs/PROGRESS.md` 세션 로그(2026-12-23 이전은 `docs/PROGRESS_ARCHIVE.md`), 결정 이유는 `docs/DECISIONS.md`.
 
-최종 갱신: 2026-12-23, Claude Code (Mac), 개발·운영 분리, 공시 이벤트 재생 비교, Mac 상시 운영 도구
+최종 갱신: 2026-12-24, Claude Code (Windows), 이슈 연구·모의매매 학습, 나눈 계좌, 단타, 화면 제어
 
 ## 0. Codex가 먼저 알아야 할 것
 1. **개발은 `make dev`(`frontier-stock-dev-*`), 실제 자료는 운영(`frontier-stock-prod-*`)에 있다.** 운영에 `up --build`를 직접 쓰지 말고 커밋 후 `make deploy`를 쓴다. 커밋·푸시는 사용자 요청 시 한다.
 2. **지금 목표는 국내 전 종목 자료로 모의 매매를 연구해 기억을 쌓는 것이다.** 수집(`ingest_market_bars`)·연구(`pattern_study`)·기억 후보 등록은 구현했다. 2026-12-24 운영 DB에 2020-01-02~2026-12-22 일봉 5,523,371건을 받았다. 전 종목 공시와 첫 연구가 남았다. AI 모델 결제는 보류다. 순서는 `docs/NEXT_TASK.md` 최우선 항목. 그다음은 사용자가 지시한 RAG 수준 높이기다(같은 문서).
 3. **Mac 운영 DB에 OpenDART 실자료를 적재했다.** KIS 키는 계좌 개설 제한으로 대기 중이다. 자체 모의투자는 격리된 재생 E2E에서 가짜 시세로 검증했다. 실제 일봉을 합친 전략 검증은 T48에 남았다.
 4. **AI 판단·복기·교훈 기능은 완성했지만 켜지 않는다.** 가짜 AI로만 확인했다. 실제 수집을 켜면 이벤트마다 가짜 분석 업무가 생기지만 dev로 표시돼 기억으로 승격되지 않는다. 이 결과를 성과로 보고하지 않는다.
-5. 사용자는 비개발 용어로 짧게 설명받기를 원한다. Windows PC에서는 화면·Telegram을 먼저 한다(2026-12-24 지시, `docs/NEXT_TASK.md`).
-6. **2026-12-24 Windows 작업은 모두 GitHub `main`에 있다.** 배포하면 core `0014`, analytics `0020`~`0024`가 적용된다. 내용은 `docs/PROGRESS.md` 세션 로그, Docker 확인은 T50~T52.
+5. **지금 매매의 중심은 "모의매매로 배운 대로 움직이는 나눈 계좌" 하나다 (사용자 결정 2026-12-24).** 이슈 매매 50·전 종목 규칙 25·단타 15·현금 10. 시장 ETF는 쓰지 않고, 연구와 학습에 AI를 쓰지 않는다. 구조는 §1의 "나눈 계좌와 학습", 실제로 켜는 순서는 `docs/NEXT_TASK.md`의 "켜는 순서"를 반드시 따른다. **실제 자료로는 아직 한 번도 돌리지 않았다.** 지금까지의 확인은 모두 가짜 시세와 임시 PostgreSQL이다.
+6. 사용자는 비개발 용어로 짧게 설명받기를 원한다. Windows PC에서는 화면·Telegram을 먼저 한다(2026-12-24 지시, `docs/NEXT_TASK.md`).
+7. **2026-12-24 Windows 작업은 모두 GitHub `main`에 있다.** 배포하면 core `0014`·`0015`, analytics `0020`~`0027`이 적용된다. 내용은 `docs/PROGRESS.md` 세션 로그, Docker·실자료 확인은 T49~T56.
 
 ## 1. 지금 상태
 - 데이터 확대 후 Mac의 `frontier_analytics`에는 국내 30종목과 미국 8종목의 공시 7,776건·재무 453건이 있다. `frontier_memory.shared`에는 OpenDART 814건과 SEC EDGAR 1,978건이 있다. 국내 12종목은 2026년 완료 날짜의 공시를 채웠고, 추가 국내 18종목은 3년 범위 재무 주요계정과 12월 공시를 적재했다. 미국 8종목의 3년 범위 재무·최근 30일 공시는 SEC 공식 API에서 받았다.
@@ -24,8 +25,26 @@
 - `capital_raise_pause` v1은 국내 주식의 유상증자 결정을 기준으로 백테스트·워크포워드·모의 계좌에서 일정 기간 새 주문을 쉰다. 기존 보유분은 유지한다. 기본값 5일은 검증 전 가정이다. 과거 수집은 `ingest_news`의 `provider=opendart`, `start`·`end`로 실행한다. 사용법과 한계는 analytics README 및 `docs/DECISIONS.md` 참조.
 - Mac의 기본 Frontier Stock DB 볼륨이 없는 것을 확인한 뒤 최상위 `.env`에 남아 있던 내부용 예시 값·빈값 9개를 생성값으로 교체했다. 사용자가 입력한 외부 설정은 보존했다. DB 볼륨이 있으면 DB 비밀번호를 임의로 바꾸지 않는다.
 - 실제 연결을 확인한 외부 설정은 OpenDART·SEC·Telegram 봇 토큰이다. OpenDART에서 유가증권·코스닥 공시 1,360건과 삼성전자 재무 4건을 받았고, 그중 2건에 유통 주식 수가 포함됐다. 연결 점검은 DB에 쓰지 않았다. SEC Apple 공시·재무·유통 주식 수를 검증했다. Telegram은 `getMe`가 성공했고 개인 대화의 `/start`와 `TELEGRAM_ALLOWED_USER_ID`가 남아 있다. KIS·경제지표 설정은 `docs/USER_ACTIONS.md` 참조.
-- worker 강제 종료 복구를 격리 Compose에서 확인했다(T18, T29). 마이그레이션 최신 버전은 analytics `0024`(Mac에는 아직 `0019`), core `0014`(Mac에는 아직 `0013`), memory `0004`, execution `0004`다. Mac 로컬 DB에도 적용했다. Codex의 변경은 기존 수집 실행의 JSON 필드를 사용한다. 커밋·푸시는 사용자 요청 시 한다.
+- worker 강제 종료 복구를 격리 Compose에서 확인했다(T18, T29). 마이그레이션 최신 버전은 analytics `0027`(Mac에는 아직 `0019`), core `0015`(Mac에는 아직 `0013`), memory `0004`, execution `0004`다. Mac 로컬 DB에도 적용했다. Codex의 변경은 기존 수집 실행의 JSON 필드를 사용한다. 커밋·푸시는 사용자 요청 시 한다.
 - Windows PC의 `.env`에는 내부용 값만 있고 외부 공급자 키가 없다. 그 PC의 기존 통합 스택은 analytics DB가 `0011`이라 현재 코드와 맞지 않는다. 예전 프로젝트 이름(`frontier-stock`)이라 그대로 쓰지 않고, README의 Windows 개발 명령으로 새 개발 스택을 만든다(예전 볼륨 유지).
+### 나눈 계좌와 학습 (2026-12-24, analytics `src/frontier_analytics/`)
+
+| 방식 | 매매 | 배우는 곳 | 배운 것이 남는 곳 |
+|---|---|---|---|
+| 이슈 매매 | `paper_trading/issue_trade.py` | `pattern_research/issues.py`의 `learn` | `issue_playbooks.entries` (`grade_now`, `exit_now`, `size`, `change`, `live`) |
+| 전 종목 규칙 | `paper_trading/market_pick.py` | 같은 파일의 `learn_conditions` | `issue_playbooks.summary.conditions` (`role`) |
+| 단타 | `paper_trading/day_runner.py`, `day_trade.py` | `paper_trading/day_lesson.py` | 계좌 `strategy_state.day_trade`의 `lesson`(날마다의 기록)·`plan`·`ranking` |
+
+- 비율과 몫의 구분은 `paper_trading/allocation.py`(전략 이름 `mix`). 비율은 사용자가 화면에서 정하고 학습이 바꾸지 않는다.
+- 실행 시점: 전 종목 시세 수집 뒤 전 종목 규칙과 이슈 매매, 새 공시 수집 뒤 이슈 매매, 1분봉 수집 뒤 단타. 전 종목 시세가 최신이 되면 하루 한 번 `issue_playbook`이 저절로 들어간다(`jobs/handlers.py`의 `_relearn`).
+- 배운 것이 바꿀 수 없는 것: 단타의 거래당·하루·한 달 손실 한도, 종목당 상한(단타 몫의 10%, 계좌의 3%). 올리려면 사용자 승인이 필요하다.
+- 알려진 한계: 뉴스 본문은 쓰지 않는다(공시 종류·실적·가격·거래량만). 단타는 신호 다음 1분봉 시가 체결을 가정하고 1~2분 늦게 안다. KIS 1분봉 응답의 시각 해석은 실제 키로 확인하지 못했다. 전 종목 조건은 20거래일 묶음으로 세어 느리게 배운다.
+- `pattern_research/issues.py`가 이슈별 대응표를 만들고(과거 연구 + 모의매매 학습) `paper_trading/issue_trade.py`가 따른다. 두 파일의 사고파는 시점(가격 이슈 이틀 뒤 시가, 공시 다음 장, 추세·손절 이틀 뒤)은 반드시 함께 바꾼다. 첫 대응표를 만든 날이 `live_start`가 되므로 운영에서는 공시·재무 과거분을 다 받은 뒤 처음 실행한다.
+- 나눈 계좌의 `strategy_state`는 전 종목 규칙의 선정 기록이고, 이슈와 단타의 상태는 그 안의 `issue`·`day_trade`에 있다. `run_strategy(part=...)`로 작업마다 해당 방식만 돌린다. 한 종목은 한 방식만 가질 수 있고, 어느 방식의 보유인지는 마지막 매수 주문의 `client_ref`로 안다(`allocation.owners`). JSON 열은 제자리에서 고치면 저장되지 않으니 새 dict로 바꾼다.
+- 단타(`day_trade` v1)는 1분봉이 들어와야 움직이며 KIS 키가 없는 지금은 가짜 1분봉(`provider: fixture`)으로만 돈다. 위험 한도와 그 상한은 `DayTrade` 클래스에 있고, 상한을 올리는 것은 위험 정책 변경이라 사용자 승인이 필요하다. 실제 주문 연결은 없다.
+
+### 화면과 그 밖
+- 화면 메뉴는 개요, 모의투자, 조건 연구, 뉴스·공시, 수집, 설정이다. 계좌 비교는 계좌가 둘 이상일 때, 실계좌는 연결된 실계좌가 있을 때, 투자 판단·직원 업무·회의록·학습은 `ai_provider`가 mock이 아닐 때만 메뉴에 나온다(`frontier-web/src/App.tsx`의 `Menu`). 주소(`#meetings` 등)로는 언제나 열린다. 자동 일정 켜고 끄기와 지금 실행은 수집 화면, 나머지 제어(알림, 계좌 만들기, 투자 비율, 출금·입금)는 설정 화면에 있다. 가짜 서버(`npm run mock`)는 나눈 계좌 하나를 보여 주고 `MOCK_ACCOUNTS=all`이면 예전 계좌들도 보여 준다.
 - AI 응답은 전부 MockProvider의 시험용 답변이다. 판단·복기·교훈도 형식만 맞춘 가짜라 dev로 표시되고 기억으로 승격되지 않는다. 실제 주문 기능은 없다. `frontier-execution`은 시뮬레이션 증권사만 쓰며 Compose `execution` 프로필로 켠다. core 판단은 `mode=execution`으로 연결된다.
 
 ## 2. 시작 순서
@@ -46,15 +65,15 @@ uv 설치는 Windows `winget install astral-sh.uv`, Mac `brew install uv`를 사
 
 | 위치 | 명령 | 기준 결과 |
 |---|---|---|
-| `frontier-core` | `uv run --locked pytest -q` | DB 연결 시 227 passed (2026-12-24 Windows, 임시 PostgreSQL) |
-| `frontier-analytics` | 〃 | DB 연결 시 244 passed (2026-12-24 Windows, 임시 PostgreSQL) |
+| `frontier-core` | `uv run --locked pytest -q` | DB 연결 시 247 passed (2026-12-24 Windows, 임시 PostgreSQL) |
+| `frontier-analytics` | 〃 | DB 연결 시 351 passed (2026-12-24 Windows, 임시 PostgreSQL) |
 | `frontier-memory` | 〃 | Mac Docker 테스트 DB와 `MEMORY_TEST_MODEL_DIR` 지정 시 54 passed(2026-12-23 추가 테스트 2개 이전). 모델 없이 Windows에서 55 passed·1 skipped |
 | `frontier-execution` | 〃 | Docker 테스트 DB 연결 시 71 passed (Windows) |
 | 네 앱 | `uv run --locked ruff check .` | 통과 |
 | 최상위 | `python infra/tests/execution_e2e.py` (모의 주문 전체 흐름, 별도 Compose·tmpfs DB) | `통과`, 이미지 준비 후 약 100~135초 |
 | 최상위 | `python3 infra/tests/worker_recovery.py` (worker 강제 종료, 별도 Compose·tmpfs DB) | Mac 통과, 이미지 준비 후 50초 |
 | 최상위 | `python3 infra/tests/replay_e2e.py` (과거 재생 전체 흐름, 별도 Compose·tmpfs DB) | Mac 통과, 이미지 준비 후 40초 |
-| `frontier-web` | `npm ci && npm test && npm run build` | 5 passed, 빌드 성공 |
+| `frontier-web` | `npm ci && npm test && npm run build` | 18 passed, 빌드 성공 |
 
 - 각 앱에서 `docker compose --profile test up -d --wait test-db` 후 전용 DB URL을 주고 같은 명령을 실행한다. memory 한국어 평가는 `MEMORY_TEST_MODEL_DIR`에 다운로드가 끝난 실제 모델을 지정한다.
   - Mac의 `frontier-test-db-1`(55432)은 다른 폴더(`~/Desktop/frontier`)의 DB다. memory 테스트 전에 포트 주인을 확인한다(통합 테스트는 테이블을 비운다).
@@ -111,7 +130,7 @@ uv 설치는 Windows `winget install astral-sh.uv`, Mac `brew install uv`를 사
 - 위험 정책은 기본값이 없다. 한도 값은 사용자가 정한다(U6). 시험에 쓴 값을 기본값으로 넣지 않는다.
 
 **보안**
-- CEO 화면 쿠키는 GET만 통과한다. GET에 상태를 바꾸는 동작을 넣지 않는다.
+- CEO 화면 쿠키는 GET과, `X-Frontier-Control: 1` 헤더가 있는 `/api/v1/control/*`만 통과한다. GET에 상태를 바꾸는 동작을 넣지 않고, 화면에서 바꿀 것은 control 경로에만 추가한다. 실제 주문·판단 승인·위험 한도는 넣지 않는다.
 - 외부에서 온 글은 프롬프트의 참고자료 구역에만 넣는다(`context/builder.py`).
 - `restore.sh`는 DB를 덮어쓴다. 사용자 확인과 `backup.sh`가 먼저다.
 - `risk.paper` 정책은 기본으로 꺼져 있고 전략 계좌 주문에는 적용되지 않는다(R29).
@@ -119,6 +138,8 @@ uv 설치는 Windows `winget install astral-sh.uv`, Mac `brew install uv`를 사
 - 통합 PostgreSQL은 `infra/database/Dockerfile`에서 빌드한다. 처음 시작할 때는 개발 `make dev`, 운영 `make deploy`로 이미지를 준비한다. 기존 볼륨이 이미 부분 초기화돼 있다면 `/ready`로 넘어가기 전에 로그와 DB 상태를 확인한다.
 
 ## 5. 사용자가 정한 것
+- 계좌는 여러 개 두지 않고 하나를 비율로 나눈다. ETF는 빼고 세 방식 모두 모의매매로 배운 대로 움직인다. 단타는 한 종목에 큰돈을 넣지 않는다(완화 금지). 매매 학습에 AI를 쓰지 않는다. (모두 2026-12-24)
+- 푸시할지 되묻지 않는다. 사용자가 말할 때만 한다.
 - 기능 개발을 우선하고, 다음 작업은 에이전트가 스스로 골라 이어간다.
 - Telegram 조회 봇을 구현했다(2026-12-24). 기본으로 꺼져 있고 `COMPOSE_PROFILES=telegram`으로 켠다. 실제 연결은 T49.
 - `frontier-web`은 2026-12-24에 개편했다. 가짜 데이터로 브라우저 확인까지 했고 통합 실행 화면은 남아 있다(T43).
