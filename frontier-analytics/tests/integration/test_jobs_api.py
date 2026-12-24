@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import text
 
 from frontier_analytics.config import get_settings
-from frontier_analytics.db import _session_factory
+from frontier_analytics.db import session_factory
 from frontier_analytics.job_worker import run_once
 from frontier_analytics.jobs import service
 from frontier_analytics.paper_trading import replay_comparison
@@ -15,7 +15,7 @@ INGEST = {"kind": "ingest_instruments", "params": {"provider": "fixture"}}
 
 
 def _work():
-    return run_once(_session_factory(), get_settings())
+    return run_once(session_factory(), get_settings())
 
 
 def test_enqueue_idempotency_cancel_and_run(client):
@@ -56,7 +56,7 @@ def test_backtest_job_stores_run_and_domain_error_is_final(client):
 
 def test_retry_lease_takeover_and_exhaustion(client):
     job_id = uuid.UUID(client.post(URL, json=INGEST).json()["id"])
-    sessions = _session_factory()
+    sessions = session_factory()
 
     def sql(statement):
         with sessions() as s:
@@ -90,7 +90,7 @@ def test_expired_lease_cannot_be_extended_or_finished(client):
     replay = {"kind": "replay", "params": {
         "instrument_ids": ["XKRX:005930"], "start": "2025-01-01", "end": "2025-01-31", "data_source": "fixture-synthetic"}}
     job_id = uuid.UUID(client.post(URL, json=replay).json()["id"])
-    sessions = _session_factory()
+    sessions = session_factory()
     with sessions() as s:
         job = service.claim(s, 60)
         assert service.extend_lease(s, job_id, job.lease_token, 60) is True
@@ -107,7 +107,7 @@ def test_strategy_comparison_reuses_accounts_after_interruption(client, monkeypa
     client.post("/api/v1/ingestion/instruments", json=INGEST["params"])
     client.post("/api/v1/ingestion/daily-bars", json={
         "provider": "fixture", "instrument_ids": ["XKRX:005930"], "start": "2024-10-01", "end": "2025-02-14"})
-    sessions = _session_factory()
+    sessions = session_factory()
     with sessions() as session:
         # 요청한 시세가 없는 마지막 날에 다른 출처의 가격이 있어도 평가에는 섞이지 않는다.
         session.execute(text("""

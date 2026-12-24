@@ -4,6 +4,7 @@
 과거 자료를 한꺼번에 받을 때 업무가 쏟아지지 않도록 최근에 알게 된 것만 발행한다.
 """
 
+import logging
 import uuid
 from collections.abc import Sequence
 from datetime import date, datetime, timedelta, timezone
@@ -25,6 +26,8 @@ from frontier_analytics.news_intelligence.rules import capital_detail, disclosur
 from frontier_analytics.normalization.news import NewsRecord
 from frontier_analytics.providers.base import NewsProvider, ProviderError
 from frontier_analytics.providers.opendart import MARKETS, SOURCE as OPENDART
+
+logger = logging.getLogger(__name__)
 
 KST = ZoneInfo("Asia/Seoul")
 # 같은 사건으로 묶을 수 있는 발표 시각 차이. 정정 공시는 늦게 나오므로 더 길게 본다.
@@ -155,6 +158,7 @@ def ingest_news(
         return finish_run(session, run, "failed", str(exc))
     except Exception as exc:
         session.rollback()
+        logger.exception("news ingestion failed")
         return finish_run(session, run, "failed", type(exc).__name__)
 
 

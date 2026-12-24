@@ -1,4 +1,5 @@
-"""이벤트·outbox 테이블 모델: market_events(감지된 시장 이벤트, 같은 유형·종목·날짜·출처·구분 키는 1건), outbox_messages(core로 보낼 메시지, 재시도 상태).
+"""이벤트·outbox 테이블 모델: market_events(감지된 시장 이벤트, 같은 유형·종목·날짜·출처·구분 키는 1건),
+outbox_messages(core로 보낼 메시지, 재시도 상태).
 
 outbox 패턴: 이벤트와 outbox 행을 같은 트랜잭션에 저장하고, 별도 publisher가 전달한다. core 장애가 수집을 막지 않는다.
 """

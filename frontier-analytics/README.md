@@ -85,6 +85,19 @@ docker compose -f compose.yaml -f compose.prod.yaml exec -T analytics \
 
 수익은 같은 날 살 수 있었던 전 종목 평균과의 차이다. 시세가 다음 거래일 13시에 나오므로 신호 이틀 뒤 시가에 산 것으로 계산한다. 같은 자료로 조건을 바꿔 가며 반복하면 우연히 통과하는 규칙이 늘어난다.
 
+### 전 종목에서 골라 사는 모의 계좌 (`market_pick` v1)
+`POST /api/v1/paper/accounts`로 같은 자본의 계좌 두 개를 만든다. 종목은 비운다. 둘의 차이가 피할 조건의 효과다.
+```json
+{"name": "전 종목 규칙", "currency": "KRW", "initial_cash": "100000000", "strategy": "market_pick", "comparison_group": "quant"}
+{"name": "전 종목 기준", "currency": "KRW", "initial_cash": "100000000", "strategy": "market_pick", "strategy_params": {"avoid": []}, "comparison_group": "quant"}
+```
+- 거래대금 상위 200종목에서 `avoid` 조건에 걸린 종목을 빼고 거래대금 순으로 `size`(기본 20)종목을 같은 비중으로 담는다. 매달 첫 일봉이 나오면 바꾼다.
+- `avoid`: 연구의 조건 이름 또는 `disclosure:<공시 종류>`. `avoid_days`(기본 1): 최근 며칠의 신호까지 피할지.
+- 한 자리의 돈으로 한 주도 못 사는 종목은 건너뛴다(결과의 `selection.unaffordable`).
+- 고른 종목과 피한 종목·이유는 계좌 조회의 `strategy_state`에 남는다. 화면과 Telegram이 이것을 보여 준다.
+- 과거로 돌려 비교: `python3 infra/scripts/replay_market_pick.py --start 2021-06-01 --end 2026-12-01`.
+- `ingest_market_bars`가 최신까지 받으면 자동으로 실행한다. `replay_start`를 주면 과거로도 돌려 볼 수 있다. 피할 조건은 2024-02-29 이후 자료까지 보고 정했으므로 과거 재생은 동작 확인용이며 성과의 증거가 아니다.
+
 테스트: `uv run pytest` (통합: `docker compose --profile test up -d --wait test-db` 후 `ANALYTICS_TEST_DATABASE_URL=postgresql://test:test@127.0.0.1:55434/test uv run pytest`). 마이그레이션: `uv run alembic upgrade head`. API: http://localhost:8002/docs.
 
 ## AI 개발 인수인계

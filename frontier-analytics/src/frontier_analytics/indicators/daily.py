@@ -1,4 +1,5 @@
-"""일봉 지표 계산 (순수 함수, Decimal): 수익률, 단순이동평균, 이전 N일 평균 거래량. 결과 목록은 입력과 같은 길이이며 계산 불가 구간은 None."""
+"""일봉 지표 계산 (순수 함수, Decimal): 수익률, 단순이동평균, 이전 N일 평균 거래량.
+결과 목록은 입력과 같은 길이이며 계산 불가 구간은 None."""
 
 from collections.abc import Sequence
 from decimal import Decimal

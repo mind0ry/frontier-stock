@@ -17,7 +17,10 @@
 - 구현됨(검증 대기): KIS 미국 종목·일봉, SEC EDGAR 공시, 일일 작업의 시장 기준 ETF 수집.
 - 구현됨(검증 대기): 재무 주요 계정(OpenDART·SEC), 경제지표(ECOS·FRED), 마이그레이션 0010·0011.
 
+- 구현됨(실제 자료 검증 대기): 문장 속 종목 찾기, 전 종목 규칙 계좌 `market_pick` v1(상위 T51).
+
 ## 테스트
+- 2026-12-24 Claude Code (Windows, 임시 PostgreSQL 16): 통합 포함 227 passed(스키마 분리·연구 조건 추가 뒤). 2,600종목 가짜 일봉에서 한 번 고르는 데 5.7초.
 - 2026-12-23 Claude Code (Mac): AI 포함 재생 비교의 계좌·이벤트 준비, 규칙 신호 조회, context 출처 고정. 통합 포함 193 passed.
 - 2026-12-23 Mac Docker: `pytest -q` 189개, `ruff check .`, OpenAPI v1 및 `replay_e2e.py`·`worker_recovery.py` 통과. 규칙 전략 재생 재시도·출처 고정, CSV 멱등·분할·일반 조회 분리를 확인했다. 실제 OpenDART·SEC 공시 7,776건과 재무 453건을 저장했다.
 - 2026-12-23 Mac Docker: `pytest -q` 184개와 `ruff check .` 통과. 실제 OpenDART 국내 8종목 공시·재무를 로컬 DB에 저장했고 최근 공시 재수집에서 중복 행과 이벤트가 생기지 않았다. 자회사·종속회사 증자 제목의 모회사 신호 제외를 단위 테스트로 확인했다.

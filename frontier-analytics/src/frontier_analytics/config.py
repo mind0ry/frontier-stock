@@ -1,4 +1,5 @@
-"""환경변수 기반 설정: DB URL, 실행 환경, 합성(fixture) 데이터 허용, 이벤트 감지 임계값, outbox 전달, 장기 작업 worker, 실제 데이터 공급자 키, 실거래 차단 플래그."""
+"""환경변수 기반 설정: DB URL, 실행 환경, 합성(fixture) 데이터 허용, 이벤트 감지 임계값, outbox 전달, 장기 작업 worker,
+실제 데이터 공급자 키, 실거래 차단 플래그."""
 
 from decimal import Decimal
 from functools import lru_cache

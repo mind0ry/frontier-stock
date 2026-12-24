@@ -26,11 +26,11 @@ def migrated_db():
     from alembic.config import Config
 
     from frontier_analytics.config import get_settings
-    from frontier_analytics.db import _session_factory, get_engine
+    from frontier_analytics.db import session_factory, get_engine
 
     os.environ["DATABASE_URL"] = TEST_DB_URL
     os.environ["ALLOW_SYNTHETIC_PROVIDERS"] = "true"
-    for cached in (get_settings, get_engine, _session_factory):
+    for cached in (get_settings, get_engine, session_factory):
         cached.cache_clear()
     command.upgrade(Config(toml_file=str(APP_ROOT / "pyproject.toml")), "head")
     return get_engine()

@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from frontier_analytics.backtest.engine import CostModel
-from frontier_analytics.db import _session_factory
+from frontier_analytics.db import session_factory
 from frontier_analytics.instruments.models import Instrument
 from frontier_analytics.normalization.bars import normalize_daily_bar
 from frontier_analytics.paper_trading import service as paper
@@ -34,7 +34,7 @@ def test_market_benchmark_history(client, currency, stock, etf, taken_at):
             currency=currency, adjusted=False, source=source, available_at=ready, observed_at=ready,
         )
 
-    with _session_factory()() as s:
+    with session_factory()() as s:
         for instrument_id, kind in [(stock, "stock"), (etf, "etf")]:
             exchange, symbol = instrument_id.split(":")
             s.add(Instrument(instrument_id=instrument_id, exchange=exchange, symbol=symbol, name=symbol,

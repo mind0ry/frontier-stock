@@ -14,7 +14,7 @@ from frontier_analytics.errors import DomainError, NotFound
 from frontier_analytics.instruments.models import Instrument
 from frontier_analytics.news_intelligence.models import NewsItem, NewsItemInstrument
 from frontier_analytics.news_intelligence.rules import capital_detail
-from frontier_analytics.pattern_research.engine import SIGNAL_LAG, SIGNALS, WARMUP, Panel, _lag, price_signals, study, universe
+from frontier_analytics.pattern_research.engine import SIGNAL_LAG, SIGNALS, WARMUP, Panel, lag, price_signals, study, universe
 from frontier_analytics.pattern_research.models import PatternStudy
 from frontier_analytics.storage.adjustments import PriceAdjustment
 from frontier_analytics.storage.market_data import DailyBarRecord
@@ -41,19 +41,25 @@ def _universe_ids(session: Session, source: str) -> list[str]:
                                         DailyBarRecord.source == source).exists()).order_by(Instrument.instrument_id)))
 
 
-def load_panel(session: Session, source: str) -> tuple[list[date], list[str], Panel]:
+def load_panel(session: Session, source: str, *, start: date | None = None, as_of: datetime | None = None,
+               min_days: int = MIN_DAYS) -> tuple[list[date], list[str], Panel]:
+    """start부터, as_of까지 공개된 일봉만 읽는다 (없으면 전체)."""
+    table = DailyBarRecord
+    known = [table.source == source, table.adjusted.is_(False)]
+    if start:
+        known.append(table.trade_date >= start)
+    if as_of:
+        known += [table.available_at <= as_of, table.trade_date <= as_of.astimezone(KST).date()]
     ids = _universe_ids(session, source)
-    days = list(session.scalars(select(DailyBarRecord.trade_date).where(DailyBarRecord.source == source).distinct()
-                                .order_by(DailyBarRecord.trade_date)))
-    if not ids or len(days) < MIN_DAYS:
-        raise DomainError(f"pattern study needs at least {MIN_DAYS} trading days of {source} stock prices (found {len(days)})")
+    days = list(session.scalars(select(table.trade_date).where(*known).distinct().order_by(table.trade_date)))
+    if not ids or len(days) < min_days:
+        raise DomainError(f"needs at least {min_days} trading days of {source} stock prices (found {len(days)})")
     row, column = {d: i for i, d in enumerate(days)}, {i: n for n, i in enumerate(ids)}
     shape = (len(days), len(ids))
     prices = [np.full(shape, np.nan) for _ in range(4)]
     volume = np.zeros(shape)
-    table = DailyBarRecord
     query = select(table.instrument_id, table.trade_date, *(cast(c, Float) for c in (table.open, table.high, table.low, table.close)),
-                   table.volume).where(table.source == source, table.adjusted.is_(False)).execution_options(yield_per=20000)
+                   table.volume).where(*known).execution_options(yield_per=20000)
     for part in session.execute(query).partitions():
         kept = [r for r in part if r[0] in column]
         if not kept:
@@ -62,7 +68,7 @@ def load_panel(session: Session, source: str) -> tuple[list[date], list[str], Pa
         for n, target in enumerate(prices):
             target[at] = [r[2 + n] for r in kept]
         volume[at] = [r[6] for r in kept]
-    for item in session.scalars(select(PriceAdjustment).where(PriceAdjustment.source == source)):
+    for item in session.scalars(select(PriceAdjustment).where(PriceAdjustment.source == source, PriceAdjustment.ex_date <= days[-1])):
         if item.instrument_id in column:
             before, n = np.searchsorted(np.array(days, "datetime64[D]"), np.datetime64(item.ex_date)), column[item.instrument_id]
             for target in prices:
@@ -71,15 +77,19 @@ def load_panel(session: Session, source: str) -> tuple[list[date], list[str], Pa
     return days, ids, Panel(*prices, volume)
 
 
-def disclosure_signals(session: Session, days: list[date], ids: list[str], synthetic: bool) -> dict[str, np.ndarray]:
+def disclosure_signals(session: Session, days: list[date], ids: list[str], synthetic: bool,
+                       as_of: datetime | None = None) -> dict[str, np.ndarray]:
     """중요 공시의 원공시가 공개된 뒤 처음 열리는 장."""
     column = {i: n for n, i in enumerate(ids)}
     opens = np.array([datetime.combine(d, OPEN, KST).timestamp() for d in days])
     found: dict[str, np.ndarray] = {}
-    rows = session.execute(select(NewsItemInstrument.instrument_id, NewsItem.available_at, NewsItem.category, NewsItem.title)
-                           .join(NewsItem).where(NewsItem.kind == "disclosure", NewsItem.category.is_not(None),
-                                                 NewsItem.case_id == NewsItem.id, NewsItem.synthetic.is_(synthetic)))
-    for instrument_id, available_at, category, title in rows:
+    query = (select(NewsItemInstrument.instrument_id, NewsItem.available_at, NewsItem.category, NewsItem.title)
+             .join(NewsItem).where(NewsItem.kind == "disclosure", NewsItem.category.is_not(None),
+                                   NewsItem.case_id == NewsItem.id, NewsItem.synthetic.is_(synthetic),
+                                   NewsItem.available_at >= datetime.combine(days[0], time.min, KST)))
+    if as_of:
+        query = query.where(NewsItem.available_at <= as_of)
+    for instrument_id, available_at, category, title in session.execute(query):
         key = capital_detail(title) if category == "capital" else category
         day = int(np.searchsorted(opens, available_at.timestamp(), side="right"))
         if key in DISCLOSURES and instrument_id in column and 0 < day < len(days):
@@ -109,10 +119,10 @@ def run_study(session: Session, study_id: uuid.UUID, source: str, horizons: list
         raise DomainError("split_date must leave at least 250 trading days before and 60 after")
     eligible, large = universe(panel)
     # 장 마감 자료로 만든 신호를 실제로 살 수 있는 날로 옮긴다
-    signals = {key: _lag(value, SIGNAL_LAG) for key, value in price_signals(panel, eligible).items()}
+    signals = {key: lag(value, SIGNAL_LAG) for key, value in price_signals(panel, eligible).items()}
     signals |= disclosure_signals(session, days, ids, synthetic)
     cost = float(costs.rate(2 * costs.commission_bps + 2 * costs.slippage_bps + costs.sell_tax_bps))
-    results = study(panel, signals, _lag(eligible, SIGNAL_LAG), _lag(large, SIGNAL_LAG), sorted(set(horizons)), split, cost)
+    results = study(panel, signals, lag(eligible, SIGNAL_LAG), lag(large, SIGNAL_LAG), sorted(set(horizons)), split, cost)
     for item in results:
         if item["status"] == "confirmed":
             item["statement"] = describe(item)

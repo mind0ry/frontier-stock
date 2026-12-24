@@ -105,6 +105,52 @@
         }
       }
     },
+    "/api/v1/instruments/mentions": {
+      "post": {
+        "tags": [
+          "instruments"
+        ],
+        "summary": "Find Mentions",
+        "description": "문장에 나온 종목을 나온 순서대로 찾는다. 이름·코드·별칭을 글자로 비교한다.",
+        "operationId": "find_mentions_api_v1_instruments_mentions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MentionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InstrumentOut"
+                  },
+                  "type": "array",
+                  "title": "Response Find Mentions Api V1 Instruments Mentions Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/instruments/{instrument_id}": {
       "get": {
         "tags": [
@@ -4986,6 +5032,28 @@
         ],
         "title": "MarketReturnOut"
       },
+      "MentionsRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 5
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "MentionsRequest"
+      },
       "NewsItemOut": {
         "properties": {
           "id": {
@@ -5144,7 +5212,8 @@
                   "buy_and_hold",
                   "momentum",
                   "mean_reversion",
-                  "capital_raise_pause"
+                  "capital_raise_pause",
+                  "market_pick"
                 ]
               },
               {
@@ -5319,6 +5388,18 @@
             ],
             "title": "Replay Clock"
           },
+          "strategy_state": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategy State"
+          },
           "market_value": {
             "type": "string",
             "title": "Market Value"
@@ -5451,6 +5532,17 @@
           "instrument_id": {
             "type": "string",
             "title": "Instrument Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
           },
           "side": {
             "type": "string",
@@ -5603,6 +5695,17 @@
           "instrument_id": {
             "type": "string",
             "title": "Instrument Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
           },
           "quantity": {
             "type": "integer",

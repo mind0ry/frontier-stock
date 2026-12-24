@@ -6,7 +6,7 @@ import pytest
 from frontier_analytics.pattern_research.engine import (
     SIGNAL_LAG,
     Panel,
-    _lag,
+    lag,
     excess_returns,
     price_signals,
     student_tail,
@@ -33,8 +33,8 @@ def _market(seed: int, drift_after_jump: float = 0.0) -> Panel:
 
 def _run(panel: Panel, horizons=(5,)) -> dict:
     eligible, large = universe(panel)
-    signals = {k: _lag(v, SIGNAL_LAG) for k, v in price_signals(panel, eligible).items()}
-    results = study(panel, signals, _lag(eligible, SIGNAL_LAG), _lag(large, SIGNAL_LAG), list(horizons), SPLIT, 0.0031)
+    signals = {k: lag(v, SIGNAL_LAG) for k, v in price_signals(panel, eligible).items()}
+    results = study(panel, signals, lag(eligible, SIGNAL_LAG), lag(large, SIGNAL_LAG), list(horizons), SPLIT, 0.0031)
     return {(r["signal"], r["group"], r["horizon"]): r for r in results}
 
 

@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta, timezone
 
 from frontier_analytics.config import get_settings
-from frontier_analytics.db import _session_factory
+from frontier_analytics.db import session_factory
 from frontier_analytics.job_worker import run_once
 from frontier_analytics.jobs.schedules import JobSchedule, enqueue_due
 
@@ -23,7 +23,7 @@ def test_schedule_runs_pipeline_and_records_equity(client):
     assert client.put(URL, json=body).status_code == 200
     assert client.put(URL, json={**body, "params": {}}).status_code == 422
 
-    sessions = _session_factory()
+    sessions = session_factory()
     with sessions() as s:
         due = s.get(JobSchedule, "daily-kr").next_run_at
         assert enqueue_due(s, due - timedelta(minutes=1)) == 0
@@ -50,7 +50,7 @@ def test_calendar_schedule_skips_holidays(client):
     assert client.put(url, json=body).json()["calendar"] == "XKRX"
     assert client.put(url, json={**body, "timezone": "America/New_York"}).status_code == 422
     due = datetime(2026, 12, 24, 9, 30, tzinfo=timezone.utc)  # 목요일 18:30 KST
-    with _session_factory()() as s:
+    with session_factory()() as s:
         s.get(JobSchedule, "daily-close").next_run_at = due
         s.commit()
         assert enqueue_due(s, due) == 1

@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.collectors.batch import ingest_daily_bars
-from frontier_analytics.db import _session_factory
+from frontier_analytics.db import session_factory
 from frontier_analytics.events.detector import Thresholds
 from frontier_analytics.normalization.bars import normalize_daily_bar
 from frontier_analytics.paper_trading import service as paper
@@ -44,7 +44,7 @@ def test_split_flow(client):
     today = datetime.now(timezone.utc).date()
     provider = SplitProvider(today)
     before = today - timedelta(days=1)
-    with _session_factory()() as s:
+    with session_factory()() as s:
         ingest_daily_bars(s, provider, [ID], provider.days[0], before, Thresholds())
         account = paper.create_account(s, "split", "KRW", Decimal(100000), False, None)
         order, _ = paper.place_order(s, paper.OrderRequest(account.id, ID, "buy", 2), FREE, ())
@@ -75,7 +75,7 @@ def test_missing_sessions_are_reported_as_warning(client):
     provider = SplitProvider(date(2025, 12, 26))
     provider.days.remove(date(2025, 12, 23))
     provider.fetch_adjusted_closes = lambda *_: {}
-    with _session_factory()() as s:
+    with session_factory()() as s:
         run = ingest_daily_bars(s, provider, [ID], date(2025, 12, 22), date(2025, 12, 31))
         issues = [i for i in run.issues if i["code"] == "missing_sessions"]
         assert run.status == "succeeded" and len(issues) == 1

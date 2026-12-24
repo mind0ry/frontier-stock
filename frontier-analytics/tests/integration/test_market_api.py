@@ -28,9 +28,9 @@ def _add(session, instrument_id, closes, volume=1_000_000, asset_type="stock", a
 
 
 def test_market_regime(client):
-    from frontier_analytics.db import _session_factory
+    from frontier_analytics.db import session_factory
 
-    with _session_factory()() as s:
+    with session_factory()() as s:
         _add(s, "XKRX:069500", [1000 + i for i in range(100)] + [900], asset_type="etf")
         s.commit()
     url = "/api/v1/market-regime"
@@ -45,12 +45,12 @@ def test_market_regime(client):
 
 
 def test_screener(client):
-    from frontier_analytics.db import _session_factory
+    from frontier_analytics.db import session_factory
     from frontier_analytics.providers.registry import SYNTHETIC_SOURCES
     from frontier_analytics.storage.adjustments import Adjustment, store
 
     rising = [10_000 + 100 * i for i in range(61)]
-    with _session_factory()() as s:
+    with session_factory()() as s:
         _add(s, "XKRX:000001", rising, volume=[1_000_000] * 60 + [3_000_000])
         _add(s, "XKRX:000002", [20_000] * 30)
         _add(s, "XKRX:000003", rising, volume=100)  # 거래대금 부족
@@ -93,12 +93,12 @@ def test_screener(client):
 
 def test_paper_order_partial_fill(client):
     """모의 계좌는 그날 거래량의 10%까지만 체결하고, 같은 일봉의 주문끼리 한도를 함께 쓴다."""
-    from frontier_analytics.db import _session_factory
+    from frontier_analytics.db import session_factory
     from frontier_analytics.paper_trading import service as paper
 
     now = datetime(2026, 12, 18, 10, tzinfo=timezone.utc)
     stock = "XKRX:000001"
-    with _session_factory()() as s:
+    with session_factory()() as s:
         _add(s, stock, [1000, 1000], volume=[1000, 505])
         s.commit()
         account = paper.create_account(s, "thin", "KRW", Decimal(1_000_000), False, None)
@@ -119,3 +119,11 @@ def test_paper_order_partial_fill(client):
         account_id = account.id
     listed = client.get(f"/api/v1/paper/accounts/{account_id}/orders").json()
     assert sorted((o["status"], o["filled_quantity"]) for o in listed) == [("filled", 30), ("partially_filled", 20), ("rejected", 0)]
+
+
+def test_mentions_use_active_instruments(client):
+    base = {"exchange": "XKRX", "currency": "KRW", "asset_type": "stock", "source": "t", "external_ids": {}}
+    for code, name, active in (("005930", "삼성전자", True), ("111111", "사라진회사", False)):
+        client.put(f"/api/v1/instruments/XKRX:{code}", json={**base, "instrument_id": f"XKRX:{code}", "symbol": code, "name": name, "is_active": active})
+    found = client.post("/api/v1/instruments/mentions", json={"text": "삼성전자와 사라진회사, 애플"}).json()
+    assert [i["instrument_id"] for i in found] == ["XKRX:005930"]

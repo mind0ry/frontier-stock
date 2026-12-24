@@ -33,11 +33,14 @@ from frontier_analytics.collectors.batch import ingest_daily_bars, ingest_instru
 from frontier_analytics.collectors.market import ingest_market_bars
 from frontier_analytics.collectors.models import IngestionRun
 from frontier_analytics.config import Settings, event_thresholds
+from frontier_analytics.errors import DomainError
 from frontier_analytics.fundamentals.service import ingest_financials
 from frontier_analytics.macro.service import ingest_macro
 from frontier_analytics.news_intelligence.service import ingest_news
+from frontier_analytics.paper_trading import market_pick
 from frontier_analytics.paper_trading.replay_comparison import run_comparison
 from frontier_analytics.paper_trading.service import PAPER_COSTS, list_accounts
+from frontier_analytics.paper_trading.snapshots import take_snapshots
 from frontier_analytics.paper_trading.strategy_runner import run_strategy
 from frontier_analytics.pattern_research.service import run_study
 from frontier_analytics.pipelines.daily import run_daily
@@ -143,7 +146,25 @@ def _macro(session: Session, body: MacroIngestRequest, settings: Settings, _job_
 
 
 def _market_bars(session: Session, body: MarketBarsIngestRequest, settings: Settings, _job_id: uuid.UUID) -> dict[str, Any]:
-    return _ingestion_result(ingest_market_bars(session, get_provider(body.provider, settings, "market_bars"), body.max_days))
+    provider = get_provider(body.provider, settings, "market_bars")
+    run = ingest_market_bars(session, provider, body.max_days)
+    result = _ingestion_result(run)
+    if not run.params.get("caught_up"):
+        return result
+    # 전 종목 시세가 최신이 된 뒤에만 전 종목 규칙 계좌를 돌린다
+    accounts = [a.id for a in list_accounts(session) if a.strategy == market_pick.NAME and a.data_source == provider.info.source]
+    outcomes = []
+    for account_id in accounts:
+        try:
+            outcome = run_strategy(session, account_id, PAPER_COSTS, SYNTHETIC_SOURCES)
+            outcomes.append({"account_id": str(account_id), "orders": len(outcome["orders"]), "skipped": outcome.get("skipped")})
+        except DomainError as exc:
+            # 계좌 하나의 오류가 수집 결과와 다른 계좌를 막지 않는다
+            session.rollback()
+            outcomes.append({"account_id": str(account_id), "error": exc.message})
+    if accounts:
+        take_snapshots(session, SYNTHETIC_SOURCES)
+    return result | {"strategies": outcomes}
 
 
 def _pattern_study(session: Session, body: PatternStudyRequest, settings: Settings, job_id: uuid.UUID) -> dict[str, Any]:

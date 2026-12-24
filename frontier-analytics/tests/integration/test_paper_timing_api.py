@@ -5,7 +5,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from frontier_analytics.db import _session_factory
+from frontier_analytics.db import session_factory
 from frontier_analytics.instruments.models import Instrument
 from frontier_analytics.normalization.bars import normalize_daily_bar
 from frontier_analytics.paper_trading import service as paper
@@ -30,7 +30,7 @@ def _bar(day, open_, close, instrument_id=STOCK, volume=10_000):
 
 @pytest.fixture
 def s(client):
-    with _session_factory()() as session:
+    with session_factory()() as session:
         for instrument_id, kind in ((STOCK, "stock"), (ETF, "etf")):
             session.add(Instrument(instrument_id=instrument_id, exchange="XKRX", symbol=instrument_id[5:], name=instrument_id,
                                    currency="KRW", asset_type=kind, source=SOURCE))

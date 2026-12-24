@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from sqlalchemy import func, select
 
 from frontier_analytics.collectors.models import IngestionRun
-from frontier_analytics.db import _session_factory
+from frontier_analytics.db import session_factory
 from frontier_analytics.events.models import OutboxMessage
 from frontier_analytics.jobs.models import AnalyticsJob
 from frontier_analytics.observability import LAST_SUCCESS, set_queue
@@ -13,7 +13,7 @@ from frontier_analytics.observability import LAST_SUCCESS, set_queue
 
 def collect() -> None:
     now = datetime.now(timezone.utc)
-    with _session_factory()() as session:
+    with session_factory()() as session:
         for name, model, waiting, due in (
             ("jobs", AnalyticsJob, "queued", AnalyticsJob.run_after),
             ("event_outbox", OutboxMessage, "pending", OutboxMessage.created_at),

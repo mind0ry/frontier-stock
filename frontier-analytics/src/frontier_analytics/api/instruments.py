@@ -1,10 +1,11 @@
-"""종목·시세 API: 종목 검색·조회·등록(PUT), 일봉 조회(as_of 시점 필터, 합성 데이터 기본 제외), 시점 기준 Market Context, 재무 보고서."""
+"""종목·시세 API: 종목 검색·문장에서 종목 찾기·조회·등록(PUT), 일봉 조회(as_of 시점 필터, 합성 데이터 기본 제외),
+시점 기준 Market Context, 재무 보고서."""
 
 from datetime import date, datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response, status
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy.orm import Session
 
 from frontier_analytics.api.schemas import CashDividendOut, CashDividendPut, DailyBarOut, DailyBarsResponse, FinancialsOut, MarketContextOut
@@ -14,6 +15,7 @@ from frontier_analytics.errors import DomainError, to_http
 from frontier_analytics.fundamentals.dividends import list_dividends, register
 from frontier_analytics.fundamentals.service import list_financials
 from frontier_analytics.instruments import service
+from frontier_analytics.instruments.mentions import mentioned_instruments
 from frontier_analytics.instruments.schemas import Exchange, InstrumentOut, InstrumentUpsert
 from frontier_analytics.market_context.builder import build_context
 from frontier_analytics.providers.registry import SYNTHETIC_SOURCES
@@ -32,6 +34,17 @@ def search_instruments(
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
 ):
     return service.search_instruments(session, q, exchange, active_only, limit)
+
+
+class MentionsRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=20000)
+    limit: int = Field(default=5, ge=1, le=20)
+
+
+@router.post("/mentions", response_model=list[InstrumentOut])
+def find_mentions(body: MentionsRequest, session: SessionDep):
+    """문장에 나온 종목을 나온 순서대로 찾는다. 이름·코드·별칭을 글자로 비교한다."""
+    return mentioned_instruments(session, body.text, body.limit)
 
 
 @router.get("/{instrument_id}", response_model=InstrumentOut)

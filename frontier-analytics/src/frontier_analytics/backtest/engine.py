@@ -55,7 +55,7 @@ class BacktestResult:
     metrics: dict[str, Any] = field(default_factory=dict)
 
 
-def _metrics(equity: Sequence[Decimal], initial: Decimal, trades: int, total_traded: Decimal) -> dict:
+def summary_metrics(equity: Sequence[Decimal], initial: Decimal, trades: int, total_traded: Decimal) -> dict:
     values = [float(v) for v in equity]
     if not values:
         return {"days": 0, "trades": trades}
@@ -151,7 +151,7 @@ def run_backtest(
         # 3) 오늘 종가까지 정보로 다음 날 목표 비중 결정
         pending_weight = signal_weight(strategy, bars[: i + 1], disclosures)
 
-    result.metrics = _metrics([v for _, v in result.equity], initial_cash, len(result.trades), total_traded)
+    result.metrics = summary_metrics([v for _, v in result.equity], initial_cash, len(result.trades), total_traded)
     # 거래량 한도 때문에 원하는 만큼 체결하지 못한 횟수
     result.metrics["volume_limited_orders"] = limited
     if dividends:

@@ -1,4 +1,5 @@
-"""장기 작업 worker 프로세스 (`python -m frontier_analytics.job_worker`): 정기 일정 확인 → 작업 임대 → 실행(임대 자동 연장) → 결과 저장 반복.
+"""장기 작업 worker 프로세스 (`python -m frontier_analytics.job_worker`): 정기 일정 확인
+→ 작업 임대 → 실행(임대 자동 연장) → 결과 저장 반복.
 
 API와 같은 이미지에서 별도 명령으로 실행한다. 종료 신호를 받으면 실행 중인 작업을 마치고 끝낸다.
 강제 종료되면 임대 만료 후 다시 실행된다.
@@ -14,7 +15,7 @@ from contextlib import contextmanager
 from sqlalchemy.orm import Session
 
 from frontier_analytics.config import Settings, get_settings
-from frontier_analytics.db import _session_factory
+from frontier_analytics.db import session_factory
 from frontier_analytics.errors import DomainError, UpstreamError
 from frontier_analytics.jobs import schedules, service
 from frontier_analytics.jobs.handlers import JOB_KINDS
@@ -83,10 +84,10 @@ def main() -> None:
     logger.info("job worker started")
     while not stop.is_set():
         try:
-            with _session_factory()() as session:
+            with session_factory()() as session:
                 if count := schedules.enqueue_due(session):
                     logger.info("scheduled jobs enqueued: %s", count)
-            busy = run_once(_session_factory(), settings)
+            busy = run_once(session_factory(), settings)
         except Exception:
             logger.exception("job worker iteration failed")
             busy = False

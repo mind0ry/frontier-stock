@@ -13,7 +13,7 @@ from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
 from frontier_analytics.backtest.dividends import Dividend, DividendLedger
-from frontier_analytics.backtest.engine import CostModel, _metrics
+from frontier_analytics.backtest.engine import CostModel, summary_metrics
 from frontier_analytics.evaluation.performance import Fill, relative_metrics, trade_metrics
 from frontier_analytics.strategy_engine.base import Bar, BuyAndHold, CapitalRaisePause, Strategy, signal_weight
 
@@ -114,7 +114,7 @@ def run_portfolio_backtest(
                 pending[k] = signal / n
             due.discard(k)
 
-    metrics = _metrics([v for _, v in equity], initial_cash, len(trades), total_traded)
+    metrics = summary_metrics([v for _, v in equity], initial_cash, len(trades), total_traded)
     metrics["volume_limited_orders"] = limited
     if dividends:
         metrics["cash_dividends"] = format(ledger.total.normalize(), "f")

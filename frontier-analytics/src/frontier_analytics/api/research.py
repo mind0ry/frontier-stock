@@ -1,4 +1,8 @@
-"""백테스트·모의투자 API: `POST/GET /api/v1/backtests`, `POST /api/v1/backtests/walk-forward`, `POST /api/v1/backtests/portfolio`, 계좌 목록·비교, 전략 실행(`/paper/accounts/{id}/run-strategy`), `POST/GET /api/v1/paper/accounts`, `POST /api/v1/paper/orders`(Idempotency-Key), 계좌별 주문 목록, 비교 그룹 평가(`/paper/comparison`), 전략 신호 조회(`/paper/accounts/{id}/signals/{종목}`), 과거 재생 계좌의 시계 이동(`/paper/accounts/{id}/advance`)."""
+"""백테스트·모의투자 API: `POST/GET /api/v1/backtests`, `POST /api/v1/backtests/walk-forward`,
+`POST /api/v1/backtests/portfolio`, 계좌 목록·비교, 전략 실행(`/paper/accounts/{id}/run-strategy`),
+`POST/GET /api/v1/paper/accounts`, `POST /api/v1/paper/orders`(Idempotency-Key), 계좌별 주문 목록,
+비교 그룹 평가(`/paper/comparison`), 전략 신호 조회(`/paper/accounts/{id}/signals/{종목}`),
+과거 재생 계좌의 시계 이동(`/paper/accounts/{id}/advance`)."""
 
 import uuid
 from typing import Annotated, Literal
@@ -26,6 +30,7 @@ from frontier_analytics.backtest import service as backtests
 from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.db import get_session
 from frontier_analytics.errors import DomainError, to_http
+from frontier_analytics.instruments.service import instrument_names
 from frontier_analytics.paper_trading import comparison, replay
 from frontier_analytics.paper_trading import service as paper
 from frontier_analytics.paper_trading import snapshots
@@ -92,7 +97,7 @@ def _account_out(session: Session, account: PaperAccount) -> PaperAccountOut:
         cash=account.cash, allow_synthetic=account.allow_synthetic, purpose=account.purpose,
         strategy=account.strategy, strategy_params=account.strategy_params or {},
         instrument_ids=account.instrument_ids or [], data_source=account.data_source,
-        comparison_group=account.comparison_group, replay_clock=account.replay_clock,
+        comparison_group=account.comparison_group, replay_clock=account.replay_clock, strategy_state=account.strategy_state,
         market_value=value["market_value"], equity=value["equity"], return_=value["return"],
         positions=[PaperPositionOut(**p) for p in value["positions"]],
         performance=paper.performance(session, account.id), created_at=account.created_at,
@@ -167,9 +172,11 @@ def equity_history(account_id: uuid.UUID, session: SessionDep):
 @router.get("/paper/accounts/{account_id}/orders", response_model=list[PaperOrderOut])
 def list_orders(account_id: uuid.UUID, session: SessionDep, limit: Annotated[int, Query(ge=1, le=500)] = 100):
     try:
-        return paper.list_orders(session, account_id, limit)
+        orders = paper.list_orders(session, account_id, limit)
     except DomainError as exc:
         raise to_http(exc)
+    names = instrument_names(session, (o.instrument_id for o in orders))
+    return [PaperOrderOut.model_validate(o).model_copy(update={"name": names.get(o.instrument_id)}) for o in orders]
 
 
 @router.get("/paper/comparison", response_model=ComparisonOut, response_model_by_alias=True)

@@ -5,7 +5,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from frontier_analytics.config import get_settings
-from frontier_analytics.db import _session_factory
+from frontier_analytics.db import session_factory
 from frontier_analytics.fundamentals.service import store
 from frontier_analytics.job_worker import run_once
 from frontier_analytics.normalization.bars import normalize_daily_bar
@@ -20,7 +20,7 @@ SYNTHETIC = {"include_synthetic": "true"}
 def _ingest(client):
     body = {"kind": "ingest_financials", "params": {"provider": "fixture", "instrument_ids": ["XKRX:005930"], "years": 2}}
     assert client.post("/api/v1/jobs", json=body).status_code == 202
-    assert run_once(_session_factory(), get_settings()) is True
+    assert run_once(session_factory(), get_settings()) is True
     job = client.get("/api/v1/jobs").json()[0]
     assert job["status"] == "succeeded", job
     return client.get(f"/api/v1/ingestion/runs/{job['result']['id']}").json()
@@ -48,7 +48,7 @@ def test_amended_report_replaces_only_after_it_was_filed(client):
     original = FixtureProvider(datetime(2026, 12, 1, tzinfo=timezone.utc)).fetch_financials(["XKRX:005930"], date(2026, 9, 1))[0]
     amended = replace(original, report_id="amended", values={**original.values, "revenue": Decimal(7)},
                       available_at=datetime(2026, 11, 20, tzinfo=timezone.utc))
-    with _session_factory()() as session:
+    with session_factory()() as session:
         assert store(session, [original, amended]) == 2
         session.commit()
 
@@ -74,7 +74,7 @@ def test_valuation_uses_known_reports_and_rebases_shares(client):
     # 이미 저장된 보고서의 재무 수치는 보존하면서 같은 접수번호의 주식 수만 뒤늦게 채운다.
     latest = reports[-1]
     before = replace(latest, shares_outstanding=None, values={**latest.values, "net_income": Decimal(40)})
-    with _session_factory()() as s:
+    with session_factory()() as s:
         assert store(s, [before]) == 1
         assert store(s, reports) == 3
         assert store(s, reports) == 0
@@ -94,7 +94,7 @@ def test_valuation_uses_known_reports_and_rebases_shares(client):
     assert valuation["market_cap"] == "800" and valuation["net_income_ttm"] == "70"
     assert valuation["pbr"] == "2" and valuation["per"] == "11.4286"
 
-    with _session_factory()() as s:
+    with session_factory()() as s:
         changed = replace(latest, report_id="amended", shares_cover_company=False, available_at=now)
         assert store(s, [changed]) == 1
         s.commit()

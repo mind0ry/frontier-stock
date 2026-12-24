@@ -31,7 +31,8 @@ from frontier_analytics.providers.sec_edgar import SecEdgarProvider
 SYNTHETIC_SOURCES: tuple[str, ...] = (FIXTURE_SOURCE,)
 
 # 구현된 실제 공급자
-REAL_PROVIDERS: dict[str, ProviderInfo] = {"kis": KIS_INFO, "opendart": DART_INFO, "rss": RSS_INFO, "sec_edgar": SEC_INFO, "ecos": ECOS_INFO,
+REAL_PROVIDERS: dict[str, ProviderInfo] = {"kis": KIS_INFO, "opendart": DART_INFO, "rss": RSS_INFO, "sec_edgar": SEC_INFO,
+                                           "ecos": ECOS_INFO,
                                              "fred": FRED_INFO, "data_go_kr": DATA_GO_KR_INFO}
 
 

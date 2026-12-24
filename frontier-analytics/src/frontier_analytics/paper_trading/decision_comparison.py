@@ -60,7 +60,8 @@ def _disclosures(session: Session, instrument: Instrument, first_price: datetime
                          "message": f"첫 일봉보다 먼저 나온 공시 {skipped}건은 가격을 알 수 없어 뺐다"})
     if not synthetic and instrument.exchange in MARKETS.values():
         # 수집하지 않은 날의 공시는 없는 것과 구분되지 않으므로 알린다
-        missing = missing_dates(session, instrument.instrument_id, start.astimezone(LOCAL_TZ).date(), end.astimezone(LOCAL_TZ).date(), False)
+        missing = missing_dates(session, instrument.instrument_id, start.astimezone(LOCAL_TZ).date(),
+                                end.astimezone(LOCAL_TZ).date(), False)
         if missing:
             warnings.append({"code": "missing_disclosure_coverage", "instrument_id": instrument.instrument_id,
                              "message": f"공시를 수집하지 않은 날이 {len(missing)}일 있다 (처음 {missing[0]})"})

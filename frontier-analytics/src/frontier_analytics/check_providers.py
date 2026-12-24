@@ -16,7 +16,8 @@ from frontier_analytics.providers.base import ProviderError
 from frontier_analytics.providers.registry import REAL_PROVIDERS, get_provider, is_configured
 
 # .env에서 읽을 항목 (DB 비밀번호 등 다른 값은 읽지 않는다)
-KEYS = ("KIS_APP_KEY", "KIS_APP_SECRET", "KIS_ENV", "OPENDART_API_KEY", "NEWS_RSS_FEEDS", "SEC_USER_AGENT", "ECOS_API_KEY", "FRED_API_KEY", "DATA_GO_KR_API_KEY")
+KEYS = ("KIS_APP_KEY", "KIS_APP_SECRET", "KIS_ENV", "OPENDART_API_KEY", "NEWS_RSS_FEEDS", "SEC_USER_AGENT", "ECOS_API_KEY",
+        "FRED_API_KEY", "DATA_GO_KR_API_KEY")
 
 
 def read_env(path: str) -> dict[str, str]:

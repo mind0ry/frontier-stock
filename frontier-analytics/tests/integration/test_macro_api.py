@@ -1,13 +1,13 @@
 """경제지표 통합 테스트 (실제 PostgreSQL 필요): 수집 작업, 재수집 중복 없음, 시점 필터, 합성 자료 기본 제외."""
 
 from frontier_analytics.config import get_settings
-from frontier_analytics.db import _session_factory
+from frontier_analytics.db import session_factory
 from frontier_analytics.job_worker import run_once
 
 
 def _ingest(client):
     assert client.post("/api/v1/jobs", json={"kind": "ingest_macro", "params": {"provider": "fixture", "lookback_days": 500}}).status_code == 202
-    assert run_once(_session_factory(), get_settings()) is True
+    assert run_once(session_factory(), get_settings()) is True
     job = client.get("/api/v1/jobs").json()[0]
     assert job["status"] == "succeeded", job
     return client.get(f"/api/v1/ingestion/runs/{job['result']['id']}").json()

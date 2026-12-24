@@ -1,4 +1,5 @@
-"""FastAPI 앱 진입점: 내부 토큰 인증, 관측성(요청 ID·JSON 로그·/metrics), /health·/ready·/api/v1/status, 종목·시세·시장 상태·스크리닝·수집·뉴스·이벤트·백테스트·모의투자·replay·장기 작업 라우터 등록."""
+"""FastAPI 앱 진입점: 내부 토큰 인증, 관측성(요청 ID·JSON 로그·/metrics), /health·/ready·/api/v1/status,
+종목·시세·시장 상태·스크리닝·수집·뉴스·이벤트·백테스트·모의투자·replay·장기 작업 라우터 등록."""
 
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import text

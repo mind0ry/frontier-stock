@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from frontier_analytics.collectors.models import IngestionRun
 from frontier_analytics.data_quality.bars import check_series
-from frontier_analytics.db import _session_factory
+from frontier_analytics.db import session_factory
 from frontier_analytics.errors import DomainError
 from frontier_analytics.instruments.calendar import CALENDAR_TIMEZONE, calendar_for, session_close
 from frontier_analytics.instruments.service import get_instrument
@@ -124,7 +124,7 @@ def main() -> int:
         else:
             with Path(args.file).open("rb") as file:
                 raw = file.read(MAX_FILE_BYTES + 1)
-        with _session_factory()() as session:
+        with session_factory()() as session:
             run, source, created = import_prices(session, raw, args.label, args.source_ref)
     except (OSError, ValueError, csv.Error) as exc:
         print(str(exc), file=sys.stderr)

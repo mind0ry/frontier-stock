@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from frontier_analytics.backtest.engine import CostModel
-from frontier_analytics.db import _session_factory
+from frontier_analytics.db import session_factory
 from frontier_analytics.normalization.bars import normalize_daily_bar
 from frontier_analytics.paper_trading import service as paper
 from frontier_analytics.paper_trading.snapshots import take_snapshots
@@ -37,7 +37,7 @@ def test_dividend_flow(client):
     assert client.get(path, params={"as_of": "2026-12-08T04:59:59Z"}).json() == []
     assert len(client.get(path).json()) == 1 and len(client.get(path, params={"include_synthetic": True}).json()) == 2
 
-    with _session_factory()() as session:
+    with session_factory()() as session:
         for instrument in (STOCK, OTHER):
             for offset in range(5):
                 now = _when(offset)

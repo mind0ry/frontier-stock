@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from frontier_analytics.config import get_settings
-from frontier_analytics.db import _session_factory
+from frontier_analytics.db import session_factory
 from frontier_analytics.events.models import MarketEvent
 from frontier_analytics.import_prices import import_prices
 from frontier_analytics.job_worker import run_once
@@ -23,7 +23,7 @@ BARS = "/api/v1/instruments/XKRX:005930/bars/daily"
 
 def test_import_is_idempotent_and_runs_a_non_fixture_replay(client):
     client.post("/api/v1/ingestion/instruments", json={"provider": "fixture"})
-    sessions = _session_factory()
+    sessions = session_factory()
     with sessions() as session:
         run, source, created = import_prices(session, CSV, "sample", "테스트 원본")
         repeated, _, duplicate = import_prices(session, CSV, "sample", "테스트 원본")
@@ -55,6 +55,6 @@ def test_import_is_idempotent_and_runs_a_non_fixture_replay(client):
 
 def test_import_rejects_prices_reported_before_market_close(client):
     client.post("/api/v1/ingestion/instruments", json={"provider": "fixture"})
-    with _session_factory()() as session, pytest.raises(ValueError, match="마감 이후"):
+    with session_factory()() as session, pytest.raises(ValueError, match="마감 이후"):
         import_prices(session, CSV.replace(b"16:00:00", b"10:00:00"), "sample", "테스트 원본")
     assert client.get(BARS).json()["bars"] == []

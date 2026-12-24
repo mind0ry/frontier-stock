@@ -1,5 +1,7 @@
 """종목 마스터 로직: 등록·갱신(upsert), 조회, 거래소·이름/코드 검색."""
 
+from collections.abc import Iterable
+
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -29,6 +31,14 @@ def upsert_instrument(session: Session, data: InstrumentUpsert, commit: bool = T
         session.commit()
         session.refresh(instrument)
     return instrument, created
+
+
+def instrument_names(session: Session, instrument_ids: Iterable[str]) -> dict[str, str]:
+    """종목 ID → 이름. 화면에 코드 대신 이름을 보여 주는 데 쓴다."""
+    ids = set(instrument_ids)
+    if not ids:
+        return {}
+    return dict(session.execute(select(Instrument.instrument_id, Instrument.name).where(Instrument.instrument_id.in_(ids))).tuples().all())
 
 
 def get_instrument(session: Session, instrument_id: str) -> Instrument:

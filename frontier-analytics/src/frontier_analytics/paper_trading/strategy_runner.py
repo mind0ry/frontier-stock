@@ -19,6 +19,7 @@ from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.errors import Conflict, DomainError, NotFound
 from frontier_analytics.instruments.service import get_instrument
 from frontier_analytics.news_intelligence.strategy_data import load_strategy_disclosures
+from frontier_analytics.paper_trading import market_pick
 from frontier_analytics.paper_trading.models import PaperAccount, PaperPosition
 from frontier_analytics.paper_trading.service import (
     OrderRequest,
@@ -32,6 +33,8 @@ from frontier_analytics.storage.adjustments import adjusted_bars
 from frontier_analytics.strategy_engine.base import Bar, CapitalRaisePause, build_strategy, signal_weight
 
 LOOKBACK_BARS = 250
+# 종목별 신호가 아니라 시장 전체에서 스스로 고르는 전략: 이름 → 실행 함수
+PORTFOLIO_STRATEGIES = {market_pick.NAME: market_pick.run_market_pick}
 
 
 def _recent_bars(session: Session, account: PaperAccount, instrument_id: str, now: datetime,
@@ -104,6 +107,8 @@ def run_strategy(
     if account.replay_clock is not None and now is None:
         raise DomainError("replay account runs its strategy when the clock advances")
     now = now or datetime.now(timezone.utc)
+    if account.strategy in PORTFOLIO_STRATEGIES:
+        return PORTFOLIO_STRATEGIES[account.strategy](session, account, costs, synthetic_sources, now, commit=commit)
     if not account.strategy or not account.instrument_ids:
         raise DomainError("account has no strategy or instruments")
     apply_corporate_actions(session, account, synthetic_sources, now, commit=commit)

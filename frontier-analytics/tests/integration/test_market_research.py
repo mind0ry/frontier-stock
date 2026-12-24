@@ -9,7 +9,7 @@ import numpy as np
 from sqlalchemy import text
 
 from frontier_analytics.collectors.market import ingest_market_bars, published_at
-from frontier_analytics.db import _session_factory
+from frontier_analytics.db import session_factory
 from frontier_analytics.instruments.calendar import is_session
 from frontier_analytics.jobs.handlers import JOB_KINDS
 from frontier_analytics.config import get_settings
@@ -53,7 +53,7 @@ def _market(day):
 
 
 def test_market_ingest_resumes_and_handles_halts_splits_delistings(client, migrated_db):
-    with _session_factory()() as session:
+    with session_factory()() as session:
         first = ingest_market_bars(session, _provider(_market), 2, NOW, FIRST)
         assert (first.status, first.params["days"], first.params["caught_up"]) == ("succeeded", 2, False)
         calls: list[date] = []
@@ -76,7 +76,7 @@ def test_market_ingest_resumes_and_handles_halts_splits_delistings(client, migra
 def test_rejected_key_is_reported_without_leaking_it(client):
     provider = DataGoKrProvider("SECRETKEY", httpx.MockTransport(lambda r: httpx.Response(403, json={
         "OpenAPI_ServiceResponse": {"cmmMsgHeader": {"returnReasonCode": "30"}}})), RateLimiter(0))
-    with _session_factory()() as session:
+    with session_factory()() as session:
         run = ingest_market_bars(session, provider, 5, NOW, FIRST)
     assert run.status == "failed" and "code 30" in run.error and "SECRETKEY" not in run.error
 
@@ -103,7 +103,7 @@ def test_study_runs_on_stored_prices_once(client, migrated_db):
                           ":a, true, :a, now(), false)"), {"id": item, "a": datetime(2022, 6, 1, 15, tzinfo=timezone.utc)})
         conn.execute(text("INSERT INTO news_item_instruments VALUES (:id, 'XKRX:000010')"), {"id": item})
     kind, job = JOB_KINDS["pattern_study"], uuid.uuid4()
-    with _session_factory()() as session:
+    with session_factory()() as session:
         outcome = kind.run(session, kind.schema(), get_settings(), job)
         assert kind.run(session, kind.schema(), get_settings(), job) == outcome
     assert outcome["id"] == str(job)

@@ -28,7 +28,7 @@ def test_ingestion_detects_events_and_fills_outbox(client):
 
 
 def test_publisher_delivers_and_classifies(client):
-    from frontier_analytics.db import _session_factory
+    from frontier_analytics.db import session_factory
     from frontier_analytics.events.publisher import publish_batch
 
     _seed_bars(client)
@@ -42,7 +42,7 @@ def test_publisher_delivers_and_classifies(client):
         return httpx.Response(202, json={})
 
     with httpx.Client(base_url="http://core", transport=httpx.MockTransport(core)) as http:
-        with _session_factory()() as session:
+        with session_factory()() as session:
             counts = publish_batch(session, http, batch_size=1000)
     assert counts["sent"] == pending and len(received) == pending
     assert client.get("/api/v1/outbox/stats").json()["sent"] == pending
@@ -134,7 +134,7 @@ def test_walk_forward_run(client):
 
 
 def test_replay_publishes_time_ordered_events(client):
-    from frontier_analytics.db import _session_factory
+    from frontier_analytics.db import session_factory
     from frontier_analytics.events.publisher import publish_batch
 
     _seed_bars(client)
@@ -155,7 +155,7 @@ def test_replay_publishes_time_ordered_events(client):
         return httpx.Response(202, json={})
 
     with httpx.Client(base_url="http://core", transport=httpx.MockTransport(core)) as http:
-        with _session_factory()() as session:
+        with session_factory()() as session:
             publish_batch(session, http, batch_size=5000)
     replayed = [r for r in received if r["mode"] == "replay"]
     assert len(replayed) == len(events) and all(r["replay_run_id"] == run["id"] for r in replayed)

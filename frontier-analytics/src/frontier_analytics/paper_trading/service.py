@@ -3,7 +3,8 @@
 체결 시점은 두 가지다. next_open(AI 판단·전략 계좌)은 주문을 대기시켰다가 접수 뒤 처음 열리는 장의 시가로 체결한다. 판단에 쓴 종가로
 되돌아가 체결하지 않으므로 AI 응답·검토에 걸린 시간이 가격에 반영된다. last_close(수동 주문)는 최근 일봉 종가로 바로 체결한다.
 대기 주문은 다음 일봉이 수집된 뒤 계좌를 다룰 때(전략 실행·평가액 기록·주문·같은 키 재요청) 체결된다. 기준 종가가
-STALE_DAYS보다 오래됐으면 거절한다(지연 시세를 체결가로 쓰지 않는 원칙). 그 일봉 거래량의 일정 비율까지만 체결하고 나머지는 취소한다. 실제 주문은 절대 내지 않는다.
+STALE_DAYS보다 오래됐으면 거절한다(지연 시세를 체결가로 쓰지 않는 원칙).
+그 일봉 거래량의 일정 비율까지만 체결하고 나머지는 취소한다. 실제 주문은 절대 내지 않는다.
 거절된 주문도 기록으로 남긴다.
 """
 
@@ -22,7 +23,7 @@ from frontier_analytics.backtest.engine import CostModel
 from frontier_analytics.errors import Conflict, DomainError, NotFound
 from frontier_analytics.evaluation.performance import Fill, trade_metrics
 from frontier_analytics.instruments.calendar import next_open_day
-from frontier_analytics.instruments.service import get_instrument
+from frontier_analytics.instruments.service import get_instrument, instrument_names
 from frontier_analytics.paper_trading.corporate_actions import PaperCorporateAction, apply_to_position
 from frontier_analytics.paper_trading.dividends import PaperDividendPayment, apply_paper_dividends
 from frontier_analytics.paper_trading.models import PaperAccount, PaperOrder, PaperPosition
@@ -71,7 +72,20 @@ def create_account(
         raise DomainError("replay_start must be in the past")
     if data_source and data_source.startswith(CSV_SOURCE_PREFIX) and replay_start is None:
         raise DomainError("CSV prices are only available to replay accounts")
-    if strategy:
+    if strategy == "market_pick":
+        from frontier_analytics.paper_trading.market_pick import MarketPick
+        from frontier_analytics.providers.data_go_kr import SOURCE as MARKET_SOURCE
+
+        try:
+            strategy_params = MarketPick(**(strategy_params or {})).params
+        except (ValueError, TypeError) as exc:
+            raise DomainError(f"invalid strategy: {exc}") from exc
+        if currency != "KRW":
+            raise DomainError("market_pick requires a KRW account")
+        if instrument_ids:
+            raise DomainError("market_pick chooses instruments itself: leave instrument_ids empty")
+        data_source = data_source or MARKET_SOURCE
+    elif strategy:
         from frontier_analytics.news_intelligence.strategy_data import require_disclosure_market
         from frontier_analytics.strategy_engine.base import CapitalRaisePause, build_strategy
 
@@ -164,13 +178,16 @@ def valuation(
     """계좌 평가: 현금 + 보유 종목 × 최근 종가. 가격이 없으면 평균단가로 평가하고 표시한다."""
     now = now or datetime.now(timezone.utc)
     items, market_value = [], Decimal(0)
-    for pos in positions(session, account.id):
+    held = positions(session, account.id)
+    names = instrument_names(session, (p.instrument_id for p in held))
+    for pos in held:
         bar = latest_price(session, pos.instrument_id, now, synthetic_sources, account.allow_synthetic, account.data_source)
         price = bar.close if bar else pos.avg_price
         value = price * pos.quantity
         market_value += value
         items.append({
             "instrument_id": pos.instrument_id,
+            "name": names.get(pos.instrument_id),
             "quantity": pos.quantity,
             "avg_price": pos.avg_price,
             "last_price": price,

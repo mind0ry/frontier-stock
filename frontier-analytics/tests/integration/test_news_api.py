@@ -6,7 +6,7 @@ import httpx
 from sqlalchemy import update
 
 from frontier_analytics.config import get_settings
-from frontier_analytics.db import _session_factory
+from frontier_analytics.db import session_factory
 from frontier_analytics.job_worker import run_once
 from frontier_analytics.providers.http import RateLimiter
 from frontier_analytics.providers.opendart import OpenDartProvider
@@ -36,14 +36,14 @@ def _backfill_job(client, start, end):
         "provider": "opendart", "start": str(start), "end": str(end), "instrument_ids": [SAMSUNG],
     }})
     assert response.status_code == 202, response.text
-    assert run_once(_session_factory(), get_settings()) is True
+    assert run_once(session_factory(), get_settings()) is True
     return client.get(f"/api/v1/jobs/{response.json()['id']}").json()
 
 
 def _ingest(client, **params):
     assert client.post("/api/v1/jobs", json={"kind": "ingest_news", "params": {"provider": "fixture", "lookback_days": 5, **params}}
                        ).status_code == 202
-    assert run_once(_session_factory(), get_settings()) is True
+    assert run_once(session_factory(), get_settings()) is True
     job = client.get("/api/v1/jobs").json()[0]
     assert job["status"] == "succeeded", job
     return client.get(f"/api/v1/ingestion/runs/{job['result']['id']}").json()
@@ -87,7 +87,7 @@ def test_disclosure_backfill_replay_and_backtests_agree(client, monkeypatch):
     })
     assert response.status_code == 200 and response.json()["status"] == "succeeded", response.text
     # 외부 시세가 저장된 경로를 검증한다. 가격은 격리 테스트에서 생성한 값이다.
-    with _session_factory()() as session:
+    with session_factory()() as session:
         session.execute(update(DailyBarRecord).values(source="test-price"))
         session.commit()
 
@@ -156,7 +156,7 @@ def test_backfill_does_not_publish_recent_filings_or_mark_incomplete_fetch_as_co
     job = _backfill_job(client, yesterday, yesterday)
     assert job["status"] == "queued" and job["attempts"] == 1
     assert client.get("/api/v1/news").json() == []
-    with _session_factory()() as session:
+    with session_factory()() as session:
         from sqlalchemy import select
 
         from frontier_analytics.collectors.models import IngestionRun

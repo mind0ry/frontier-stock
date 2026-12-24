@@ -39,13 +39,13 @@ def _fill(values: np.ndarray) -> np.ndarray:
     return np.take_along_axis(values, np.maximum.accumulate(index, axis=0), axis=0)
 
 
-def _lag(values: np.ndarray, days: int) -> np.ndarray:
+def lag(values: np.ndarray, days: int) -> np.ndarray:
     result = np.full_like(values, False if values.dtype == bool else np.nan)
     result[days:] = values[:-days]
     return result
 
 
-def _mean(values: np.ndarray, window: int) -> np.ndarray:
+def rolling_mean(values: np.ndarray, window: int) -> np.ndarray:
     """그날을 포함한 최근 window일 평균 (앞부분은 NaN)."""
     total = np.cumsum(np.nan_to_num(values.astype(np.float64)), axis=0)
     result = np.full(values.shape, np.nan)
@@ -74,7 +74,7 @@ def _tail(values: np.ndarray, eligible: np.ndarray, share: float) -> tuple[np.nd
 
 def universe(panel: Panel) -> tuple[np.ndarray, np.ndarray]:
     """그날 장 마감까지의 자료로 정한 (대상 종목, 거래대금 상위 LARGE_COUNT종목)."""
-    turnover = _mean(np.nan_to_num(panel.close) * panel.volume, 20)
+    turnover = rolling_mean(np.nan_to_num(panel.close) * panel.volume, 20)
     age = np.cumsum(~np.isnan(panel.close), axis=0)
     eligible = ~np.isnan(panel.close) & (np.nan_to_num(turnover) >= MIN_TURNOVER) & (age > 60)
     ranked = np.where(eligible, turnover, -1.0)
@@ -94,6 +94,10 @@ SIGNALS = {
     "week_winners": "최근 5거래일 수익률이 상위 10%인 종목",
     "quarter_losers": "최근 60거래일 수익률이 하위 10%인 종목",
     "quarter_winners": "최근 60거래일 수익률이 상위 10%인 종목",
+    "half_year_losers": "최근 120거래일 수익률이 하위 10%인 종목",
+    "half_year_winners": "최근 120거래일 수익률이 상위 10%인 종목",
+    "year_losers": "최근 20거래일을 뺀 그 앞 230거래일 수익률이 하위 10%인 종목",
+    "year_winners": "최근 20거래일을 뺀 그 앞 230거래일 수익률이 상위 10%인 종목",
     "year_high": "종가가 직전 250거래일 최고 종가를 넘은 종목",
     "year_low": "종가가 직전 250거래일 최저 종가보다 낮아진 종목",
     "calm": "최근 20거래일 가격 변동이 하위 10%로 작은 종목",
@@ -105,16 +109,18 @@ def price_signals(panel: Panel, eligible: np.ndarray) -> dict[str, np.ndarray]:
     """그날 장 마감까지의 자료로 정한 신호."""
     close = _fill(panel.close)
     with np.errstate(invalid="ignore", divide="ignore"):
-        daily = close / _lag(close, 1) - 1
-        week, quarter = close / _lag(close, 5) - 1, close / _lag(close, 60) - 1
-        multiple = panel.volume / _lag(_mean(panel.volume, 20), 1)
-        spread = np.sqrt(np.maximum(_mean(daily**2, 20) - _mean(daily, 20) ** 2, 0))
+        daily = close / lag(close, 1) - 1
+        week, quarter = close / lag(close, 5) - 1, close / lag(close, 60) - 1
+        half_year, year = close / lag(close, 120) - 1, lag(close, 20) / lag(close, WARMUP) - 1
+        multiple = panel.volume / lag(rolling_mean(panel.volume, 20), 1)
+        spread = np.sqrt(np.maximum(rolling_mean(daily**2, 20) - rolling_mean(daily, 20) ** 2, 0))
         found = {
             "jump_up": daily >= 0.08, "jump_down": daily <= -0.08,
             "volume_up": (multiple >= 3) & (daily > 0), "volume_down": (multiple >= 3) & (daily < 0),
             "year_high": close > _extreme(close, WARMUP, np.maximum), "year_low": close < _extreme(close, WARMUP, np.minimum),
         }
     for values, low, high in ((week, "week_losers", "week_winners"), (quarter, "quarter_losers", "quarter_winners"),
+                              (half_year, "half_year_losers", "half_year_winners"), (year, "year_losers", "year_winners"),
                               (spread, "calm", "volatile")):
         found[low], found[high] = _tail(values, eligible, 0.1)
     return {key: found[key] & eligible for key in SIGNALS}
@@ -124,7 +130,7 @@ def excess_returns(panel: Panel, buyable: np.ndarray, horizon: int) -> np.ndarra
     """살 수 있는 날 시가에 사서 horizon거래일 뒤 시가에 판 수익률 - 같은 날 살 수 있었던 전 종목 평균. 비용은 빼지 않는다."""
     last = _fill(panel.close)
     # 팔 날에 거래가 없으면 직전 종가로 본다. 상장폐지 종목은 마지막 거래 가격이 남는다
-    exit_price = np.where(np.isnan(panel.open), _lag(last, 1), panel.open)
+    exit_price = np.where(np.isnan(panel.open), lag(last, 1), panel.open)
     result = np.full(panel.open.shape, np.nan)
     result[:-horizon] = exit_price[horizon:] / panel.open[:-horizon] - 1
     result[~buyable] = np.nan

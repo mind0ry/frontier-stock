@@ -1,4 +1,5 @@
-"""모의투자 테이블 모델: paper_accounts(가상 계좌·현금·연결 전략), paper_positions(보유 수량·평균단가), paper_orders(가상 주문·체결 기록, 멱등 키)."""
+"""모의투자 테이블 모델: paper_accounts(가상 계좌·현금·연결 전략), paper_positions(보유 수량·평균단가),
+paper_orders(가상 주문·체결 기록, 멱등 키)."""
 
 import uuid
 from datetime import date, datetime
@@ -35,6 +36,8 @@ class PaperAccount(Base):
     data_source: Mapped[str | None] = mapped_column(String(50))
     # 비교 그룹: quant | ai | quant_ai | ai_memory | ai_team (없으면 비교 대상이 아님)
     comparison_group: Mapped[str | None] = mapped_column(String(20))
+    # 전략의 마지막 실행 기록 (전 종목 규칙 계좌: 고른 종목, 피한 종목과 이유). 설명용이며 계산에는 쓰지 않는다
+    strategy_state: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # 과거 재생 전용 계좌의 가상 현재 시각 (없으면 일반 모의 계좌)
     replay_clock: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
